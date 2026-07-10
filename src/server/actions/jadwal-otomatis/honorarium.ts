@@ -1,5 +1,3 @@
-"use server";
-
 /**
  * Barrel file — re-exports all honorarium modules for backward compatibility.
  *

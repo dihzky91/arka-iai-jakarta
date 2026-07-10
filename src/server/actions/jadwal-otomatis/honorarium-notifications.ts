@@ -20,6 +20,7 @@ import {
   type HonorariumBatchStatus,
   type RoleValue,
   batchStatusLabel,
+  buildHonorariumTransitionText,
   reminderBatchSchema,
   sendDirectWaReminderSchema,
 } from "./honorarium-utils";
@@ -29,46 +30,6 @@ import {
 const HONORARIUM_NOTIFICATION_ROLES: RoleValue[] = ["admin", "staff"];
 
 // ─── NOTIFICATION HELPERS ─────────────────────────────────────────────────────
-
-export function buildHonorariumTransitionText(
-  from: HonorariumBatchStatus,
-  to: HonorariumBatchStatus,
-) {
-  if (from === "draft" && to === "dikirim_ke_keuangan") {
-    return {
-      title: "Batch Honorarium Dikirim ke Keuangan",
-      actionText: "dikirim ke keuangan",
-    };
-  }
-  if (from === "dikirim_ke_keuangan" && to === "diproses_keuangan") {
-    return {
-      title: "Batch Honorarium Sedang Diproses",
-      actionText: "masuk proses keuangan",
-    };
-  }
-  if (from === "diproses_keuangan" && to === "dibayar") {
-    return {
-      title: "Batch Honorarium Sudah Dibayar",
-      actionText: "ditandai sudah dibayar",
-    };
-  }
-  if (from === "dibayar" && to === "locked") {
-    return {
-      title: "Batch Honorarium Final (Locked)",
-      actionText: "di-lock sebagai final",
-    };
-  }
-  if (to === "draft") {
-    return {
-      title: "Batch Honorarium Direopen",
-      actionText: "dikembalikan ke draft",
-    };
-  }
-  return {
-    title: "Status Batch Honorarium Diperbarui",
-    actionText: `berpindah dari ${batchStatusLabel(from)} ke ${batchStatusLabel(to)}`,
-  };
-}
 
 export async function notifyHonorariumStatusTransition(params: {
   batchId: string;
