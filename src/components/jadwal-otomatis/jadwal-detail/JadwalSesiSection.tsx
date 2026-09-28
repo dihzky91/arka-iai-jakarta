@@ -287,6 +287,8 @@ export function JadwalSesiSection({
 
         autoTable(doc, {
           startY: 30,
+          margin: { top: 10, left: 14, right: 14, bottom: 10 },
+          showHead: "everyPage",
           head: [
             [
               "Tanggal",

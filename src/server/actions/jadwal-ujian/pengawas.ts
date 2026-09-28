@@ -1,12 +1,13 @@
-﻿"use server";
+"use server";
 
 import { asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
-import { pengawas, penugasanPengawas, auditLog } from "@/server/db/schema";
+import { pengawas, penugasanPengawas, jadwalUjian, auditLog } from "@/server/db/schema";
 import { requirePermission, requireSession } from "@/server/actions/auth";
+import { getTodayIsoInJakarta } from "@/lib/utils";
 import {
   pengawasCreateSchema,
   pengawasUpdateSchema,
@@ -25,17 +26,19 @@ export type PengawasRow = {
 
 export async function listPengawas(): Promise<PengawasRow[]> {
   await requireSession();
+  const today = getTodayIsoInJakarta();
   const rows = await db
     .select({
       id: pengawas.id,
       nama: pengawas.nama,
       catatan: pengawas.catatan,
-      jumlahTugas: sql<number>`count(${penugasanPengawas.id})::int`.as("jumlah_tugas"),
+      jumlahTugas: sql<number>`count(${penugasanPengawas.id}) filter (where ${jadwalUjian.tanggalUjian} >= ${today})::int`.as("jumlah_tugas"),
       createdAt: pengawas.createdAt,
       updatedAt: pengawas.updatedAt,
     })
     .from(pengawas)
     .leftJoin(penugasanPengawas, eq(penugasanPengawas.pengawasId, pengawas.id))
+    .leftJoin(jadwalUjian, eq(penugasanPengawas.ujianId, jadwalUjian.id))
     .groupBy(pengawas.id)
     .orderBy(asc(pengawas.nama));
   return rows;

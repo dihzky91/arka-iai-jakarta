@@ -35,13 +35,13 @@ import {
   reopenBatchSchema,
   toNumber,
   isUniqueViolationOnHonorariumAssignment,
+  getEligibleRows,
 } from "./honorarium-utils";
 import { notifyHonorariumStatusTransition } from "./honorarium-notifications";
 import { revalidateHonorariumPaths } from "./honorarium-revalidate";
 import {
   getHonorariumReport,
   getOutstandingHonorariumSessions,
-  getEligibleRows,
 } from "./honorarium-report";
 
 // ─── INTERNAL HELPERS ─────────────────────────────────────────────────────────

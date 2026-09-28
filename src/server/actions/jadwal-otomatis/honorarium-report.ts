@@ -94,16 +94,6 @@ export type OutstandingHonorariumResult = {
   };
 };
 
-// ─── HELPERS ──────────────────────────────────────────────────────────────────
-
-export function getEligibleRows(rows: HonorariumReportRow[]) {
-  return rows.filter(
-    (row) =>
-      row.sessionStatus === "completed" &&
-      row.availabilityStatus === "accepted",
-  );
-}
-
 // ─── REPORT ───────────────────────────────────────────────────────────────────
 
 export async function getHonorariumReport(

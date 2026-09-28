@@ -9,6 +9,7 @@ import {
   FileText,
   Pencil,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
   CheckCircle2,
@@ -63,6 +64,7 @@ import type {
   JadwalAdminJagaRow,
   BebanJadwalAdminJagaRow,
 } from "@/server/actions/jadwal-ujian/jadwalAdminJaga";
+import { AutoGenerateJadwalAdminModal } from "@/components/jadwal-ujian/AutoGenerateJadwalAdminModal";
 
 type KelasOption = { id: string; namaKelas: string; program: string };
 type PengawasOption = { id: string; nama: string };
@@ -285,6 +287,9 @@ export function AdminJagaView({
   const [importFileName, setImportFileName] = useState("");
   const [deleteKelasOpen, setDeleteKelasOpen] = useState(false);
 
+  // Auto-generate dialog
+  const [autoGenerateOpen, setAutoGenerateOpen] = useState(false);
+
   const filteredWithoutKelas = useMemo(() => {
     return rows.filter((r) => {
       if (filterPengawasId !== "__all__" && r.pengawasId !== filterPengawasId) return false;
@@ -470,9 +475,9 @@ export function AdminJagaView({
 
       // Sheet 1: Data (template untuk diisi)
       const dataSheet = XLSX.utils.aoa_to_sheet([
-        ["Nama Kelas", "Tanggal (dd/mm/yyyy)", "Jam Mulai", "Jam Selesai", "Materi", "Nama Admin", "Catatan (opsional)"],
+        ["Nama Kelas", "Tanggal (dd/mm/yyyy)", "Jam Mulai", "Jam Selesai", "Materi", "Nama Admin (Bisa AUTO)", "Catatan (opsional)"],
         ["Brevet AB 232", "13/01/2026", DEFAULT_JAM_MULAI, DEFAULT_JAM_SELESAI, "KUP A", "Lidya", ""],
-        ["Brevet AB 232", "15/01/2026", DEFAULT_JAM_MULAI, DEFAULT_JAM_SELESAI, "KUP A", "Vani", ""],
+        ["Brevet AB 232", "15/01/2026", DEFAULT_JAM_MULAI, DEFAULT_JAM_SELESAI, "KUP A", "AUTO", ""],
       ]);
       dataSheet["!cols"] = [{ wch: 24 }, { wch: 20 }, { wch: 12 }, { wch: 12 }, { wch: 30 }, { wch: 20 }, { wch: 30 }];
       XLSX.utils.book_append_sheet(wb, dataSheet, "Data");
@@ -551,22 +556,51 @@ export function AdminJagaView({
           DEFAULT_JAM_SELESAI,
         );
         const materi = String(row[materiIndex] ?? "").trim();
-        const namaAdmin = String(row[adminIndex] ?? "").trim();
+        const namaAdminRaw = String(row[adminIndex] ?? "").trim();
         const catatan = String(row[catatanIndex] ?? "").trim();
 
-        if (!namaKelas && !tanggalRaw && !materi && !namaAdmin) continue;
+        if (!namaKelas && !tanggalRaw && !materi && !namaAdminRaw) continue;
 
         const errors: string[] = [];
         const kelasId = kelasMap.get(namaKelas.toLowerCase()) ?? null;
-        const pengawasId = adminMap.get(namaAdmin.toLowerCase()) ?? null;
+        let pengawasId = adminMap.get(namaAdminRaw.toLowerCase()) ?? null;
+        let namaAdmin = namaAdminRaw;
+
+        const isAutoAdmin = !namaAdminRaw || namaAdminRaw.toLowerCase() === "auto" || namaAdminRaw.toLowerCase() === "otomatis";
+        if (isAutoAdmin && pengawasOptions.length > 0) {
+          // Auto-assign: pick admin with lowest workload and no conflict
+          const sorted = [...pengawasOptions].sort((a, b) => {
+            const countA = beban.find((item) => item.pengawasId === a.id)?.jumlah ?? 0;
+            const countB = beban.find((item) => item.pengawasId === b.id)?.jumlah ?? 0;
+            return countA - countB;
+          });
+          const candidate = sorted.find((cand) => {
+            return !rows.some(
+              (r) =>
+                r.pengawasId === cand.id &&
+                r.tanggal === tanggalParsed &&
+                (r.jamMulai ?? DEFAULT_JAM_MULAI) < (jamSelesai || DEFAULT_JAM_SELESAI) &&
+                (r.jamSelesai ?? DEFAULT_JAM_SELESAI) > (jamMulai || DEFAULT_JAM_MULAI),
+            );
+          }) || sorted[0];
+
+          if (candidate) {
+            pengawasId = candidate.id;
+            namaAdmin = `${candidate.nama} (Auto)`;
+          }
+        }
 
         if (!namaKelas) errors.push("Nama Kelas kosong");
         else if (!kelasId) errors.push(`Kelas "${namaKelas}" tidak ditemukan`);
 
         if (!materi) errors.push("Materi kosong");
 
-        if (!namaAdmin) errors.push("Nama Admin kosong");
-        else if (!pengawasId) errors.push(`Admin "${namaAdmin}" tidak ditemukan`);
+        if (!isAutoAdmin) {
+          if (!namaAdminRaw) errors.push("Nama Admin kosong");
+          else if (!pengawasId) errors.push(`Admin "${namaAdminRaw}" tidak ditemukan`);
+        } else if (!pengawasId) {
+          errors.push("Tidak ada admin yang tersedia untuk auto-assign");
+        }
 
         if (!tanggalRaw) {
           errors.push("Tanggal kosong");
@@ -1097,6 +1131,20 @@ export function AdminJagaView({
         </DialogContent>
       </Dialog>
 
+      {/* Auto-Generate Modal */}
+      <AutoGenerateJadwalAdminModal
+        open={autoGenerateOpen}
+        onOpenChange={setAutoGenerateOpen}
+        kelasOptions={kelasOptions}
+        pengawasOptions={pengawasOptions}
+        existingRows={rows}
+        currentBeban={beban}
+        preselectedKelasId={filterKelasId !== "__all__" ? filterKelasId : undefined}
+        onSuccess={() => {
+          router.refresh();
+        }}
+      />
+
       {/* Beban Kerja Summary */}
       {beban.length > 0 && (
         <Card className="rounded-[24px]">
@@ -1128,7 +1176,15 @@ export function AdminJagaView({
               <CardDescription>Jadwal piket admin per sesi kelas.</CardDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button onClick={openAdd} disabled={isPending} className="w-full sm:w-auto">
+              <Button
+                onClick={() => setAutoGenerateOpen(true)}
+                disabled={isPending}
+                className="w-full sm:w-auto bg-blue-600 hover:bg-blue-700 text-white gap-1.5 shadow-sm"
+              >
+                <Sparkles className="h-4 w-4" />
+                Generate Otomatis
+              </Button>
+              <Button onClick={openAdd} disabled={isPending} className="w-full sm:w-auto" variant="outline">
                 <Plus className="h-4 w-4" />
                 Tambah
               </Button>

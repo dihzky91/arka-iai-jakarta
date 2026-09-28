@@ -7,6 +7,7 @@ import {
   honorariumBatches,
   honorariumItems,
   invoices,
+  kelasUjian,
   kuitansi,
   participants,
   projectMilestones,
@@ -42,7 +43,11 @@ export async function getHonorariumSummaryByProject(
   await requireProjectMember(parsedId);
 
   const [project] = await db
-    .select({ startDate: projects.startDate, endDate: projects.endDate })
+    .select({
+      startDate: projects.startDate,
+      endDate: projects.endDate,
+      kelasUjianId: projects.kelasUjianId,
+    })
     .from(projects)
     .where(eq(projects.id, parsedId))
     .limit(1);
@@ -51,34 +56,35 @@ export async function getHonorariumSummaryByProject(
 
   let batchRows: Array<{ id: string; documentNumber: string; status: string }> = [];
 
-  if (project.startDate && project.endDate) {
-    batchRows = await db
-      .select({
-        id: honorariumBatches.id,
-        documentNumber: honorariumBatches.documentNumber,
-        status: honorariumBatches.status,
-      })
-      .from(honorariumBatches)
-      .where(
-        and(
-          gte(honorariumBatches.periodEnd, project.startDate),
-          lte(honorariumBatches.periodStart, project.endDate),
-        ),
-      )
-      .orderBy(desc(honorariumBatches.createdAt))
-      .limit(10);
-  }
+  if (project.kelasUjianId) {
+    const [ku] = await db
+      .select({ kelasPelatihanId: kelasUjian.kelasPelatihanId })
+      .from(kelasUjian)
+      .where(eq(kelasUjian.id, project.kelasUjianId))
+      .limit(1);
 
-  if (batchRows.length === 0) {
-    batchRows = await db
-      .select({
-        id: honorariumBatches.id,
-        documentNumber: honorariumBatches.documentNumber,
-        status: honorariumBatches.status,
-      })
-      .from(honorariumBatches)
-      .orderBy(desc(honorariumBatches.createdAt))
-      .limit(5);
+    if (ku?.kelasPelatihanId) {
+      batchRows = await db
+        .select({
+          id: honorariumBatches.id,
+          documentNumber: honorariumBatches.documentNumber,
+          status: honorariumBatches.status,
+        })
+        .from(honorariumBatches)
+        .innerJoin(
+          honorariumItems,
+          eq(honorariumBatches.id, honorariumItems.batchId),
+        )
+        .where(eq(honorariumItems.kelasId, ku.kelasPelatihanId))
+        .groupBy(
+          honorariumBatches.id,
+          honorariumBatches.documentNumber,
+          honorariumBatches.status,
+          honorariumBatches.createdAt,
+        )
+        .orderBy(desc(honorariumBatches.createdAt))
+        .limit(10);
+    }
   }
 
   if (batchRows.length === 0) return null;

@@ -567,7 +567,8 @@ export async function previewHonorariumBatchGeneration(
     throw new Error("Tanggal mulai harus <= tanggal akhir.");
   }
 
-  const { getHonorariumReport, getEligibleRows } = await import("./honorarium-report");
+  const { getHonorariumReport } = await import("./honorarium-report");
+  const { getEligibleRows } = await import("./honorarium-utils");
   const report = await getHonorariumReport({
     startDate: parsed.startDate,
     endDate: parsed.endDate,

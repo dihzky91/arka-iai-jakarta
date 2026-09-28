@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { asc, desc, eq, sql, and, gte, lte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -136,8 +136,8 @@ export async function listUjian(filter: UjianFilter = {}): Promise<UjianListResu
   await requireSession();
 
   const page = Math.max(1, filter.page ?? 1);
-  const pageSize = filter.pageSize ?? 25;
-  const offset = (page - 1) * pageSize;
+  const pageSize = filter.pageSize;
+  const offset = pageSize ? (page - 1) * pageSize : 0;
 
   const conditions = [];
   if (filter.tanggalMulai) conditions.push(gte(jadwalUjian.tanggalUjian, filter.tanggalMulai));
@@ -158,51 +158,56 @@ export async function listUjian(filter: UjianFilter = {}): Promise<UjianListResu
       .groupBy(adminJaga.ujianId),
   );
 
+  let dataQuery = db
+    .with(ajAlias)
+    .select({
+      id: jadwalUjian.id,
+      kelasId: jadwalUjian.kelasId,
+      namaKelas: kelasUjian.namaKelas,
+      program: kelasUjian.program,
+      tipe: kelasUjian.tipe,
+      mode: kelasUjian.mode,
+      mataPelajaran: jadwalUjian.mataPelajaran,
+      tanggalUjian: jadwalUjian.tanggalUjian,
+      jamMulai: jadwalUjian.jamMulai,
+      jamSelesai: jadwalUjian.jamSelesai,
+      catatan: jadwalUjian.catatan,
+      jumlahPengawas: sql<number>`count(${penugasanPengawas.id})::int`.as("jumlah_pengawas"),
+      adaKonflik: sql<boolean>`bool_or(${penugasanPengawas.konflik})`.as("ada_konflik"),
+      jumlahAdminJaga: sql<number>`coalesce(${ajAlias.jumlah}, 0)::int`.as("jumlah_admin_jaga"),
+      adaKonflikAdminJaga: sql<boolean>`coalesce(${ajAlias.adaKonflik}, false)`.as("ada_konflik_admin_jaga"),
+      createdAt: jadwalUjian.createdAt,
+      updatedAt: jadwalUjian.updatedAt,
+    })
+    .from(jadwalUjian)
+    .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
+    .leftJoin(penugasanPengawas, eq(penugasanPengawas.ujianId, jadwalUjian.id))
+    .leftJoin(ajAlias, eq(ajAlias.ujianId, jadwalUjian.id))
+    .where(where)
+    .groupBy(jadwalUjian.id, kelasUjian.id, ajAlias.jumlah, ajAlias.adaKonflik)
+    .orderBy(desc(jadwalUjian.tanggalUjian), asc(jadwalUjian.jamMulai));
+
+  if (pageSize !== undefined) {
+    dataQuery = dataQuery.limit(pageSize).offset(offset) as typeof dataQuery;
+  }
+
   const [totalResult, rows] = await Promise.all([
     db
       .select({ total: sql<number>`count(distinct ${jadwalUjian.id})::int` })
       .from(jadwalUjian)
       .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
       .where(where),
-    db
-      .with(ajAlias)
-      .select({
-        id: jadwalUjian.id,
-        kelasId: jadwalUjian.kelasId,
-        namaKelas: kelasUjian.namaKelas,
-        program: kelasUjian.program,
-        tipe: kelasUjian.tipe,
-        mode: kelasUjian.mode,
-        mataPelajaran: jadwalUjian.mataPelajaran,
-        tanggalUjian: jadwalUjian.tanggalUjian,
-        jamMulai: jadwalUjian.jamMulai,
-        jamSelesai: jadwalUjian.jamSelesai,
-        catatan: jadwalUjian.catatan,
-        jumlahPengawas: sql<number>`count(${penugasanPengawas.id})::int`.as("jumlah_pengawas"),
-        adaKonflik: sql<boolean>`bool_or(${penugasanPengawas.konflik})`.as("ada_konflik"),
-        jumlahAdminJaga: sql<number>`coalesce(${ajAlias.jumlah}, 0)::int`.as("jumlah_admin_jaga"),
-        adaKonflikAdminJaga: sql<boolean>`coalesce(${ajAlias.adaKonflik}, false)`.as("ada_konflik_admin_jaga"),
-        createdAt: jadwalUjian.createdAt,
-        updatedAt: jadwalUjian.updatedAt,
-      })
-      .from(jadwalUjian)
-      .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
-      .leftJoin(penugasanPengawas, eq(penugasanPengawas.ujianId, jadwalUjian.id))
-      .leftJoin(ajAlias, eq(ajAlias.ujianId, jadwalUjian.id))
-      .where(where)
-      .groupBy(jadwalUjian.id, kelasUjian.id, ajAlias.jumlah, ajAlias.adaKonflik)
-      .orderBy(desc(jadwalUjian.tanggalUjian), asc(jadwalUjian.jamMulai))
-      .limit(pageSize)
-      .offset(offset),
+    dataQuery,
   ]);
 
   const total = totalResult[0]?.total ?? 0;
+  const effectivePageSize = pageSize ?? total;
   return {
     rows: rows as UjianRow[],
     total,
     page,
-    pageSize,
-    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    pageSize: effectivePageSize,
+    totalPages: effectivePageSize > 0 ? Math.max(1, Math.ceil(total / effectivePageSize)) : 1,
   };
 }
 

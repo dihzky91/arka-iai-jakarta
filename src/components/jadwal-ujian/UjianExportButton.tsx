@@ -258,7 +258,7 @@ async function doExportPDF(
       4: { cellWidth: 70 },
       5: { cellWidth: "auto" },
     },
-    margin: { top: currentY, right: marginX, bottom: 14, left: marginX },
+    margin: { top: 14, right: marginX, bottom: 14, left: marginX },
     didDrawPage: (data) => {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(8);
