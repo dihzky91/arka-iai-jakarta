@@ -53,7 +53,7 @@ import {
 
 interface UjianTableProps {
   initialData: UjianRow[];
-  kelasList: Pick<KelasRow, "id" | "namaKelas" | "program">[];
+  kelasList: Pick<KelasRow, "id" | "namaKelas" | "program" | "jumlahUjian">[];
   pengawasList: Pick<PengawasRow, "id" | "nama" | "jumlahTugas">[];
   materiList: Pick<MateriRow, "id" | "nama" | "program">[];
   canManage: boolean;

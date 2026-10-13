@@ -52,7 +52,7 @@ interface UjianFormProps {
   onOpenChange: (open: boolean) => void;
   mode: "create" | "edit";
   initialData?: UjianRow | null;
-  kelasList: Pick<KelasRow, "id" | "namaKelas" | "program">[];
+  kelasList: Pick<KelasRow, "id" | "namaKelas" | "program" | "jumlahUjian">[];
   pengawasList: Pick<PengawasRow, "id" | "nama" | "jumlahTugas">[];
   materiList: Pick<MateriRow, "id" | "nama" | "program">[];
 }
@@ -65,6 +65,7 @@ export function UjianForm({ open, onOpenChange, mode, initialData, kelasList, pe
     values: UjianCreateInput;
     konflikPengawas: { id: string; nama: string }[];
   } | null>(null);
+  const [onlyUnscheduled, setOnlyUnscheduled] = useState<boolean>(true);
 
   const form = useForm<UjianCreateInput>({
     resolver: zodResolver(ujianCreateSchema),
@@ -80,6 +81,21 @@ export function UjianForm({ open, onOpenChange, mode, initialData, kelasList, pe
     () => selectedKelasProgram ? materiList.filter((m) => m.program === selectedKelasProgram) : materiList,
     [materiList, selectedKelasProgram],
   );
+
+  useEffect(() => {
+    if (!open) return;
+    setOnlyUnscheduled(mode === "create");
+  }, [open, mode]);
+
+  const displayedKelasList = useMemo(() => {
+    if (!onlyUnscheduled) return kelasList;
+    return kelasList.filter((k) => {
+      if (k.id === selectedKelasId || (mode === "edit" && k.id === initialData?.kelasId)) {
+        return true;
+      }
+      return (k.jumlahUjian ?? 0) === 0;
+    });
+  }, [kelasList, onlyUnscheduled, selectedKelasId, mode, initialData]);
 
   const prevKelasId = useMemo(() => initialData?.kelasId, [initialData]);
   useEffect(() => {
@@ -235,7 +251,17 @@ export function UjianForm({ open, onOpenChange, mode, initialData, kelasList, pe
               name="kelasId"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Kelas</FormLabel>
+                  <div className="flex items-center justify-between">
+                    <FormLabel>Kelas</FormLabel>
+                    <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none hover:text-foreground transition-colors">
+                      <Checkbox
+                        checked={onlyUnscheduled}
+                        onCheckedChange={(c) => setOnlyUnscheduled(Boolean(c))}
+                        className="h-3.5 w-3.5"
+                      />
+                      <span>Hanya kelas belum tersetup</span>
+                    </label>
+                  </div>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
@@ -243,14 +269,26 @@ export function UjianForm({ open, onOpenChange, mode, initialData, kelasList, pe
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {kelasList.map((k) => (
+                      {displayedKelasList.map((k) => (
                         <SelectItem key={k.id} value={k.id}>
-                          {k.namaKelas}
-                          <span className="ml-2 text-muted-foreground text-xs">({k.program})</span>
+                          <div className="flex items-center gap-2">
+                            <span>{k.namaKelas}</span>
+                            <span className="text-muted-foreground text-xs">({k.program})</span>
+                            {(k.jumlahUjian ?? 0) > 0 && (
+                              <span className="text-[11px] text-amber-600 dark:text-amber-400 font-normal">
+                                • {k.jumlahUjian} ujian
+                              </span>
+                            )}
+                          </div>
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
+                  {onlyUnscheduled && displayedKelasList.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Semua kelas sudah memiliki jadwal ujian. Hilangkan centang filter di atas untuk memilih kelas yang sudah tersetup.
+                    </p>
+                  )}
                   <FormMessage />
                 </FormItem>
               )}

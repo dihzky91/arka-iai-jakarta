@@ -48,6 +48,7 @@ export default async function Page() {
           id: k.id,
           namaKelas: k.namaKelas,
           program: k.program,
+          jumlahUjian: k.jumlahUjian,
         }))}
         pengawasList={pengawasList.map((p) => ({
           id: p.id,

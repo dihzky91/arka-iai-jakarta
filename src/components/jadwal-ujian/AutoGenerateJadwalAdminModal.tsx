@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import {
   Sparkles,
   Calendar,
@@ -197,10 +197,49 @@ export function AutoGenerateJadwalAdminModal({
   const [isPending, startTransition] = useTransition();
   const [step, setStep] = useState<"config" | "preview">("config");
 
+  // Set of kelas IDs that already have admin jaga schedules
+  const classesWithSchedule = useMemo(() => {
+    const set = new Set<string>();
+    existingRows.forEach((r) => {
+      if (r.kelasId) set.add(r.kelasId);
+    });
+    return set;
+  }, [existingRows]);
+
+  const [onlyUnscheduled, setOnlyUnscheduled] = useState<boolean>(true);
+
   // Form State
   const [selectedKelasId, setSelectedKelasId] = useState<string>(() => {
-    return preselectedKelasId || (kelasOptions[0]?.id ?? "");
+    if (preselectedKelasId) return preselectedKelasId;
+    const firstUnscheduled = kelasOptions.find(
+      (k) => !existingRows.some((r) => r.kelasId === k.id),
+    );
+    return firstUnscheduled?.id ?? (kelasOptions[0]?.id ?? "");
   });
+
+  const displayedKelasOptions = useMemo(() => {
+    if (!onlyUnscheduled) return kelasOptions;
+    return kelasOptions.filter((k) => {
+      if (k.id === selectedKelasId) return true;
+      return !classesWithSchedule.has(k.id);
+    });
+  }, [kelasOptions, onlyUnscheduled, selectedKelasId, classesWithSchedule]);
+
+  useEffect(() => {
+    if (!open) return;
+    setOnlyUnscheduled(true);
+    if (preselectedKelasId) {
+      setSelectedKelasId(preselectedKelasId);
+    } else {
+      const firstUnscheduled = kelasOptions.find(
+        (k) => !existingRows.some((r) => r.kelasId === k.id),
+      );
+      if (firstUnscheduled) {
+        setSelectedKelasId(firstUnscheduled.id);
+      }
+    }
+    setStep("config");
+  }, [open, preselectedKelasId, kelasOptions, existingRows]);
 
   const [replaceExisting, setReplaceExisting] = useState<boolean>(true);
   const [selectedPreset, setSelectedPreset] = useState<string>("brevet-ab-31");
@@ -673,15 +712,25 @@ export function AutoGenerateJadwalAdminModal({
                     <Layers className="h-4 w-4 text-blue-600" />
                     <h4 className="text-sm font-semibold">1. Kelas Target</h4>
                   </div>
-                  {selectedKelasInfo && (
-                    <Badge variant="secondary" className="text-xs">
-                      {selectedKelasInfo.program}
-                    </Badge>
-                  )}
+                  <div className="flex items-center gap-2">
+                    <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none hover:text-foreground transition-colors">
+                      <Checkbox
+                        checked={onlyUnscheduled}
+                        onCheckedChange={(c) => setOnlyUnscheduled(Boolean(c))}
+                        className="h-3.5 w-3.5"
+                      />
+                      <span>Hanya kelas belum tersetup</span>
+                    </label>
+                    {selectedKelasInfo && (
+                      <Badge variant="secondary" className="text-xs">
+                        {selectedKelasInfo.program}
+                      </Badge>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-2">
-                  <p className="text-xs text-muted-foreground">Pilih kelas baru yang akan dijadwalkan piket admin:</p>
+                  <p className="text-xs text-muted-foreground">Pilih kelas yang akan dijadwalkan piket admin:</p>
                   <Select
                     value={selectedKelasId}
                     onValueChange={(val) => {
@@ -700,16 +749,30 @@ export function AutoGenerateJadwalAdminModal({
                       <SelectValue placeholder="Pilih kelas..." />
                     </SelectTrigger>
                     <SelectContent>
-                      {kelasOptions.map((k) => (
-                        <SelectItem key={k.id} value={k.id}>
-                          <div className="flex items-center gap-2">
-                            <span>{k.namaKelas}</span>
-                            <span className="text-xs text-muted-foreground">({k.program})</span>
-                          </div>
-                        </SelectItem>
-                      ))}
+                      {displayedKelasOptions.map((k) => {
+                        const count = existingRows.filter((r) => r.kelasId === k.id).length;
+                        return (
+                          <SelectItem key={k.id} value={k.id}>
+                            <div className="flex items-center gap-2">
+                              <span>{k.namaKelas}</span>
+                              <span className="text-xs text-muted-foreground">({k.program})</span>
+                              {count > 0 && (
+                                <span className="text-[11px] text-amber-600 dark:text-amber-400 font-normal">
+                                  • {count} sesi
+                                </span>
+                              )}
+                            </div>
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
+
+                  {onlyUnscheduled && displayedKelasOptions.length === 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Semua kelas sudah memiliki jadwal piket admin. Hilangkan centang filter di atas untuk memilih kelas yang sudah ada jadwal.
+                    </p>
+                  )}
                 </div>
 
                 {existingClassCount > 0 && (
