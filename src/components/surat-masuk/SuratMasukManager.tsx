@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { type ColumnDef } from "@tanstack/react-table";
 import { Download, Eye, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -28,6 +28,13 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   deleteSuratMasuk,
   type SuratMasukRow,
@@ -62,14 +69,38 @@ export function SuratMasukManager({
   role,
 }: SuratMasukManagerProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const focusId = searchParams.get("focus");
   const [formState, setFormState] = useState<FormState>({ open: false });
   const [detailState, setDetailState] = useState<DetailState>({ open: false });
   const [deleteTarget, setDeleteTarget] = useState<SuratMasukRow | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string>("__all__");
+  const [jenisFilter, setJenisFilter] = useState<string>("__all__");
   const [isDeleting, startDeleteTransition] = useTransition();
+
+  useEffect(() => {
+    if (!focusId) return;
+    const target = initialData.find((item) => item.id === focusId);
+    if (target) {
+      setDetailState({ open: true, row: target });
+    }
+  }, [focusId, initialData]);
 
   const canManage = role === "admin" || role === "staff";
   const canDelete = role === "admin";
   const canCreateDisposisi = role === "admin" || role === "pejabat";
+
+  const filteredData = useMemo(() => {
+    return initialData.filter((row) => {
+      if (statusFilter !== "__all__" && row.status !== statusFilter) {
+        return false;
+      }
+      if (jenisFilter !== "__all__" && row.jenisSurat !== jenisFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [initialData, statusFilter, jenisFilter]);
 
   const timelineBySuratId = useMemo(() => {
     return timeline.reduce<Record<string, DisposisiTimelineRow[]>>((acc, item) => {
@@ -96,7 +127,13 @@ export function SuratMasukManager({
         accessorKey: "perihal",
         cell: ({ row }) => (
           <div className="space-y-0.5">
-            <p className="font-medium leading-tight">{row.original.perihal}</p>
+            <button
+              type="button"
+              onClick={() => setDetailState({ open: true, row: row.original })}
+              className="text-left font-medium leading-tight text-foreground transition-colors hover:text-primary hover:underline"
+            >
+              {row.original.perihal}
+            </button>
             <p className="text-xs leading-tight text-muted-foreground">
               {row.original.pengirim}
             </p>
@@ -323,10 +360,38 @@ export function SuratMasukManager({
             </div>
             <DataTable
               columns={columns}
-              data={initialData}
+              data={filteredData}
               searchColumnId="perihal"
               searchPlaceholder="Cari perihal surat masuk..."
               emptyMessage="Belum ada surat masuk yang tercatat."
+              filterSlot={
+                <>
+                  <Select value={jenisFilter} onValueChange={setJenisFilter}>
+                    <SelectTrigger className="w-[155px] rounded-xl bg-background">
+                      <SelectValue placeholder="Semua Jenis" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all__">Semua Jenis</SelectItem>
+                      {Object.entries(JENIS_SURAT_LABEL).map(([key, label]) => (
+                        <SelectItem key={key} value={key}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger className="w-[155px] rounded-xl bg-background">
+                      <SelectValue placeholder="Semua Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all__">Semua Status</SelectItem>
+                      <SelectItem value="diterima">Diterima</SelectItem>
+                      <SelectItem value="diproses">Diproses</SelectItem>
+                      <SelectItem value="diarsip">Diarsip</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </>
+              }
             />
           </CardContent>
         </Card>

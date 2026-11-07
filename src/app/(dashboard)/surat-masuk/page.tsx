@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { SuratMasukManager } from "@/components/surat-masuk/SuratMasukManager";
-import { getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import {
   listDisposisiRecipients,
   listDisposisiTimeline,
@@ -13,14 +13,17 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const [session, data, timeline, recipients] = await Promise.all([
+  const [session, access, data, timeline, recipients] = await Promise.all([
     getSession(),
+    getCurrentUserAccess(),
     listSuratMasuk(),
     listDisposisiTimeline(),
     listDisposisiRecipients(),
   ]);
 
-  const role = (session?.user as { role?: string } | undefined)?.role ?? null;
+  const role = access?.isSuperAdmin
+    ? "admin"
+    : (access?.role ?? (session?.user as { role?: string } | undefined)?.role ?? null);
 
   return (
     <PageWrapper

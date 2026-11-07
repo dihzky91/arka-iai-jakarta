@@ -30,8 +30,15 @@ import { MetricCard } from "@/components/dashboard/MetricCard";
 import { ProjectCentricRingkasan } from "@/components/dashboard/ProjectCentricRingkasan";
 import { DashboardCustomizeDrawer } from "@/components/dashboard/DashboardCustomizeDrawer";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import type { RoleDashboardData, RecentSuratMasukItem, ProjectCentricData } from "@/server/actions/statistics";
-import type { UserWidgetPreference } from "@/lib/dashboard-widgets";
+import {
+  resolveVisibleWidgets,
+  type UserWidgetPreference,
+} from "@/lib/dashboard-widgets";
+import type {
+  RoleDashboardData,
+  RecentSuratMasukItem,
+  ProjectCentricData,
+} from "@/server/actions/statistics";
 
 interface DashboardContentProps {
   data: RoleDashboardData;
@@ -40,7 +47,12 @@ interface DashboardContentProps {
   userName: string | null;
 }
 
-export function DashboardContent({ data, projectData, preferences, userName }: DashboardContentProps) {
+export function DashboardContent({
+  data,
+  projectData,
+  preferences,
+  userName,
+}: DashboardContentProps) {
   const { capabilities, isSuperAdmin } = useDashboard();
   const isProjectCentric = !!projectData;
 
@@ -56,7 +68,14 @@ export function DashboardContent({ data, projectData, preferences, userName }: D
         />
       </div>
       <DashboardTabs
-        ringkasan={<RingkasanTab data={data} projectData={projectData ?? null} userName={userName} />}
+        ringkasan={
+          <RingkasanTab
+            data={data}
+            projectData={projectData ?? null}
+            preferences={preferences ?? null}
+            userName={userName}
+          />
+        }
         persuratan={
           data.persuratan ? (
             <PersuratanWidget
@@ -110,95 +129,142 @@ export function DashboardContent({ data, projectData, preferences, userName }: D
 function RingkasanTab({
   data,
   projectData,
+  preferences,
   userName,
 }: {
   data: RoleDashboardData;
   projectData: ProjectCentricData | null;
+  preferences: UserWidgetPreference[] | null;
   userName: string | null;
 }) {
+  const { capabilities, isSuperAdmin } = useDashboard();
+  const isProjectCentric = !!projectData;
+
+  const resolvedWidgets = resolveVisibleWidgets(
+    preferences,
+    capabilities,
+    isSuperAdmin,
+    isProjectCentric,
+  );
+  const visibleKeys = new Set(
+    resolvedWidgets.filter((w) => w.visible).map((w) => w.key),
+  );
 
   // Staff/Pejabat with projects:view → project-centric dashboard
   if (projectData) {
     return (
       <div className="space-y-6">
-        <ProjectCentricRingkasan data={projectData} userName={userName} />
+        <ProjectCentricRingkasan
+          data={projectData}
+          userName={userName}
+          visibleKeys={visibleKeys}
+        />
 
         {/* Quick Actions sidebar */}
-        <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-          <div />
-          <div className="space-y-4">
-            <QuickActionsCard data={data} />
+        {visibleKeys.has("quick_actions") && (
+          <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
+            <div />
+            <div className="space-y-4">
+              <QuickActionsCard data={data} />
+            </div>
           </div>
-        </div>
+        )}
       </div>
     );
   }
 
-  // Admin/SuperAdmin → existing overview layout
+  // Ordered metric cards according to user's sortOrder
+  const metricCardsMap: Record<string, React.ReactNode> = {
+    metric_persuratan: data.persuratan ? (
+      <MetricCard
+        key="metric_persuratan"
+        heroLayout
+        label="Surat Masuk"
+        value={String(data.persuratan.suratMasukBaru)}
+        hint={`${data.persuratan.suratMasukDiproses} sedang diproses`}
+        href="/surat-masuk"
+        icon={Inbox}
+        tone="blue"
+      />
+    ) : null,
+    metric_kepegawaian: data.kepegawaian ? (
+      <MetricCard
+        key="metric_kepegawaian"
+        heroLayout
+        label="Kepegawaian"
+        value={String(data.kepegawaian.absensiHadirHariIni)}
+        hint={`${data.kepegawaian.cutiMenungguApproval} pengajuan cuti`}
+        href="/dashboard?tab=kepegawaian"
+        icon={Users}
+        tone="emerald"
+      />
+    ) : null,
+    metric_sertifikat: data.sertifikat ? (
+      <MetricCard
+        key="metric_sertifikat"
+        heroLayout
+        label="Sertifikat"
+        value={data.sertifikat.totalPeserta.toLocaleString("id-ID")}
+        hint={`${data.sertifikat.kegiatanAktif} kegiatan aktif`}
+        href="/dashboard?tab=sertifikat"
+        icon={Award}
+        tone="violet"
+      />
+    ) : null,
+    metric_keuangan: data.keuangan ? (
+      <MetricCard
+        key="metric_keuangan"
+        heroLayout
+        label="Keuangan"
+        value={`Rp ${data.keuangan.totalNominalDibayar.toLocaleString("id-ID")}`}
+        hint={`${data.keuangan.batchDikirimKeuangan + data.keuangan.batchDiprosesKeuangan} batch aktif`}
+        href="/dashboard?tab=keuangan"
+        icon={Banknote}
+        tone="amber"
+      />
+    ) : null,
+  };
+
+  const orderedMetrics = resolvedWidgets
+    .filter((w) => w.visible && w.key in metricCardsMap && metricCardsMap[w.key])
+    .map((w) => metricCardsMap[w.key]);
+
+  const showAntrean =
+    visibleKeys.has("antrean_persuratan") && data.recentSuratMasuk !== null;
+  const showQuickActions = visibleKeys.has("quick_actions");
+
+  // Admin/SuperAdmin → overview layout
   return (
     <div className="space-y-6">
-      {/* Hero 4 metric cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {data.persuratan && (
-          <MetricCard
-            heroLayout
-            label="Surat Masuk"
-            value={String(data.persuratan.suratMasukBaru)}
-            hint={`${data.persuratan.suratMasukDiproses} sedang diproses`}
-            href="/surat-masuk"
-            icon={Inbox}
-            tone="blue"
-          />
-        )}
-        {data.kepegawaian && (
-          <MetricCard
-            heroLayout
-            label="Kepegawaian"
-            value={String(data.kepegawaian.absensiHadirHariIni)}
-            hint={`${data.kepegawaian.cutiMenungguApproval} pengajuan cuti`}
-            href="/dashboard?tab=kepegawaian"
-            icon={Users}
-            tone="emerald"
-          />
-        )}
-        {data.sertifikat && (
-          <MetricCard
-            heroLayout
-            label="Sertifikat"
-            value={data.sertifikat.totalPeserta.toLocaleString("id-ID")}
-            hint={`${data.sertifikat.kegiatanAktif} kegiatan aktif`}
-            href="/dashboard?tab=sertifikat"
-            icon={Award}
-            tone="violet"
-          />
-        )}
-        {data.keuangan && (
-          <MetricCard
-            heroLayout
-            label="Keuangan"
-            value={`Rp ${data.keuangan.totalNominalDibayar.toLocaleString("id-ID")}`}
-            hint={`${data.keuangan.batchDikirimKeuangan + data.keuangan.batchDiprosesKeuangan} batch aktif`}
-            href="/dashboard?tab=keuangan"
-            icon={Banknote}
-            tone="amber"
-          />
-        )}
-      </div>
+      {/* Hero metric cards */}
+      {orderedMetrics.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {orderedMetrics}
+        </div>
+      )}
 
       {/* 2-column layout: content left + sidebar right */}
-      <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-        {/* Left: Antrean Persuratan */}
-        <div>
-          {data.recentSuratMasuk !== null && (
-            <AntreanPersuratanCard items={data.recentSuratMasuk ?? []} />
+      {(showAntrean || showQuickActions) && (
+        <div
+          className={
+            showAntrean && showQuickActions
+              ? "grid gap-6 lg:grid-cols-[1fr_300px]"
+              : "grid gap-6"
+          }
+        >
+          {showAntrean && (
+            <div>
+              <AntreanPersuratanCard items={data.recentSuratMasuk ?? []} />
+            </div>
+          )}
+
+          {showQuickActions && (
+            <div>
+              <QuickActionsCard data={data} />
+            </div>
           )}
         </div>
-
-        {/* Right: Quick Actions */}
-        <div>
-          <QuickActionsCard data={data} />
-        </div>
-      </div>
+      )}
     </div>
   );
 }

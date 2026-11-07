@@ -27,6 +27,7 @@ import {
   formatCurrency,
   generateBatchSchema,
   generateFromSelectionSchema,
+  getEligibleRows,
   markBatchPaidSchema,
   mergeNotes,
   nextHonorariumDocumentNumber,

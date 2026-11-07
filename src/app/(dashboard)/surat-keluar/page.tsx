@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { SuratKeluarManager } from "@/components/surat-keluar/SuratKeluarManager";
-import { getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import {
   listSuratKeluar,
   listPejabatAktif,
@@ -17,15 +17,18 @@ type PageProps = {
 };
 
 export default async function Page({ searchParams }: PageProps) {
-  const [session, data, pejabatList, divisiList, sp] = await Promise.all([
+  const [session, access, data, pejabatList, divisiList, sp] = await Promise.all([
     getSession(),
+    getCurrentUserAccess(),
     listSuratKeluar(),
     listPejabatAktif(),
     listDivisiOptions(),
     searchParams,
   ]);
 
-  const role = (session?.user as { role?: string } | undefined)?.role ?? null;
+  const role = access?.isSuperAdmin
+    ? "admin"
+    : (access?.role ?? (session?.user as { role?: string } | undefined)?.role ?? null);
 
   return (
     <PageWrapper

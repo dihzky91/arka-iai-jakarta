@@ -65,15 +65,36 @@ import {
   forceRegenerateSchedule,
   type KelasOtomatisRow,
 } from "@/server/actions/jadwal-otomatis/kelasOtomatis";
+import { APP_TIME_ZONE, parseIsoDateInJakarta } from "@/lib/utils";
 
 const STATUS_COLORS: Record<
   string,
-  "default" | "secondary" | "outline" | "destructive"
+  "default" | "secondary" | "outline" | "destructive" | "success"
 > = {
-  active: "default",
+  active: "success",
   completed: "secondary",
   cancelled: "destructive",
 };
+
+const STATUS_LABELS: Record<string, string> = {
+  active: "Aktif",
+  completed: "Selesai",
+  cancelled: "Dibatalkan",
+};
+
+function formatShortDate(dateStr: string | null) {
+  if (!dateStr) return null;
+  try {
+    return parseIsoDateInJakarta(dateStr).toLocaleDateString("id-ID", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      timeZone: APP_TIME_ZONE,
+    });
+  } catch {
+    return dateStr;
+  }
+}
 
 interface KelasOtomatisTableProps {
   initialData: KelasOtomatisRow[];
@@ -85,6 +106,11 @@ export function KelasOtomatisTable({
   canManage,
 }: KelasOtomatisTableProps) {
   const router = useRouter();
+  const [filterProgram, setFilterProgram] = useState("__all__");
+  const [filterMode, setFilterMode] = useState("__all__");
+  const [filterStatus, setFilterStatus] = useState("__all__");
+  const [regenerateTarget, setRegenerateTarget] =
+    useState<KelasOtomatisRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<KelasOtomatisRow | null>(
     null,
   );
@@ -162,15 +188,16 @@ export function KelasOtomatisTable({
     setNewExcludeReason("");
   }
 
-  function handleForceRegenerate(kelasId: string, namaKelas: string) {
-    if (!confirm(`Regenerasi jadwal untuk "${namaKelas}"?\n\nSemua sesi, assignment instruktur, dan data honorarium terkait kelas ini akan dihapus dan jadwal di-generate ulang dari kurikulum terbaru.`)) return;
+  function handleForceRegenerateConfirm() {
+    if (!regenerateTarget) return;
     startDeleteTransition(async () => {
-      const result = await forceRegenerateSchedule(kelasId);
+      const result = await forceRegenerateSchedule(regenerateTarget.id);
       if (!result.ok) {
         toast.error(result.error ?? "Gagal regenerasi jadwal.");
         return;
       }
-      toast.success(`Jadwal "${namaKelas}" berhasil di-regenerasi.`);
+      toast.success(`Jadwal "${regenerateTarget.namaKelas}" berhasil di-regenerasi.`);
+      setRegenerateTarget(null);
       router.refresh();
     });
   }
@@ -372,12 +399,21 @@ export function KelasOtomatisTable({
       {
         accessorKey: "startDate",
         header: "Tanggal Mulai",
+        cell: ({ row }) => (
+          <span className="whitespace-nowrap text-muted-foreground">
+            {formatShortDate(row.original.startDate) ?? row.original.startDate}
+          </span>
+        ),
       },
       {
         accessorKey: "endDate",
         header: "Tanggal Selesai",
         cell: ({ row }) =>
-          row.original.endDate ?? (
+          row.original.endDate ? (
+            <span className="whitespace-nowrap text-muted-foreground">
+              {formatShortDate(row.original.endDate)}
+            </span>
+          ) : (
             <span className="text-muted-foreground text-xs">—</span>
           ),
       },
@@ -385,7 +421,7 @@ export function KelasOtomatisTable({
         accessorKey: "totalSessions",
         header: "Total Sesi",
         cell: ({ row }) => (
-          <span className="tabular-nums">{row.original.totalSessions}</span>
+          <span className="tabular-nums font-medium">{row.original.totalSessions}</span>
         ),
       },
       {
@@ -393,7 +429,7 @@ export function KelasOtomatisTable({
         header: "Status",
         cell: ({ row }) => (
           <Badge variant={STATUS_COLORS[row.original.status] ?? "outline"}>
-            {row.original.status}
+            {STATUS_LABELS[row.original.status] ?? row.original.status}
           </Badge>
         ),
       },
@@ -434,7 +470,7 @@ export function KelasOtomatisTable({
                     Edit Kelas
                   </DropdownMenuItem>
                   <DropdownMenuItem
-                    onClick={() => handleForceRegenerate(kelas.id, kelas.namaKelas)}
+                    onClick={() => setRegenerateTarget(kelas)}
                   >
                     <RefreshCw className="mr-2 h-4 w-4" />
                     Regenerasi Jadwal
@@ -496,19 +532,120 @@ export function KelasOtomatisTable({
     return base;
   }, [canManage, router]);
 
+  const programOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const item of initialData) {
+      if (item.programName) set.add(item.programName);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, "id"));
+  }, [initialData]);
+
+  const filteredData = useMemo(() => {
+    return initialData.filter((item) => {
+      if (filterProgram !== "__all__" && item.programName !== filterProgram) {
+        return false;
+      }
+      if (filterMode !== "__all__" && item.mode !== filterMode) {
+        return false;
+      }
+      if (filterStatus !== "__all__" && item.status !== filterStatus) {
+        return false;
+      }
+      return true;
+    });
+  }, [initialData, filterProgram, filterMode, filterStatus]);
+
   return (
     <>
       <Card className="rounded-[24px]">
         <CardContent className="pt-6">
           <DataTable
             columns={columns}
-            data={initialData}
+            data={filteredData}
             searchColumnId="namaKelas"
             searchPlaceholder="Cari kelas..."
-            emptyMessage="Belum ada kelas. Klik 'Buat Kelas Baru' untuk memulai."
+            emptyMessage="Belum ada kelas yang sesuai filter."
+            filterSlot={
+              <>
+                <Select value={filterProgram} onValueChange={setFilterProgram}>
+                  <SelectTrigger className="h-9 w-[150px] text-xs">
+                    <SelectValue placeholder="Semua Program" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Semua Program</SelectItem>
+                    {programOptions.map((prog) => (
+                      <SelectItem key={prog} value={prog}>
+                        {prog}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+
+                <Select value={filterMode} onValueChange={setFilterMode}>
+                  <SelectTrigger className="h-9 w-[135px] text-xs">
+                    <SelectValue placeholder="Semua Metode" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Semua Metode</SelectItem>
+                    <SelectItem value="offline">Offline</SelectItem>
+                    <SelectItem value="online">Online</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Select value={filterStatus} onValueChange={setFilterStatus}>
+                  <SelectTrigger className="h-9 w-[135px] text-xs">
+                    <SelectValue placeholder="Semua Status" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Semua Status</SelectItem>
+                    <SelectItem value="active">Aktif</SelectItem>
+                    <SelectItem value="completed">Selesai</SelectItem>
+                    <SelectItem value="cancelled">Dibatalkan</SelectItem>
+                  </SelectContent>
+                </Select>
+              </>
+            }
           />
         </CardContent>
       </Card>
+
+      {/* Regenerate Confirmation Dialog */}
+      <Dialog
+        open={!!regenerateTarget}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) setRegenerateTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Regenerasi Jadwal Kelas?</DialogTitle>
+            <DialogDescription>
+              Semua sesi, penugasan instruktur, dan data honorarium terkait
+              kelas{" "}
+              <span className="font-medium text-foreground">
+                {regenerateTarget?.namaKelas}
+              </span>{" "}
+              akan dihapus lalu di-generate ulang dari kurikulum terbaru.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setRegenerateTarget(null)}
+              disabled={isDeleting}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={handleForceRegenerateConfirm}
+              disabled={isDeleting}
+            >
+              {isDeleting ? "Memproses..." : "Ya, Regenerasi"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Delete Confirmation Dialog */}
       <Dialog

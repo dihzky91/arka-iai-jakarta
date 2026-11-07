@@ -5,20 +5,25 @@ import { PageWrapper } from "@/components/layout/PageWrapper";
 import { Button } from "@/components/ui/button";
 import { KelasOtomatisTable } from "@/components/jadwal-otomatis/KelasOtomatisTable";
 import { listKelasOtomatis } from "@/server/actions/jadwal-otomatis/kelasOtomatis";
-import { getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 
 export const metadata: Metadata = {
   title: "Jadwal Otomatis | ARKA",
 };
 
 export default async function Page() {
-  const [session, data] = await Promise.all([
+  const [session, access, data] = await Promise.all([
     getSession(),
+    getCurrentUserAccess(),
     listKelasOtomatis(),
   ]);
 
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  const canManage = role === "admin" || role === "staff";
+  const role = access?.role ?? (session?.user as { role?: string } | undefined)?.role;
+  const canManage =
+    Boolean(access?.isSuperAdmin) ||
+    role === "admin" ||
+    role === "staff" ||
+    Boolean(access?.capabilities.includes("jadwal_pelatihan:manage"));
 
   return (
     <PageWrapper

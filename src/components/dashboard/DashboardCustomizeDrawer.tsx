@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import {
   DndContext,
   closestCenter,
@@ -62,6 +63,7 @@ export function DashboardCustomizeDrawer({
   isSuperAdmin,
   isProjectCentric,
 }: DashboardCustomizeDrawerProps) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [widgets, setWidgets] = useState<WidgetItem[]>([]);
@@ -129,18 +131,18 @@ export function DashboardCustomizeDrawer({
       );
       setHasChanges(false);
       setOpen(false);
-      window.location.reload();
+      router.refresh();
     });
-  }, [widgets]);
+  }, [widgets, router]);
 
   const handleReset = useCallback(() => {
     startTransition(async () => {
       await resetDashboardPreferences();
       setHasChanges(false);
       setOpen(false);
-      window.location.reload();
+      router.refresh();
     });
-  }, []);
+  }, [router]);
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>

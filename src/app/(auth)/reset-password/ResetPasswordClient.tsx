@@ -137,14 +137,14 @@ export function ResetPasswordClient({
       />
 
       <div className="w-full max-w-[420px]">
-        <div className="mb-8 flex flex-col items-center text-center">
+        <div className="mb-7 flex flex-col items-center text-center">
           {systemIdentity.logoUrl ? (
-            <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-border bg-card p-2 shadow-md shadow-primary/10">
+            <div className="flex h-20 w-32 items-center justify-center overflow-hidden rounded-2xl border border-border/80 bg-white p-1.5 shadow-md shadow-primary/8 ring-1 ring-primary/5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={systemIdentity.logoUrl}
                 alt={appName}
-                className="h-full w-full object-contain"
+                className="h-full w-full scale-115 object-contain"
               />
             </div>
           ) : (

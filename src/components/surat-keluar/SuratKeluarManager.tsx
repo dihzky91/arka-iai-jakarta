@@ -14,6 +14,7 @@ import {
   Files,
   Building2,
   ClipboardList,
+  MessageSquareWarning,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/ui/data-table";
@@ -23,6 +24,13 @@ import {
   Card,
   CardContent,
 } from "@/components/ui/card";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -157,10 +165,32 @@ export function SuratKeluarManager({
       ? defaultJenisFilter
       : null,
   );
+  const [statusFilter, setStatusFilter] = useState<string>("__all__");
   const filteredData = useMemo(
-    () => (jenisFilter ? initialData.filter((row) => row.jenisSurat === jenisFilter) : initialData),
-    [initialData, jenisFilter],
+    () =>
+      initialData.filter((row) => {
+        if (jenisFilter && row.jenisSurat !== jenisFilter) return false;
+        if (statusFilter !== "__all__" && (row.status ?? "draft") !== statusFilter) {
+          return false;
+        }
+        return true;
+      }),
+    [initialData, jenisFilter, statusFilter],
   );
+
+  const summaryCounts = useMemo(() => {
+    const total = initialData.length;
+    const inReview = initialData.filter(
+      (r) =>
+        r.status === "draft" ||
+        r.status === "menunggu_reviu" ||
+        r.status === "revisi" ||
+        r.status === "disetujui",
+    ).length;
+    const archiving = initialData.filter((r) => r.status === "pengarsipan").length;
+    const completed = initialData.filter((r) => r.status === "selesai").length;
+    return { total, inReview, archiving, completed };
+  }, [initialData]);
 
   const canCreate = role === "admin" || role === "pejabat" || role === "staff";
   const canDelete = role === "admin";
@@ -218,37 +248,36 @@ export function SuratKeluarManager({
         header: "Perihal / Tujuan",
         accessorKey: "perihal",
         cell: ({ row }) => (
-          <div className="space-y-0.5">
-            <p className="font-medium leading-tight">{row.original.perihal}</p>
+          <div className="max-w-[280px] space-y-0.5">
+            <button
+              type="button"
+              onClick={() => setDetailState({ open: true, row: row.original })}
+              className="cursor-pointer text-left font-medium leading-snug text-foreground hover:text-primary hover:underline"
+            >
+              {row.original.perihal}
+            </button>
             <p className="text-xs leading-tight text-muted-foreground">
               {row.original.tujuan}
+              {row.original.tujuanAlamat ? ` · ${row.original.tujuanAlamat}` : ""}
             </p>
-            {row.original.prosesViaSimpeg ? (
-              <Badge variant="outline" className="mt-1 gap-1 text-[11px]">
-                <Building2 className="h-3 w-3" />
-                SIMPEG
-              </Badge>
-            ) : null}
-          </div>
-        ),
-      },
-      {
-        id: "tujuanAlamat",
-        header: "Alamat Tujuan",
-        accessorKey: "tujuanAlamat",
-        cell: ({ row }) => (
-          <div className="max-w-[220px]">
-            <OptionalText value={row.original.tujuanAlamat} />
-          </div>
-        ),
-      },
-      {
-        id: "isiSingkat",
-        header: "Isi Singkat",
-        accessorKey: "isiSingkat",
-        cell: ({ row }) => (
-          <div className="max-w-[240px]">
-            <OptionalText value={row.original.isiSingkat} />
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              {row.original.prosesViaSimpeg ? (
+                <Badge variant="outline" className="gap-1 text-[10px]">
+                  <Building2 className="h-3 w-3" />
+                  SIMPEG
+                </Badge>
+              ) : null}
+              {row.original.catatanReviu ? (
+                <Badge
+                  variant="warning"
+                  className="gap-1 text-[10px]"
+                  title={`${row.original.catatanReviu} (${formatTanggalWaktuJakarta(row.original.catatanReviuAt)})`}
+                >
+                  <MessageSquareWarning className="h-3 w-3" />
+                  Catatan Reviu
+                </Badge>
+              ) : null}
+            </div>
           </div>
         ),
       },
@@ -270,7 +299,7 @@ export function SuratKeluarManager({
         header: "Tanggal",
         accessorKey: "tanggalSurat",
         cell: ({ row }) => (
-          <span className="text-sm tabular-nums">
+          <span className="whitespace-nowrap text-sm tabular-nums text-muted-foreground">
             {formatTanggalPendek(row.original.tanggalSurat)}
           </span>
         ),
@@ -287,37 +316,47 @@ export function SuratKeluarManager({
         ),
       },
       {
-        id: "divisi",
-        header: "Divisi",
-        accessorKey: "divisiNama",
+        id: "pembuat",
+        header: "Pembuat / Divisi",
+        accessorKey: "dibuatOlehNama",
         cell: ({ row }) => (
-          <span className="text-sm text-muted-foreground">
-            {row.original.divisiNama ?? "-"}
-          </span>
+          <div className="space-y-0.5">
+            <OptionalText value={row.original.dibuatOlehNama} />
+            {row.original.divisiNama ? (
+              <p className="text-xs text-muted-foreground">
+                {row.original.divisiNama}
+              </p>
+            ) : null}
+          </div>
         ),
       },
       {
-        id: "pembuat",
-        header: "Pembuat",
-        accessorKey: "dibuatOlehNama",
-        cell: ({ row }) => <OptionalText value={row.original.dibuatOlehNama} />,
-      },
-      {
         id: "draft",
-        header: "Draft",
+        header: "Dokumen",
         accessorKey: "fileDraftUrl",
         cell: ({ row }) =>
-          row.original.fileDraftUrl ? (
+          row.original.fileFinalUrl ? (
+            <a
+              href={row.original.fileFinalUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="whitespace-nowrap text-sm font-medium text-emerald-600 underline underline-offset-2 dark:text-emerald-400"
+            >
+              File Final
+            </a>
+          ) : row.original.fileDraftUrl ? (
             <a
               href={row.original.fileDraftUrl}
               target="_blank"
               rel="noreferrer"
-              className="text-sm font-medium text-primary underline underline-offset-2"
+              className="whitespace-nowrap text-sm font-medium text-primary underline underline-offset-2"
             >
               Buka Draft
             </a>
           ) : (
-            <span className="text-muted-foreground text-xs">Belum ada</span>
+            <span className="whitespace-nowrap text-muted-foreground text-xs">
+              Belum ada
+            </span>
           ),
       },
       {
@@ -325,44 +364,8 @@ export function SuratKeluarManager({
         header: "Status",
         accessorKey: "status",
         cell: ({ row }) => (
-          <StatusBadge status={row.original.status ?? "draft"} />
-        ),
-      },
-      {
-        id: "catatanReviu",
-        header: "Catatan Reviu",
-        accessorKey: "catatanReviu",
-        cell: ({ row }) => (
-          <div className="max-w-[220px]">
-            {row.original.catatanReviu ? (
-              <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-                <p className="whitespace-pre-wrap">{row.original.catatanReviu}</p>
-                <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300">
-                  {formatTanggalWaktuJakarta(row.original.catatanReviuAt)}
-                </p>
-              </div>
-            ) : (
-              <OptionalText value={row.original.catatanReviu} />
-            )}
-          </div>
-        ),
-      },
-      {
-        id: "timestamps",
-        header: "Dibuat / Diubah",
-        cell: ({ row }) => (
-          <div className="space-y-0.5 text-xs">
-            <p className="text-foreground">
-              {row.original.createdAt
-                ? formatTanggalPendek(row.original.createdAt)
-                : "-"}
-            </p>
-            <p className="text-muted-foreground">
-              Update:{" "}
-              {row.original.updatedAt
-                ? formatTanggalPendek(row.original.updatedAt)
-                : "-"}
-            </p>
+          <div className="whitespace-nowrap">
+            <StatusBadge status={row.original.status ?? "draft"} />
           </div>
         ),
       },
@@ -498,83 +501,154 @@ export function SuratKeluarManager({
 
   return (
     <>
-      <Card className="rounded-[24px]">
-        <CardContent className="pt-6">
-          <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-end">
-            {canCreate ? (
-              <div className="grid w-full gap-2 sm:flex sm:w-auto sm:flex-wrap">
-                <Button variant="outline" onClick={handleExportCsv} className="w-full sm:w-auto">
+      <div className="space-y-5 sm:space-y-6">
+        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <SummaryCard
+            label="Total Surat Keluar"
+            value={String(summaryCounts.total)}
+            hint="Seluruh surat keluar & dokumen"
+          />
+          <SummaryCard
+            label="Proses & Reviu"
+            value={String(summaryCounts.inReview)}
+            hint="Draft, menunggu reviu, atau revisi"
+          />
+          <SummaryCard
+            label="Pengarsipan"
+            value={String(summaryCounts.archiving)}
+            hint="Siap generate nomor & unggah final"
+          />
+          <SummaryCard
+            label="Selesai"
+            value={String(summaryCounts.completed)}
+            hint="Sudah bernomor & terarsip lengkap"
+          />
+        </section>
+
+        <Card className="rounded-[24px]">
+          <CardContent className="pt-6">
+            <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant={jenisFilter === null ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setJenisFilter(null)}
+                  className="rounded-full"
+                >
+                  Semua
+                </Button>
+                <Button
+                  variant={jenisFilter === "keputusan" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setJenisFilter("keputusan")}
+                  className="rounded-full"
+                >
+                  SK
+                </Button>
+                <Button
+                  variant={jenisFilter === "mou" ? "default" : "outline"}
+                  size="sm"
+                  onClick={() => setJenisFilter("mou")}
+                  className="rounded-full"
+                >
+                  MOU
+                </Button>
+              </div>
+
+              {canCreate ? (
+                <div className="grid w-full gap-2 sm:flex sm:w-auto sm:flex-wrap">
+                  <Button
+                    variant="outline"
+                    onClick={handleExportCsv}
+                    className="w-full sm:w-auto"
+                  >
+                    <Download className="h-4 w-4" />
+                    Export CSV
+                  </Button>
+                  {canGenerate && bulkAssignableRows.length ? (
+                    <Button
+                      variant="outline"
+                      onClick={() => setBulkAssignOpen(true)}
+                      className="w-full sm:w-auto"
+                    >
+                      <Files className="h-4 w-4" />
+                      Generate Nomor Massal ({bulkAssignableRows.length})
+                    </Button>
+                  ) : null}
+                  <Button
+                    variant="outline"
+                    onClick={() => setFormState({ open: true, mode: "create" })}
+                    className="w-full sm:w-auto"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Surat Workflow
+                  </Button>
+                  <Button
+                    onClick={() => setCatatOpen(true)}
+                    className="w-full sm:w-auto"
+                  >
+                    <ClipboardList className="h-4 w-4" />
+                    Catat Surat
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={handleExportCsv}
+                  className="w-full sm:w-auto"
+                >
                   <Download className="h-4 w-4" />
                   Export CSV
                 </Button>
-                {canGenerate && bulkAssignableRows.length ? (
-                  <Button
-                    variant="outline"
-                    onClick={() => setBulkAssignOpen(true)}
-                    className="w-full sm:w-auto"
+              )}
+            </div>
+
+            <DataTable
+              columns={columns}
+              data={filteredData}
+              searchColumnId="perihal"
+              searchPlaceholder="Cari perihal surat..."
+              emptyMessage="Belum ada surat keluar. Klik 'Catat Surat' untuk pencatatan cepat, atau 'Surat Workflow' untuk surat dengan proses approval. (Ctrl+Shift+N)"
+              filterSlot={
+                <>
+                  <Select
+                    value={jenisFilter ?? "__all__"}
+                    onValueChange={(v) =>
+                      setJenisFilter(v === "__all__" ? null : v)
+                    }
                   >
-                    <Files className="h-4 w-4" />
-                    Generate Nomor Massal ({bulkAssignableRows.length})
-                  </Button>
-                ) : null}
-                <Button
-                  variant="outline"
-                  onClick={() => setFormState({ open: true, mode: "create" })}
-                  className="w-full sm:w-auto"
-                >
-                  <Plus className="h-4 w-4" />
-                  Surat Workflow
-                </Button>
-                <Button
-                  onClick={() => setCatatOpen(true)}
-                  className="w-full sm:w-auto"
-                >
-                  <ClipboardList className="h-4 w-4" />
-                  Catat Surat
-                </Button>
-              </div>
-            ) : (
-              <Button variant="outline" onClick={handleExportCsv} className="w-full sm:w-auto">
-                <Download className="h-4 w-4" />
-                Export CSV
-              </Button>
-            )}
-          </div>
-          <div className="mb-4 flex flex-wrap gap-2">
-            <Button
-              variant={jenisFilter === null ? "default" : "outline"}
-              size="sm"
-              onClick={() => setJenisFilter(null)}
-              className="rounded-full"
-            >
-              Semua
-            </Button>
-            <Button
-              variant={jenisFilter === "keputusan" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setJenisFilter("keputusan")}
-              className="rounded-full"
-            >
-              SK
-            </Button>
-            <Button
-              variant={jenisFilter === "mou" ? "default" : "outline"}
-              size="sm"
-              onClick={() => setJenisFilter("mou")}
-              className="rounded-full"
-            >
-              MOU
-            </Button>
-          </div>
-          <DataTable
-            columns={columns}
-            data={filteredData}
-            searchColumnId="perihal"
-            searchPlaceholder="Cari perihal surat..."
-            emptyMessage="Belum ada surat keluar. Klik 'Catat Surat' untuk pencatatan cepat, atau 'Surat Workflow' untuk surat dengan proses approval. (Ctrl+Shift+N)"
-          />
-        </CardContent>
-      </Card>
+                    <SelectTrigger className="h-9 w-[150px] text-xs">
+                      <SelectValue placeholder="Semua Jenis" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all__">Semua Jenis</SelectItem>
+                      {Object.entries(JENIS_SURAT_LABEL).map(([key, label]) => (
+                        <SelectItem key={key} value={key}>
+                          {label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+
+                  <Select value={statusFilter} onValueChange={setStatusFilter}>
+                    <SelectTrigger className="h-9 w-[150px] text-xs">
+                      <SelectValue placeholder="Semua Status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all__">Semua Status</SelectItem>
+                      {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
+                        <SelectItem key={key} value={key}>
+                          {cfg.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </>
+              }
+            />
+          </CardContent>
+        </Card>
+      </div>
 
       <SuratKeluarForm
         open={formState.open}
@@ -704,5 +778,29 @@ export function SuratKeluarManager({
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string;
+  hint: string;
+}) {
+  return (
+    <Card className="gap-4 rounded-[24px] py-4 sm:py-5">
+      <CardContent className="space-y-2">
+        <p className="text-xs font-normal uppercase tracking-[0.2em] text-muted-foreground">
+          {label}
+        </p>
+        <p className="text-2xl font-semibold text-foreground sm:text-3xl">
+          {value}
+        </p>
+        <p className="text-sm text-muted-foreground">{hint}</p>
+      </CardContent>
+    </Card>
   );
 }

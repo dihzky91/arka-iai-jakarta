@@ -560,7 +560,7 @@ export async function previewHonorariumBatchGeneration(
   data: z.infer<typeof import("./honorarium-utils").generateBatchSchema>,
 ): Promise<HonorariumGeneratePreview> {
   await requirePermission("jadwalPelatihan", "manage");
-  const { generateBatchSchema } = await import("./honorarium-utils");
+  const { generateBatchSchema, getEligibleRows } = await import("./honorarium-utils");
   const parsed = generateBatchSchema.parse(data);
 
   if (parsed.startDate > parsed.endDate) {
@@ -568,7 +568,6 @@ export async function previewHonorariumBatchGeneration(
   }
 
   const { getHonorariumReport } = await import("./honorarium-report");
-  const { getEligibleRows } = await import("./honorarium-utils");
   const report = await getHonorariumReport({
     startDate: parsed.startDate,
     endDate: parsed.endDate,

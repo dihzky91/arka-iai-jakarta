@@ -1,5 +1,4 @@
-import { Clock } from "lucide-react";
-import { formatTanggalLengkapJakarta } from "@/lib/utils";
+import { Sparkles } from "lucide-react";
 
 interface DashboardHeaderProps {
   userName: string | null;
@@ -22,18 +21,17 @@ function getGreeting(): string {
 
 export function DashboardHeader({ userName }: DashboardHeaderProps) {
   const greeting = getGreeting();
-  const today = formatTanggalLengkapJakarta(new Date());
   const firstName = userName?.split(" ")[0] ?? "";
 
   return (
     <header className="flex flex-col gap-1">
-      <h1 className="text-xl font-medium tracking-tight text-foreground sm:text-2xl">
+      <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
         {greeting}
         {firstName ? `, ${firstName}!` : "!"}
       </h1>
       <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-        <Clock className="h-3.5 w-3.5 shrink-0" />
-        {today} · Berikut ringkasan aktivitas yang perlu Anda perhatikan hari ini.
+        <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary/80" />
+        Berikut ringkasan aktivitas dan operasional yang perlu Anda perhatikan hari ini.
       </p>
     </header>
   );

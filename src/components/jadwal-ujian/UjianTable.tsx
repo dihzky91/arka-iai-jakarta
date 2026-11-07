@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Archive, CalendarX, Eye, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -79,14 +79,16 @@ export function UjianTable({
   systemIdentity,
 }: UjianTableProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialKelasFilter = searchParams.get("kelas") ?? "";
   const [formState, setFormState] = useState<FormState>({ open: false });
   const [deleteTarget, setDeleteTarget] = useState<UjianRow | null>(null);
   const [isDeleting, startDeleteTransition] = useTransition();
   const [filterProgram, setFilterProgram] = useState("__all__");
   const [filterTanggalMulai, setFilterTanggalMulai] = useState("");
   const [filterTanggalSelesai, setFilterTanggalSelesai] = useState("");
-  const [showPastExams, setShowPastExams] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [showPastExams, setShowPastExams] = useState(() => !!initialKelasFilter);
+  const [searchQuery, setSearchQuery] = useState(initialKelasFilter);
 
   const today = useMemo(() => getTodayIsoInJakarta(), []);
 

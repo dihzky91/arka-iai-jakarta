@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { type ColumnDef } from "@tanstack/react-table";
-import { CheckCheck, Clock3, Eye, LoaderCircle } from "lucide-react";
+import { CheckCheck, Clock3, ExternalLink, Eye, LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import {
   Card,
@@ -119,9 +120,18 @@ export function DisposisiInbox({
         accessorKey: "suratPerihal",
         cell: ({ row }) => (
           <div className="space-y-0.5">
-            <p className="font-medium leading-tight">
-              {row.original.suratPerihal ?? "-"}
-            </p>
+            {row.original.suratMasukId ? (
+              <Link
+                href={`/surat-masuk/${row.original.suratMasukId}`}
+                className="font-medium leading-tight text-foreground transition-colors hover:text-primary hover:underline"
+              >
+                {row.original.suratPerihal ?? "-"}
+              </Link>
+            ) : (
+              <p className="font-medium leading-tight">
+                {row.original.suratPerihal ?? "-"}
+              </p>
+            )}
             <p className="text-xs leading-tight text-muted-foreground">
               {row.original.suratPengirim ?? "-"}
             </p>
@@ -190,6 +200,14 @@ export function DisposisiInbox({
         header: "",
         cell: ({ row }) => (
           <div className="flex justify-end gap-2">
+            {row.original.suratMasukId ? (
+              <Button variant="ghost" size="sm" asChild>
+                <Link href={`/surat-masuk/${row.original.suratMasukId}`}>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Buka Surat
+                </Link>
+              </Button>
+            ) : null}
             {row.original.status === "belum_dibaca" ? (
               <Button
                 variant="outline"

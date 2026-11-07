@@ -4,6 +4,7 @@ export interface DashboardWidgetDef {
   key: string;
   label: string;
   category: "project" | "persuratan" | "kepegawaian" | "sertifikat" | "keuangan" | "general";
+  mode: "project" | "admin" | "both";
   requiredCapability?: Capability;
   /** Jika true, widget ini selalu tampil dan tidak bisa di-hide */
   alwaysVisible?: boolean;
@@ -15,22 +16,21 @@ export interface DashboardWidgetDef {
  */
 export const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   // Project-centric widgets
-  { key: "quick_stats", label: "Statistik Cepat", category: "project", alwaysVisible: true },
-  { key: "projects_overview", label: "Projects Overview", category: "project", requiredCapability: "projects:view" },
-  { key: "tasks_overview", label: "Semua Task", category: "project", requiredCapability: "projects:view" },
-  { key: "my_tasks", label: "Task Saya", category: "project", requiredCapability: "projects:view" },
-  { key: "upcoming_events", label: "Event Mendatang", category: "general", requiredCapability: "calendar:view" },
+  { key: "quick_stats", label: "Statistik Cepat", category: "project", mode: "project", alwaysVisible: true },
+  { key: "projects_overview", label: "Projects Overview", category: "project", mode: "project", requiredCapability: "projects:view" },
+  { key: "tasks_overview", label: "Semua Task", category: "project", mode: "project", requiredCapability: "projects:view" },
+  { key: "my_tasks", label: "Task Saya", category: "project", mode: "project", requiredCapability: "projects:view" },
+  { key: "upcoming_events", label: "Event Mendatang", category: "general", mode: "project", requiredCapability: "calendar:view" },
 
   // Admin/overview widgets
-  { key: "metric_persuratan", label: "Surat Masuk", category: "persuratan", requiredCapability: "surat_masuk:view" },
-  { key: "metric_kepegawaian", label: "Kepegawaian", category: "kepegawaian", requiredCapability: "absensi:view" },
-  { key: "metric_sertifikat", label: "Sertifikat", category: "sertifikat", requiredCapability: "sertifikat:view" },
-  { key: "metric_keuangan", label: "Keuangan", category: "keuangan", requiredCapability: "keuangan:view" },
-  { key: "antrean_persuratan", label: "Antrean Persuratan", category: "persuratan", requiredCapability: "surat_masuk:view" },
+  { key: "metric_persuratan", label: "Kartu Surat Masuk", category: "persuratan", mode: "admin", requiredCapability: "surat_masuk:view" },
+  { key: "metric_kepegawaian", label: "Kartu Kepegawaian", category: "kepegawaian", mode: "admin", requiredCapability: "absensi:view" },
+  { key: "metric_sertifikat", label: "Kartu Sertifikat", category: "sertifikat", mode: "admin", requiredCapability: "sertifikat:view" },
+  { key: "metric_keuangan", label: "Kartu Keuangan", category: "keuangan", mode: "admin", requiredCapability: "keuangan:view" },
+  { key: "antrean_persuratan", label: "Antrean Persuratan", category: "persuratan", mode: "admin", requiredCapability: "surat_masuk:view" },
 
   // General widgets
-  { key: "profile_card", label: "Profil Saya", category: "general" },
-  { key: "quick_actions", label: "Aksi Cepat", category: "general" },
+  { key: "quick_actions", label: "Aksi Cepat", category: "general", mode: "both" },
 ];
 
 export type WidgetKey = (typeof DASHBOARD_WIDGETS)[number]["key"];
@@ -44,7 +44,6 @@ export const DEFAULT_PROJECT_CENTRIC_WIDGETS: string[] = [
   "tasks_overview",
   "my_tasks",
   "upcoming_events",
-  "profile_card",
   "quick_actions",
 ];
 
@@ -57,7 +56,6 @@ export const DEFAULT_ADMIN_WIDGETS: string[] = [
   "metric_sertifikat",
   "metric_keuangan",
   "antrean_persuratan",
-  "profile_card",
   "quick_actions",
 ];
 
@@ -69,10 +67,9 @@ export interface UserWidgetPreference {
 
 /**
  * Resolve widget mana yang tampil berdasarkan:
- * 1. User preference (jika ada)
- * 2. Default berdasarkan role
- *
- * Filter juga berdasarkan capability user.
+ * 1. Mode dashboard (project-centric vs admin overview)
+ * 2. User preference (jika ada)
+ * 3. Default berdasarkan role & capability user
  */
 export function resolveVisibleWidgets(
   preferences: UserWidgetPreference[] | null,
@@ -81,13 +78,15 @@ export function resolveVisibleWidgets(
   isProjectCentric: boolean,
 ): { key: string; visible: boolean; sortOrder: number }[] {
   const capSet = new Set(capabilities);
+  const targetMode = isProjectCentric ? "project" : "admin";
 
-  // Filter widgets yang user punya akses
+  // Filter widgets yang sesuai mode & user punya akses
   const accessibleWidgets = DASHBOARD_WIDGETS.filter(
     (w) =>
-      isSuperAdmin ||
-      !w.requiredCapability ||
-      capSet.has(w.requiredCapability),
+      (w.mode === targetMode || w.mode === "both") &&
+      (isSuperAdmin ||
+        !w.requiredCapability ||
+        capSet.has(w.requiredCapability)),
   );
 
   // Jika user punya preference, pakai itu
@@ -95,12 +94,12 @@ export function resolveVisibleWidgets(
     const prefMap = new Map(preferences.map((p) => [p.widgetKey, p]));
 
     return accessibleWidgets
-      .map((w) => {
+      .map((w, idx) => {
         const pref = prefMap.get(w.key);
         return {
           key: w.key,
           visible: w.alwaysVisible ? true : (pref?.visible ?? true),
-          sortOrder: pref?.sortOrder ?? accessibleWidgets.indexOf(w),
+          sortOrder: pref?.sortOrder ?? idx,
         };
       })
       .sort((a, b) => a.sortOrder - b.sortOrder);

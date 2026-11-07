@@ -387,8 +387,18 @@ export const navigationSections: NavigationSection[] = [
       },
       // — Konfigurasi
       {
+        href: "/jadwal-otomatis/master-data",
+        label: "Master Kurikulum",
+        icon: BookOpen,
+        active: true,
+        group: "Konfigurasi",
+        allowedRoles: ["admin", "staff"],
+        requiredCapability: "jadwal_pelatihan:manage",
+        fallbackCapabilities: ["jadwal_ujian:manage"],
+      },
+      {
         href: "/jadwal-ujian/kelas",
-        label: "Kelas",
+        label: "Kelas Ujian",
         icon: BookOpen,
         active: true,
         group: "Konfigurasi",
@@ -406,7 +416,7 @@ export const navigationSections: NavigationSection[] = [
       },
       {
         href: "/jadwal-ujian/pengaturan",
-        label: "Pengaturan",
+        label: "Pengaturan Ujian",
         icon: Settings,
         active: true,
         group: "Konfigurasi",

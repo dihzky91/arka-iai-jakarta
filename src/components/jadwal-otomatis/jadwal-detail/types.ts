@@ -94,11 +94,21 @@ export interface JadwalDetailProps {
   sessionHonorariumStatuses?: Record<string, "outstanding" | "draft" | "submitted" | "paid" | null>;
 }
 
-export const STATUS_COLORS: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
+export const STATUS_COLORS: Record<
+  string,
+  "default" | "secondary" | "outline" | "destructive" | "success" | "warning"
+> = {
+  active: "success",
   scheduled: "default",
   completed: "secondary",
   cancelled: "destructive",
   makeup: "outline",
+};
+
+export const KELAS_STATUS_LABELS: Record<string, string> = {
+  active: "Aktif",
+  completed: "Selesai",
+  cancelled: "Dibatalkan",
 };
 
 export type AvailabilityStatus = "pending_wa_confirmation" | "accepted" | "rejected" | "no_response";

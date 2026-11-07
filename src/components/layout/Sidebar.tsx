@@ -26,7 +26,7 @@ import type { Capability } from "@/lib/rbac/capabilities";
 
 const SIDEBAR_COLLAPSED_KEY = "iai-sidebar-collapsed";
 const EMPTY_CAPABILITIES: Capability[] = [];
-const MODULE_STRIP_WIDTH = 80;
+const MODULE_STRIP_WIDTH = 76;
 const SUBMENU_PANEL_WIDTH = 220;
 
 interface SidebarProps {
@@ -151,19 +151,34 @@ export function Sidebar({
           }}
         >
           {/* TIER 1: Module Strip */}
-          <div className="flex w-[80px] shrink-0 flex-col items-center border-r border-sidebar-accent/30 bg-sidebar-bg py-6 z-10 backdrop-blur-xl">
+          <div className="z-10 flex w-[76px] shrink-0 flex-col items-center border-r border-sidebar-accent/30 bg-sidebar-bg pt-4 pb-14 backdrop-blur-xl">
             {/* Logo */}
-            <div className="mb-8 flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl bg-primary text-primary-foreground shadow-sm">
+            <Link
+              href="/dashboard"
+              title={`${appName} — Dashboard`}
+              className={cn(
+                "mb-5 flex h-11 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl transition-transform hover:scale-105",
+                logoUrl
+                  ? "border border-border/80 bg-white p-1 shadow-xs ring-1 ring-primary/10"
+                  : "bg-primary text-primary-foreground shadow-sm",
+              )}
+            >
               {logoUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={logoUrl} alt={appName} className="h-full w-full object-contain" />
+                <img
+                  src={logoUrl}
+                  alt={appName}
+                  className="h-full w-full scale-125 object-contain"
+                />
               ) : (
-                <Landmark className="h-6 w-6" />
+                <Landmark className="h-5 w-5" />
               )}
-            </div>
+            </Link>
+
+            <div className="mb-3 h-px w-8 bg-border/70" />
 
             {/* Icons List */}
-            <div className="flex w-full flex-col items-center gap-4 px-3 flex-1 overflow-y-auto no-scrollbar">
+            <div className="no-scrollbar flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-2.5">
               {visibleSections.map((section) => {
                 const isActive = section.title === activeSectionTitle;
                 return (
@@ -174,37 +189,37 @@ export function Sidebar({
                       if (desktopCollapsed) setDesktopCollapsed(false);
                     }}
                     className={cn(
-                      "group relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar-bg",
+                      "group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar-bg focus-visible:outline-none",
                       isActive
-                        ? "bg-primary text-white shadow-md shadow-primary/20 scale-105"
-                        : "text-sidebar-foreground/50 hover:bg-sidebar-accent/30 hover:text-sidebar-foreground"
+                        ? "bg-primary text-white shadow-sm shadow-primary/25"
+                        : "text-sidebar-foreground/55 hover:bg-sidebar-accent/40 hover:text-sidebar-foreground",
                     )}
                     title={section.title}
                     aria-label={section.title}
                     aria-current={isActive ? "true" : undefined}
                   >
-                    <section.icon className="h-[22px] w-[22px]" strokeWidth={isActive ? 2.5 : 2} />
+                    <section.icon
+                      className="h-[19px] w-[19px]"
+                      strokeWidth={isActive ? 2.4 : 1.9}
+                    />
                   </button>
                 );
               })}
             </div>
 
-            {/* Toggle Button */}
-            <div className="mt-4 px-3">
-              <button
-                onClick={() => setDesktopCollapsed(!desktopCollapsed)}
-                className={cn(
-                  "flex h-12 w-12 items-center justify-center rounded-2xl transition-colors",
-                  desktopCollapsed
-                    ? "bg-card text-primary shadow-sm ring-1 ring-border hover:bg-primary hover:text-white"
-                    : "text-sidebar-foreground/40 hover:bg-sidebar-accent/30 hover:text-sidebar-foreground",
-                )}
-                title={desktopCollapsed ? "Tampilkan sub-menu" : "Sembunyikan sub-menu"}
-                aria-label={desktopCollapsed ? "Tampilkan sub-menu" : "Sembunyikan sub-menu"}
-              >
-                {desktopCollapsed ? <PanelLeftOpen className="h-5 w-5" /> : <PanelLeftClose className="h-5 w-5" />}
-              </button>
-            </div>
+            {/* Expand Button when collapsed */}
+            {desktopCollapsed && (
+              <div className="mt-3 px-2.5">
+                <button
+                  onClick={() => setDesktopCollapsed(false)}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-card text-primary shadow-xs ring-1 ring-border transition-colors hover:bg-primary hover:text-white"
+                  title="Tampilkan sub-menu"
+                  aria-label="Tampilkan sub-menu"
+                >
+                  <PanelLeftOpen className="h-4 w-4" />
+                </button>
+              </div>
+            )}
           </div>
 
           {/* TIER 2: Sub-menu Panel */}
@@ -215,13 +230,22 @@ export function Sidebar({
                 animate={{ width: SUBMENU_PANEL_WIDTH, opacity: 1 }}
                 exit={{ width: 0, opacity: 0 }}
                 transition={{ duration: 0.3, ease: "easeInOut" }}
-                className="flex h-full flex-col overflow-hidden bg-sidebar-bg z-0"
+                className="z-0 flex h-full flex-col overflow-hidden bg-sidebar-bg"
               >
                 <div className="flex h-full w-[220px] flex-col">
-                  <div className="px-6 py-5">
-                    <h2 className="font-outfit text-xl font-medium text-sidebar-foreground tracking-tight">
+                  <div className="flex items-center justify-between px-5 py-4">
+                    <h2 className="font-outfit text-lg font-semibold tracking-tight text-sidebar-foreground">
                       {activeSection?.title}
                     </h2>
+                    <button
+                      type="button"
+                      onClick={() => setDesktopCollapsed(true)}
+                      className="flex h-8 w-8 items-center justify-center rounded-lg text-sidebar-foreground/45 transition-colors hover:bg-sidebar-accent/40 hover:text-sidebar-foreground"
+                      title="Sembunyikan sub-menu"
+                      aria-label="Sembunyikan sub-menu"
+                    >
+                      <PanelLeftClose className="h-4 w-4" />
+                    </button>
                   </div>
                   <nav className="flex-1 overflow-y-auto px-4 pb-5">
                     <ul className="space-y-1">
@@ -304,17 +328,17 @@ export function Sidebar({
                     </ul>
                   </nav>
                   
-                  {/* ID Card Profil Minimalis */}
-                  <div className="p-4 mt-auto border-t border-sidebar-accent/20">
-                    <div className="bg-primary/5 rounded-2xl p-3 flex items-center gap-3 border border-primary/10">
-                       <div className="h-9 w-9 rounded-xl bg-primary text-primary-foreground flex items-center justify-center font-medium text-sm">
-                          {userRole?.charAt(0).toUpperCase() || "A"}
-                       </div>
-                       <div className="min-w-0 flex-1">
-                          <p className="text-xs font-medium text-sidebar-foreground truncate uppercase">{userRole || "Administrator"}</p>
-                          <p className="text-[10px] text-sidebar-foreground/60 truncate">Status: Aktif</p>
-                       </div>
+                  {/* Footer Identitas Sistem */}
+                  <div className="mt-auto border-t border-sidebar-accent/20 px-5 py-3.5">
+                    <div className="flex items-center justify-between text-xs text-sidebar-foreground/60">
+                      <span className="truncate font-medium text-sidebar-foreground/80">
+                        {appName}
+                      </span>
+                      <span className="font-mono text-[11px]">IAI Jakarta</span>
                     </div>
+                    <p className="mt-0.5 truncate text-[11px] text-sidebar-foreground/50">
+                      {APP_BRAND_DESCRIPTION}
+                    </p>
                   </div>
 
                 </div>
@@ -332,10 +356,17 @@ export function Sidebar({
             {/* Header */}
             <div className="flex items-center justify-between border-b border-border/60 px-4 py-3">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl bg-primary text-primary-foreground">
+                <div
+                  className={cn(
+                    "flex h-8 w-9 items-center justify-center overflow-hidden rounded-xl",
+                    logoUrl
+                      ? "border border-border/80 bg-white p-0.5 shadow-2xs"
+                      : "bg-primary text-primary-foreground",
+                  )}
+                >
                   {logoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={logoUrl} alt={appName} className="h-full w-full object-contain" />
+                    <img src={logoUrl} alt={appName} className="h-full w-full scale-125 object-contain" />
                   ) : (
                     <Landmark className="h-4 w-4" />
                   )}

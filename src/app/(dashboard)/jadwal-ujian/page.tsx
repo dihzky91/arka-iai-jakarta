@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { UjianTable } from "@/components/jadwal-ujian/UjianTable";
-import { getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { listUjian } from "@/server/actions/jadwal-ujian/ujian";
 import { listKelas } from "@/server/actions/jadwal-ujian/kelas";
 import { listPengawas } from "@/server/actions/jadwal-ujian/pengawas";
@@ -18,6 +18,7 @@ export default async function Page() {
   // deduplicate with the layout calls within the same request.
   const [
     session,
+    access,
     ujianResult,
     kelasList,
     pengawasList,
@@ -26,6 +27,7 @@ export default async function Page() {
     systemSettings,
   ] = await Promise.all([
     getSession(),
+    getCurrentUserAccess(),
     listUjian(),
     listKelas(),
     listPengawas(),
@@ -34,8 +36,12 @@ export default async function Page() {
     getSystemSettings(),
   ]);
 
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  const canManage = role === "admin" || role === "staff";
+  const role = access?.role ?? (session?.user as { role?: string } | undefined)?.role;
+  const canManage =
+    Boolean(access?.isSuperAdmin) ||
+    role === "admin" ||
+    role === "staff" ||
+    Boolean(access?.capabilities.includes("jadwal_ujian:manage"));
 
   return (
     <PageWrapper

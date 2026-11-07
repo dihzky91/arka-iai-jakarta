@@ -8,7 +8,7 @@ import { InstructorAssignmentSummary } from "./jadwal-detail/InstructorAssignmen
 import { AssignInstrukturSection } from "./jadwal-detail/AssignInstrukturSection";
 import { JadwalSesiSection } from "./jadwal-detail/JadwalSesiSection";
 import type { JadwalDetailProps } from "./jadwal-detail/types";
-import { STATUS_COLORS, formatDate } from "./jadwal-detail/types";
+import { KELAS_STATUS_LABELS, STATUS_COLORS, formatDate } from "./jadwal-detail/types";
 
 export function JadwalDetail({
   kelas,
@@ -78,7 +78,9 @@ export function JadwalDetail({
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Status</p>
-                  <Badge variant={STATUS_COLORS[kelas.status] ?? "outline"}>{kelas.status}</Badge>
+                  <Badge variant={STATUS_COLORS[kelas.status] ?? "outline"}>
+                    {KELAS_STATUS_LABELS[kelas.status] ?? kelas.status}
+                  </Badge>
                 </div>
                 <div>
                   <p className="text-sm text-muted-foreground">Total Sesi</p>

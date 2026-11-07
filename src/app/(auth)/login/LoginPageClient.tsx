@@ -143,14 +143,14 @@ export function LoginPageClient({
 
       <div className="w-full max-w-[420px]">
         {/* Brand */}
-        <div className="mb-8 flex flex-col items-center text-center">
+        <div className="mb-7 flex flex-col items-center text-center">
           {systemIdentity.logoUrl ? (
-            <div className="flex h-16 w-16 items-center justify-center overflow-hidden rounded-2xl border border-border bg-card p-2 shadow-md shadow-primary/10">
+            <div className="flex h-20 w-32 items-center justify-center overflow-hidden rounded-2xl border border-border/80 bg-white p-1.5 shadow-md shadow-primary/8 ring-1 ring-primary/5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={systemIdentity.logoUrl}
                 alt={appName}
-                className="h-full w-full object-contain"
+                className="h-full w-full scale-115 object-contain"
               />
             </div>
           ) : (
@@ -161,7 +161,7 @@ export function LoginPageClient({
               </span>
             </div>
           )}
-          <h1 className="mt-4 text-xl font-medium tracking-tight text-foreground">
+          <h1 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
             {appName}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
@@ -170,9 +170,9 @@ export function LoginPageClient({
         </div>
 
         {/* Card */}
-        <div className="rounded-2xl border border-border bg-card p-7 shadow-xl shadow-primary/5 sm:p-8">
+        <div className="rounded-2xl border border-border/90 bg-card p-7 shadow-xl shadow-primary/5 ring-1 ring-foreground/[0.02] sm:p-8">
           <div>
-            <h2 className="text-lg font-medium text-foreground">
+            <h2 className="text-lg font-semibold text-foreground">
               Masuk ke akun Anda
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -182,9 +182,11 @@ export function LoginPageClient({
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
             <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email" className="font-medium text-foreground/90">
+                Email
+              </Label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="email"
                   type="email"
@@ -201,7 +203,12 @@ export function LoginPageClient({
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label htmlFor="password">Kata Sandi</Label>
+                <Label
+                  htmlFor="password"
+                  className="font-medium text-foreground/90"
+                >
+                  Kata Sandi
+                </Label>
                 <a
                   href="mailto:admin@iai-jakarta.or.id?subject=Permohonan%20Reset%20Kata%20Sandi"
                   className="text-xs font-medium text-primary hover:underline"
@@ -210,7 +217,7 @@ export function LoginPageClient({
                 </a>
               </div>
               <div className="relative">
-                <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="password"
                   ref={passwordInputRef}
@@ -218,6 +225,7 @@ export function LoginPageClient({
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
                   autoComplete="current-password"
                   aria-invalid={!!error || undefined}
                   className="h-11 pr-10 pl-10"
@@ -226,7 +234,7 @@ export function LoginPageClient({
                   type="button"
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={handleTogglePasswordVisibility}
-                  className="absolute top-1/2 right-1 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  className="absolute top-1/2 right-1.5 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                   aria-label={
                     showPassword
                       ? "Sembunyikan kata sandi"
@@ -243,10 +251,10 @@ export function LoginPageClient({
               </div>
             </div>
 
-            <div className="flex items-center pt-1">
+            <div className="flex items-center pt-0.5">
               <Label
                 htmlFor="remember"
-                className="cursor-pointer text-sm font-normal text-muted-foreground"
+                className="cursor-pointer text-sm font-normal text-muted-foreground hover:text-foreground"
               >
                 <Checkbox
                   id="remember"
@@ -260,7 +268,7 @@ export function LoginPageClient({
             {error ? (
               <div
                 role="alert"
-                className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2.5 text-sm text-destructive"
+                className="rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-sm text-destructive"
               >
                 {error}
               </div>
@@ -269,7 +277,7 @@ export function LoginPageClient({
             <Button
               type="submit"
               disabled={loading}
-              className="h-11 w-full"
+              className="h-11 w-full rounded-xl shadow-sm shadow-primary/20"
               size="lg"
             >
               {loading ? (
@@ -291,7 +299,7 @@ export function LoginPageClient({
               <span className="w-full border-t border-border" />
             </div>
             <div className="relative flex justify-center text-xs">
-              <span className="bg-card px-2 text-muted-foreground">atau</span>
+              <span className="bg-card px-2.5 text-muted-foreground">atau</span>
             </div>
           </div>
 
@@ -300,7 +308,7 @@ export function LoginPageClient({
             variant="outline"
             disabled={dingtalkLoading || loading}
             onClick={handleDingTalkLogin}
-            className="mt-4 h-11 w-full"
+            className="mt-4 h-11 w-full rounded-xl border-border/90 text-foreground/85 hover:bg-muted/60"
             size="lg"
           >
             {dingtalkLoading ? (

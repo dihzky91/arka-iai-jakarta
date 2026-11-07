@@ -32,6 +32,7 @@ interface DataTableProps<TData, TValue> {
   searchPlaceholder?: string;
   emptyMessage?: string;
   pageSize?: number;
+  filterSlot?: React.ReactNode;
 }
 
 export function DataTable<TData, TValue>({
@@ -41,6 +42,7 @@ export function DataTable<TData, TValue>({
   searchPlaceholder = "Cari...",
   emptyMessage = "Tidak ada data.",
   pageSize = 10,
+  filterSlot,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -64,15 +66,26 @@ export function DataTable<TData, TValue>({
 
   return (
     <div className="space-y-3">
-      {searchCol ? (
-        <div className="relative w-full max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            value={(searchCol.getFilterValue() as string) ?? ""}
-            onChange={(e) => searchCol.setFilterValue(e.target.value)}
-            placeholder={searchPlaceholder}
-            className="pl-9"
-          />
+      {searchCol || filterSlot ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          {searchCol ? (
+            <div className="relative w-full sm:max-w-xs">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Input
+                value={(searchCol.getFilterValue() as string) ?? ""}
+                onChange={(e) => searchCol.setFilterValue(e.target.value)}
+                placeholder={searchPlaceholder}
+                className="pl-9"
+              />
+            </div>
+          ) : (
+            <div />
+          )}
+          {filterSlot ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {filterSlot}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

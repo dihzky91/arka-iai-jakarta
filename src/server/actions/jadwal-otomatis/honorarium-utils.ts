@@ -427,6 +427,16 @@ export function statusPriority(status: SessionHonorariumStatusValue): number {
   }
 }
 
+export function getEligibleRows<
+  T extends { sessionStatus: string; availabilityStatus: string },
+>(rows: T[]): T[] {
+  return rows.filter(
+    (row) =>
+      row.sessionStatus === "completed" &&
+      row.availabilityStatus === "accepted",
+  );
+}
+
 // ─── NOTIFICATION HELPERS ─────────────────────────────────────────────────────
 
 export function buildHonorariumTransitionText(

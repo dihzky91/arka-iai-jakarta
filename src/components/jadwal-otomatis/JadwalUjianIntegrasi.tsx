@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { CalendarPlus, ExternalLink, Loader2 } from "lucide-react";
@@ -101,7 +102,7 @@ export function JadwalUjianIntegrasi({
           <div className="flex items-center justify-between">
             <CardTitle>Jadwal Ujian</CardTitle>
             {linkedKelasUjian && (
-              <Badge variant="default" className="bg-green-600 hover:bg-green-600">
+              <Badge variant="success">
                 Terhubung
               </Badge>
             )}
@@ -121,10 +122,12 @@ export function JadwalUjianIntegrasi({
                 </div>
               </div>
               <Button variant="outline" asChild>
-                <a href={`/jadwal-ujian/kelas/${linkedKelasUjian.id}`}>
+                <Link
+                  href={`/jadwal-ujian?kelas=${encodeURIComponent(linkedKelasUjian.namaKelas)}`}
+                >
                   <ExternalLink className="h-4 w-4 mr-1" />
                   Lihat Jadwal Ujian
-                </a>
+                </Link>
               </Button>
             </div>
           ) : (
