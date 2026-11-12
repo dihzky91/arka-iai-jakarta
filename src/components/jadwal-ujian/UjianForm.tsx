@@ -55,9 +55,19 @@ interface UjianFormProps {
   kelasList: Pick<KelasRow, "id" | "namaKelas" | "program" | "jumlahUjian">[];
   pengawasList: Pick<PengawasRow, "id" | "nama" | "jumlahTugas">[];
   materiList: Pick<MateriRow, "id" | "nama" | "program">[];
+  existingUjianList?: Pick<UjianRow, "id" | "kelasId" | "mataPelajaran">[];
 }
 
-export function UjianForm({ open, onOpenChange, mode, initialData, kelasList, pengawasList, materiList }: UjianFormProps) {
+export function UjianForm({
+  open,
+  onOpenChange,
+  mode,
+  initialData,
+  kelasList,
+  pengawasList,
+  materiList,
+  existingUjianList = [],
+}: UjianFormProps) {
   const [isPending, startTransition] = useTransition();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectedMateri, setSelectedMateri] = useState<string[]>([]);
@@ -87,15 +97,55 @@ export function UjianForm({ open, onOpenChange, mode, initialData, kelasList, pe
     setOnlyUnscheduled(mode === "create");
   }, [open, mode]);
 
+  // Peta mata ujian yang sudah terjadwal per kelasId
+  const scheduledMateriByKelas = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const u of existingUjianList) {
+      if (mode === "edit" && initialData && u.id === initialData.id) continue;
+      let set = map.get(u.kelasId);
+      if (!set) {
+        set = new Set<string>();
+        map.set(u.kelasId, set);
+      }
+      for (const mp of u.mataPelajaran) {
+        set.add(mp);
+      }
+    }
+    return map;
+  }, [existingUjianList, mode, initialData]);
+
+  // Hitung progres materi ujian per kelas
+  const kelasProgressMap = useMemo(() => {
+    const map = new Map<string, { scheduledCount: number; totalCount: number; isFullyScheduled: boolean }>();
+    for (const k of kelasList) {
+      const programMateri = materiList.filter((m) => m.program === k.program);
+      const totalCount = programMateri.length;
+      const scheduledSet = scheduledMateriByKelas.get(k.id);
+      const scheduledCount = scheduledSet
+        ? programMateri.filter((m) => scheduledSet.has(m.nama)).length
+        : 0;
+      const isFullyScheduled =
+        totalCount > 0 ? scheduledCount >= totalCount : (k.jumlahUjian ?? 0) > 0;
+      map.set(k.id, { scheduledCount, totalCount, isFullyScheduled });
+    }
+    return map;
+  }, [kelasList, materiList, scheduledMateriByKelas]);
+
   const displayedKelasList = useMemo(() => {
     if (!onlyUnscheduled) return kelasList;
     return kelasList.filter((k) => {
       if (k.id === selectedKelasId || (mode === "edit" && k.id === initialData?.kelasId)) {
         return true;
       }
-      return (k.jumlahUjian ?? 0) === 0;
+      const progress = kelasProgressMap.get(k.id);
+      return progress ? !progress.isFullyScheduled : (k.jumlahUjian ?? 0) === 0;
     });
-  }, [kelasList, onlyUnscheduled, selectedKelasId, mode, initialData]);
+  }, [kelasList, onlyUnscheduled, selectedKelasId, mode, initialData, kelasProgressMap]);
+
+  const alreadyScheduledInSelectedKelas = useMemo(
+    () => (selectedKelasId ? (scheduledMateriByKelas.get(selectedKelasId) ?? new Set<string>()) : new Set<string>()),
+    [selectedKelasId, scheduledMateriByKelas],
+  );
 
   const prevKelasId = useMemo(() => initialData?.kelasId, [initialData]);
   useEffect(() => {
@@ -269,24 +319,35 @@ export function UjianForm({ open, onOpenChange, mode, initialData, kelasList, pe
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      {displayedKelasList.map((k) => (
-                        <SelectItem key={k.id} value={k.id}>
-                          <div className="flex items-center gap-2">
-                            <span>{k.namaKelas}</span>
-                            <span className="text-muted-foreground text-xs">({k.program})</span>
-                            {(k.jumlahUjian ?? 0) > 0 && (
-                              <span className="text-[11px] text-amber-600 dark:text-amber-400 font-normal">
-                                • {k.jumlahUjian} ujian
-                              </span>
-                            )}
-                          </div>
-                        </SelectItem>
-                      ))}
+                      {displayedKelasList.map((k) => {
+                        const progress = kelasProgressMap.get(k.id);
+                        return (
+                          <SelectItem key={k.id} value={k.id}>
+                            <div className="flex items-center gap-2">
+                              <span>{k.namaKelas}</span>
+                              <span className="text-muted-foreground text-xs">({k.program})</span>
+                              {(k.jumlahUjian ?? 0) > 0 && (
+                                <span
+                                  className={`text-[11px] font-normal ${
+                                    progress?.isFullyScheduled
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : "text-amber-600 dark:text-amber-400"
+                                  }`}
+                                >
+                                  {progress && progress.totalCount > 0
+                                    ? `• ${progress.scheduledCount}/${progress.totalCount} materi`
+                                    : `• ${k.jumlahUjian} ujian`}
+                                </span>
+                              )}
+                            </div>
+                          </SelectItem>
+                        );
+                      })}
                     </SelectContent>
                   </Select>
                   {onlyUnscheduled && displayedKelasList.length === 0 && (
                     <p className="text-xs text-muted-foreground">
-                      Semua kelas sudah memiliki jadwal ujian. Hilangkan centang filter di atas untuk memilih kelas yang sudah tersetup.
+                      Semua kelas sudah selesai dijadwalkan. Hilangkan centang filter di atas untuk memilih kelas yang sudah tersetup lengkap.
                     </p>
                   )}
                   <FormMessage />
@@ -313,7 +374,8 @@ export function UjianForm({ open, onOpenChange, mode, initialData, kelasList, pe
                     <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
                       {filteredMateri.map((m) => {
                         const checked = selectedMateri.includes(m.nama);
-                        const disabled = !checked && selectedMateri.length >= 2;
+                        const isAlreadyScheduled = alreadyScheduledInSelectedKelas.has(m.nama);
+                        const disabled = !checked && (selectedMateri.length >= 2 || isAlreadyScheduled);
                         return (
                           <div key={m.id} className="flex items-center gap-2">
                             <Checkbox
@@ -324,9 +386,20 @@ export function UjianForm({ open, onOpenChange, mode, initialData, kelasList, pe
                             />
                             <label
                               htmlFor={`mat-${m.id}`}
-                              className={`text-sm leading-none select-none ${disabled ? "text-muted-foreground" : "cursor-pointer"}`}
+                              className={`text-sm leading-none select-none flex items-center gap-1.5 ${
+                                isAlreadyScheduled && !checked
+                                  ? "text-muted-foreground line-through"
+                                  : disabled
+                                    ? "text-muted-foreground"
+                                    : "cursor-pointer"
+                              }`}
                             >
-                              {m.nama}
+                              <span>{m.nama}</span>
+                              {isAlreadyScheduled && !checked && (
+                                <span className="no-underline inline-block text-[10px] font-normal px-1.5 py-0.5 rounded bg-muted text-muted-foreground">
+                                  Terjadwal
+                                </span>
+                              )}
                             </label>
                           </div>
                         );

@@ -29,8 +29,14 @@ export const pengawasUpdateSchema = pengawasCreateSchema.extend({
   id: z.string().min(1),
 });
 
+export const pengawasLinkUserSchema = z.object({
+  pengawasId: z.string().min(1),
+  userId: z.string().min(1),
+});
+
 export type PengawasCreateInput = z.infer<typeof pengawasCreateSchema>;
 export type PengawasUpdateInput = z.infer<typeof pengawasUpdateSchema>;
+export type PengawasLinkUserInput = z.infer<typeof pengawasLinkUserSchema>;
 
 // ─── KELAS UJIAN ─────────────────────────────────────────────────────────────
 

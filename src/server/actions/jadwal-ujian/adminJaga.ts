@@ -1,11 +1,11 @@
-﻿"use server";
+"use server";
 
 import { asc, desc, eq, sql, and, gte, lte } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
-import { adminJaga, jadwalUjian, kelasUjian, pengawas, auditLog } from "@/server/db/schema";
+import { adminJaga, jadwalUjian, kelasUjian, pengawas, auditLog, users } from "@/server/db/schema";
 import { requirePermission, requireSession } from "@/server/actions/auth";
 import {
   syncAdminJagaEvent,
@@ -47,7 +47,7 @@ export async function listAdminJagaByUjian(ujianId: string): Promise<AdminJagaRo
       id: adminJaga.id,
       ujianId: adminJaga.ujianId,
       pengawasId: adminJaga.pengawasId,
-      namaPengawas: pengawas.nama,
+      namaPengawas: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama_pengawas"),
       catatan: adminJaga.catatan,
       konflik: adminJaga.konflik,
       tanggalUjian: jadwalUjian.tanggalUjian,
@@ -60,10 +60,11 @@ export async function listAdminJagaByUjian(ujianId: string): Promise<AdminJagaRo
     })
     .from(adminJaga)
     .leftJoin(pengawas, eq(adminJaga.pengawasId, pengawas.id))
+    .leftJoin(users, eq(pengawas.userId, users.id))
     .leftJoin(jadwalUjian, eq(adminJaga.ujianId, jadwalUjian.id))
     .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
     .where(eq(adminJaga.ujianId, ujianId))
-    .orderBy(asc(pengawas.nama));
+    .orderBy(asc(sql`coalesce(${users.namaLengkap}, ${pengawas.nama})`));
   return rows as AdminJagaRow[];
 }
 
@@ -79,7 +80,7 @@ export async function listAllAdminJaga(filter: AdminJagaFilter = {}): Promise<Ad
       id: adminJaga.id,
       ujianId: adminJaga.ujianId,
       pengawasId: adminJaga.pengawasId,
-      namaPengawas: pengawas.nama,
+      namaPengawas: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama_pengawas"),
       catatan: adminJaga.catatan,
       konflik: adminJaga.konflik,
       tanggalUjian: jadwalUjian.tanggalUjian,
@@ -92,10 +93,15 @@ export async function listAllAdminJaga(filter: AdminJagaFilter = {}): Promise<Ad
     })
     .from(adminJaga)
     .leftJoin(pengawas, eq(adminJaga.pengawasId, pengawas.id))
+    .leftJoin(users, eq(pengawas.userId, users.id))
     .leftJoin(jadwalUjian, eq(adminJaga.ujianId, jadwalUjian.id))
     .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(jadwalUjian.tanggalUjian), asc(jadwalUjian.jamMulai), asc(pengawas.nama));
+    .orderBy(
+      desc(jadwalUjian.tanggalUjian),
+      asc(jadwalUjian.jamMulai),
+      asc(sql`coalesce(${users.namaLengkap}, ${pengawas.nama})`),
+    );
   return rows as AdminJagaRow[];
 }
 
@@ -104,13 +110,14 @@ export async function getBebanAdminJaga(): Promise<BebanAdminJagaRow[]> {
   const rows = await db
     .select({
       pengawasId: adminJaga.pengawasId,
-      namaPengawas: pengawas.nama,
+      namaPengawas: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama_pengawas"),
       jumlah: sql<number>`count(*)::int`,
       jumlahKonflik: sql<number>`count(*) filter (where ${adminJaga.konflik} = true)::int`,
     })
     .from(adminJaga)
     .leftJoin(pengawas, eq(adminJaga.pengawasId, pengawas.id))
-    .groupBy(adminJaga.pengawasId, pengawas.nama)
+    .leftJoin(users, eq(pengawas.userId, users.id))
+    .groupBy(adminJaga.pengawasId, pengawas.nama, users.namaLengkap)
     .orderBy(desc(sql`count(*)`));
   return rows as BebanAdminJagaRow[];
 }

@@ -372,6 +372,13 @@
       "when": 1780077457576,
       "tag": "0058_fat_komodo",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1794472797713,
+      "tag": "0059_pengawas_link_user",
+      "breakpoints": true
     }
   ]
 }

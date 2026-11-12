@@ -1,11 +1,11 @@
-﻿"use server";
+"use server";
 
 import { asc, desc, eq, sql, and, gte, lte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
-import { jadwalAdminJaga, kelasUjian, pengawas, auditLog } from "@/server/db/schema";
+import { jadwalAdminJaga, kelasUjian, pengawas, auditLog, users } from "@/server/db/schema";
 import { requirePermission, requireSession } from "@/server/actions/auth";
 import {
   syncJadwalAdminJagaEvent,
@@ -61,15 +61,20 @@ export async function listJadwalAdminJaga(
       jamSelesai: jadwalAdminJaga.jamSelesai,
       materi: jadwalAdminJaga.materi,
       pengawasId: jadwalAdminJaga.pengawasId,
-      namaPengawas: pengawas.nama,
+      namaPengawas: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama_pengawas"),
       catatan: jadwalAdminJaga.catatan,
       createdAt: jadwalAdminJaga.createdAt,
     })
     .from(jadwalAdminJaga)
     .leftJoin(kelasUjian, eq(jadwalAdminJaga.kelasId, kelasUjian.id))
     .leftJoin(pengawas, eq(jadwalAdminJaga.pengawasId, pengawas.id))
+    .leftJoin(users, eq(pengawas.userId, users.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(asc(jadwalAdminJaga.tanggal), asc(jadwalAdminJaga.jamMulai), asc(pengawas.nama));
+    .orderBy(
+      asc(jadwalAdminJaga.tanggal),
+      asc(jadwalAdminJaga.jamMulai),
+      asc(sql`coalesce(${users.namaLengkap}, ${pengawas.nama})`),
+    );
 
   return rows as JadwalAdminJagaRow[];
 }
@@ -79,12 +84,13 @@ export async function getBebanJadwalAdminJaga(): Promise<BebanJadwalAdminJagaRow
   const rows = await db
     .select({
       pengawasId: jadwalAdminJaga.pengawasId,
-      namaPengawas: pengawas.nama,
+      namaPengawas: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama_pengawas"),
       jumlah: sql<number>`count(*)::int`,
     })
     .from(jadwalAdminJaga)
     .leftJoin(pengawas, eq(jadwalAdminJaga.pengawasId, pengawas.id))
-    .groupBy(jadwalAdminJaga.pengawasId, pengawas.nama)
+    .leftJoin(users, eq(pengawas.userId, users.id))
+    .groupBy(jadwalAdminJaga.pengawasId, pengawas.nama, users.namaLengkap)
     .orderBy(desc(sql`count(*)`));
   return rows as BebanJadwalAdminJagaRow[];
 }

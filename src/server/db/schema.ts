@@ -1240,6 +1240,7 @@ export const pengawas = pgTable("pengawas", {
   id: text("id").primaryKey(),
   nama: varchar("nama", { length: 200 }).notNull(),
   catatan: text("catatan"),
+  userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

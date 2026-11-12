@@ -1,11 +1,11 @@
-﻿"use server";
+"use server";
 
-import { asc, eq, and, desc } from "drizzle-orm";
+import { asc, eq, and, desc, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
-import { penugasanPengawas, jadwalUjian, pengawas, kelasUjian, auditLog } from "@/server/db/schema";
+import { penugasanPengawas, jadwalUjian, pengawas, kelasUjian, auditLog, users } from "@/server/db/schema";
 import { requirePermission, requireSession } from "@/server/actions/auth";
 import {
   syncPenugasanPengawasEvent,
@@ -137,7 +137,7 @@ export async function getPenugasanByUjian(ujianId: string): Promise<PenugasanRow
       namaKelas: kelasUjian.namaKelas,
       program: kelasUjian.program,
       pengawasId: penugasanPengawas.pengawasId,
-      namaPengawas: pengawas.nama,
+      namaPengawas: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama_pengawas"),
       konflik: penugasanPengawas.konflik,
       createdAt: penugasanPengawas.createdAt,
     })
@@ -145,8 +145,9 @@ export async function getPenugasanByUjian(ujianId: string): Promise<PenugasanRow
     .leftJoin(jadwalUjian, eq(penugasanPengawas.ujianId, jadwalUjian.id))
     .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
     .leftJoin(pengawas, eq(penugasanPengawas.pengawasId, pengawas.id))
+    .leftJoin(users, eq(pengawas.userId, users.id))
     .where(eq(penugasanPengawas.ujianId, ujianId))
-    .orderBy(asc(pengawas.nama));
+    .orderBy(asc(sql`coalesce(${users.namaLengkap}, ${pengawas.nama})`));
 
   return rows as PenugasanRow[];
 }
@@ -193,7 +194,7 @@ export async function getPenugasanByPengawas(
     .select({
       penugasanId: penugasanPengawas.id,
       pengawasId: penugasanPengawas.pengawasId,
-      namaPengawas: pengawas.nama,
+      namaPengawas: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama_pengawas"),
       ujianId: penugasanPengawas.ujianId,
       mataPelajaran: jadwalUjian.mataPelajaran,
       tanggalUjian: jadwalUjian.tanggalUjian,
@@ -209,6 +210,7 @@ export async function getPenugasanByPengawas(
     .leftJoin(jadwalUjian, eq(penugasanPengawas.ujianId, jadwalUjian.id))
     .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
     .leftJoin(pengawas, eq(penugasanPengawas.pengawasId, pengawas.id))
+    .leftJoin(users, eq(pengawas.userId, users.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
     .orderBy(asc(jadwalUjian.tanggalUjian), asc(jadwalUjian.jamMulai));
 

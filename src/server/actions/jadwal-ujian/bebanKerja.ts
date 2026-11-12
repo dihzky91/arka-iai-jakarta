@@ -2,7 +2,7 @@
 
 import { asc, eq, sql, and, gte, lte } from "drizzle-orm";
 import { db } from "@/server/db";
-import { penugasanPengawas, jadwalUjian, kelasUjian, pengawas } from "@/server/db/schema";
+import { penugasanPengawas, jadwalUjian, kelasUjian, pengawas, users } from "@/server/db/schema";
 import { requireSession } from "@/server/actions/auth";
 import { bebanKerjaFilterSchema, type BebanKerjaFilter } from "@/lib/validators/jadwalUjian.schema";
 import {
@@ -51,7 +51,7 @@ export async function getBebanKerja(rawFilter: BebanKerjaFilter = {}): Promise<B
   const rows = await db
     .select({
       pengawasId: pengawas.id,
-      namaPengawas: pengawas.nama,
+      namaPengawas: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama_pengawas"),
       jumlahTugas: sql<number>`count(${penugasanPengawas.id})::int`.as("jumlah_tugas"),
       jumlahKonflik:
         sql<number>`count(${penugasanPengawas.id}) filter (where ${penugasanPengawas.konflik} = true)::int`.as(
@@ -59,6 +59,7 @@ export async function getBebanKerja(rawFilter: BebanKerjaFilter = {}): Promise<B
         ),
     })
     .from(pengawas)
+    .leftJoin(users, eq(pengawas.userId, users.id))
     .leftJoin(
       penugasanPengawas,
       and(
@@ -74,8 +75,8 @@ export async function getBebanKerja(rawFilter: BebanKerjaFilter = {}): Promise<B
     )
     .leftJoin(jadwalUjian, eq(penugasanPengawas.ujianId, jadwalUjian.id))
     .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
-    .groupBy(pengawas.id)
-    .orderBy(asc(pengawas.nama));
+    .groupBy(pengawas.id, users.namaLengkap)
+    .orderBy(asc(sql`coalesce(${users.namaLengkap}, ${pengawas.nama})`));
 
   return rows;
 }

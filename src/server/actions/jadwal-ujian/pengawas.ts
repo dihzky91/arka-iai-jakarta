@@ -5,20 +5,25 @@ import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
-import { pengawas, penugasanPengawas, jadwalUjian, auditLog } from "@/server/db/schema";
+import { pengawas, penugasanPengawas, jadwalUjian, users } from "@/server/db/schema";
 import { requirePermission, requireSession } from "@/server/actions/auth";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 import {
   pengawasCreateSchema,
   pengawasUpdateSchema,
+  pengawasLinkUserSchema,
   type PengawasCreateInput,
   type PengawasUpdateInput,
+  type PengawasLinkUserInput,
 } from "@/lib/validators/jadwalUjian.schema";
 
 export type PengawasRow = {
   id: string;
   nama: string;
   catatan: string | null;
+  userId: string | null;
+  userEmail: string | null;
+  userNamaLengkap: string | null;
   jumlahTugas: number;
   createdAt: Date;
   updatedAt: Date;
@@ -30,8 +35,11 @@ export async function listPengawas(): Promise<PengawasRow[]> {
   const rows = await db
     .select({
       id: pengawas.id,
-      nama: pengawas.nama,
+      nama: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama"),
       catatan: pengawas.catatan,
+      userId: pengawas.userId,
+      userEmail: users.email,
+      userNamaLengkap: users.namaLengkap,
       jumlahTugas: sql<number>`count(${penugasanPengawas.id}) filter (where ${jadwalUjian.tanggalUjian} >= ${today})::int`.as("jumlah_tugas"),
       createdAt: pengawas.createdAt,
       updatedAt: pengawas.updatedAt,
@@ -39,9 +47,10 @@ export async function listPengawas(): Promise<PengawasRow[]> {
     .from(pengawas)
     .leftJoin(penugasanPengawas, eq(penugasanPengawas.pengawasId, pengawas.id))
     .leftJoin(jadwalUjian, eq(penugasanPengawas.ujianId, jadwalUjian.id))
-    .groupBy(pengawas.id)
-    .orderBy(asc(pengawas.nama));
-  return rows;
+    .leftJoin(users, eq(pengawas.userId, users.id))
+    .groupBy(pengawas.id, users.email, users.namaLengkap)
+    .orderBy(asc(sql`coalesce(${users.namaLengkap}, ${pengawas.nama})`));
+  return rows as PengawasRow[];
 }
 
 export async function createPengawas(data: PengawasCreateInput) {
@@ -128,4 +137,114 @@ export async function deletePengawas(id: string) {
 
   revalidatePath("/jadwal-ujian/pengawas");
   return { ok: true as const };
+}
+
+// ─── LINK / UNLINK KE AKUN USER ──────────────────────────────────────────────
+
+export async function linkPengawasToUser(data: PengawasLinkUserInput) {
+  const parsed = pengawasLinkUserSchema.parse(data);
+  const session = await requirePermission("jadwalUjian", "manage");
+
+  // Pastikan pengawas ada
+  const [existing] = await db
+    .select({ id: pengawas.id, nama: pengawas.nama })
+    .from(pengawas)
+    .where(eq(pengawas.id, parsed.pengawasId));
+  if (!existing) return { ok: false as const, error: "Pengawas tidak ditemukan." };
+
+  // Pastikan user ada dan ambil namanya
+  const [targetUser] = await db
+    .select({ id: users.id, namaLengkap: users.namaLengkap, email: users.email })
+    .from(users)
+    .where(eq(users.id, parsed.userId));
+  if (!targetUser) return { ok: false as const, error: "User tidak ditemukan." };
+
+  // Cek apakah user sudah di-link ke pengawas lain
+  const [alreadyLinked] = await db
+    .select({ id: pengawas.id, nama: pengawas.nama })
+    .from(pengawas)
+    .where(eq(pengawas.userId, parsed.userId));
+  if (alreadyLinked && alreadyLinked.id !== parsed.pengawasId) {
+    return {
+      ok: false as const,
+      error: `Akun ini sudah terhubung ke pengawas "${alreadyLinked.nama}". Putuskan koneksi dulu.`,
+    };
+  }
+
+  // Update nama pengawas sinkron dari namaLengkap user, simpan link
+  await db
+    .update(pengawas)
+    .set({
+      userId: parsed.userId,
+      nama: targetUser.namaLengkap,
+      updatedAt: new Date(),
+    })
+    .where(eq(pengawas.id, parsed.pengawasId));
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "LINK_PENGAWAS_USER",
+    entitasType: "pengawas",
+    entitasId: parsed.pengawasId,
+    detail: { linkedUserId: parsed.userId, userEmail: targetUser.email },
+  });
+
+  revalidatePath("/jadwal-ujian/pengawas");
+  return { ok: true as const, userNama: targetUser.namaLengkap };
+}
+
+export async function unlinkPengawasUser(pengawasId: string) {
+  const session = await requirePermission("jadwalUjian", "manage");
+
+  const [existing] = await db
+    .select({ id: pengawas.id, userId: pengawas.userId })
+    .from(pengawas)
+    .where(eq(pengawas.id, pengawasId));
+  if (!existing) return { ok: false as const, error: "Pengawas tidak ditemukan." };
+  if (!existing.userId) return { ok: false as const, error: "Pengawas ini belum terhubung ke akun manapun." };
+
+  await db
+    .update(pengawas)
+    .set({ userId: null, updatedAt: new Date() })
+    .where(eq(pengawas.id, pengawasId));
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "UNLINK_PENGAWAS_USER",
+    entitasType: "pengawas",
+    entitasId: pengawasId,
+    detail: { unlinkedUserId: existing.userId },
+  });
+
+  revalidatePath("/jadwal-ujian/pengawas");
+  return { ok: true as const };
+}
+
+// ─── SEARCH USERS (untuk dropdown link) ──────────────────────────────────────
+
+export async function searchUsersForPengawas(query: string) {
+  await requirePermission("jadwalUjian", "manage");
+  if (!query || query.trim().length < 2) return [];
+
+  const q = `%${query.trim().toLowerCase()}%`;
+  const rows = await db
+    .select({
+      id: users.id,
+      namaLengkap: users.namaLengkap,
+      email: users.email,
+      jabatan: users.jabatan,
+      // Cek apakah sudah di-link ke pengawas lain
+      linkedPengawasId: pengawas.id,
+      linkedPengawasNama: pengawas.nama,
+    })
+    .from(users)
+    .leftJoin(pengawas, eq(pengawas.userId, users.id))
+    .where(
+      sql`(lower(${users.namaLengkap}) like ${q} or lower(${users.email}) like ${q})
+          and ${users.isActive} = true`
+    )
+    .orderBy(asc(users.namaLengkap))
+    .limit(20);
+
+  return rows;
 }

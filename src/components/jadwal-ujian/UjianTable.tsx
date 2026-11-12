@@ -400,6 +400,7 @@ export function UjianTable({
         kelasList={kelasList}
         pengawasList={pengawasList}
         materiList={materiList}
+        existingUjianList={initialData}
       />
 
       <Dialog
