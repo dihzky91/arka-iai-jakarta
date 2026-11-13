@@ -13,8 +13,8 @@ import { PejabatManager } from "@/components/pejabat/PejabatManager";
 import { PengaturanTabs } from "@/components/pengaturan/PengaturanTabs";
 import {
   getSystemSettings,
-  getSessionRole,
 } from "@/server/actions/systemSettings";
+import { getCurrentUserAccess } from "@/server/actions/auth";
 import { getMyProfile } from "@/server/actions/profile";
 import { getMyNotificationPreferences } from "@/server/actions/notificationPreferences";
 import {
@@ -41,9 +41,9 @@ export const metadata: Metadata = {
 };
 
 export default async function PengaturanPage() {
-  const [systemSettingsData, role, profile, notifPrefs, whatsappTemplates] = await Promise.all([
+  const [systemSettingsData, access, profile, notifPrefs, whatsappTemplates] = await Promise.all([
     getSystemSettings(),
-    getSessionRole(),
+    getCurrentUserAccess(),
     getMyProfile(),
     getMyNotificationPreferences(),
     listWhatsappMessageTemplates(),
@@ -53,9 +53,19 @@ export default async function PengaturanPage() {
     redirect("/login");
   }
 
-  const isAdmin = role === "admin";
+  const isSuperAdmin = access?.isSuperAdmin ?? false;
+  const capSet = new Set(access?.capabilities ?? []);
+  const hasCap = (cap: Parameters<typeof capSet.has>[0]) =>
+    isSuperAdmin || capSet.has(cap);
 
-  // Fetch data manajemen user hanya untuk admin
+  const canManagePengaturan = hasCap("pengaturan:manage");
+  const canManageUsers = hasCap("users:manage");
+  const canManageRoles = hasCap("roles:manage");
+  const canViewDivisi = hasCap("divisi:view") || hasCap("divisi:manage");
+  const canManageDivisi = hasCap("divisi:manage");
+  const canViewPejabat = hasCap("pejabat:view") || hasCap("pejabat:manage");
+  const canManagePejabat = hasCap("pejabat:manage");
+
   let invitations: Awaited<ReturnType<typeof listInvitations>> = [];
   let userRows: Awaited<ReturnType<typeof listUsersForManagement>>["rows"] = [];
   let divisiOptions: Array<{ id: number; nama: string }> = [];
@@ -68,40 +78,57 @@ export default async function PengaturanPage() {
     ReturnType<typeof listCapabilityMetadata>
   > | null = null;
 
-  let dingtalkConfig = null;
-  let dingtalkSyncStatus = null;
+  let dingtalkConfig: Awaited<ReturnType<typeof getDingtalkConfig>> | null = null;
+  let dingtalkSyncStatus: Awaited<
+    ReturnType<typeof getDingtalkSyncStatus>
+  > | null = null;
   let dingtalkMappings: Awaited<ReturnType<typeof getDingtalkUserMappings>>["data"] = [];
 
-  if (isAdmin) {
-    [
-      invitations,
-      userRows,
-      divisiOptions,
-      divisiRows,
-      pejabatRows,
-      pegawaiRef,
-      roleOptions,
-      roleRows,
-      capabilityMetadata,
-      dingtalkConfig,
-      dingtalkSyncStatus,
-      dingtalkMappings,
-    ] = await Promise.all([
-      listInvitations(),
-      listUsersForManagement().then((r) => r.rows),
-      listDivisi().then((rows) =>
-        rows.map((r) => ({ id: r.id, nama: r.nama })),
-      ),
-      listDivisi(),
-      listPejabat(),
-      listPegawaiReference(),
-      listRoleOptions(),
-      listRoleManagementRows(),
-      listCapabilityMetadata(),
-      getDingtalkConfig(),
-      getDingtalkSyncStatus(),
-      getDingtalkUserMappings().then((r) => r.data),
-    ]);
+  const [
+    usersBundle,
+    divisiData,
+    rolesBundle,
+    pejabatBundle,
+    dingtalkBundle,
+  ] = await Promise.all([
+    canManageUsers
+      ? Promise.all([
+          listInvitations(),
+          listUsersForManagement().then((r) => r.rows),
+          listRoleOptions(),
+        ])
+      : Promise.resolve(null),
+    canManageUsers || canViewDivisi ? listDivisi() : Promise.resolve(null),
+    canManageRoles
+      ? Promise.all([listRoleManagementRows(), listCapabilityMetadata()])
+      : Promise.resolve(null),
+    canViewPejabat
+      ? Promise.all([listPejabat(), listPegawaiReference()])
+      : Promise.resolve(null),
+    canManagePengaturan
+      ? Promise.all([
+          getDingtalkConfig(),
+          getDingtalkSyncStatus(),
+          getDingtalkUserMappings().then((r) => r.data),
+        ])
+      : Promise.resolve(null),
+  ]);
+
+  if (usersBundle) {
+    [invitations, userRows, roleOptions] = usersBundle;
+  }
+  if (divisiData) {
+    divisiRows = divisiData;
+    divisiOptions = divisiData.map((r) => ({ id: r.id, nama: r.nama }));
+  }
+  if (rolesBundle) {
+    [roleRows, capabilityMetadata] = rolesBundle;
+  }
+  if (pejabatBundle) {
+    [pejabatRows, pegawaiRef] = pejabatBundle;
+  }
+  if (dingtalkBundle) {
+    [dingtalkConfig, dingtalkSyncStatus, dingtalkMappings] = dingtalkBundle;
   }
 
   return (
@@ -113,17 +140,20 @@ export default async function PengaturanPage() {
         profil={<ProfilAkunCard initial={profile} />}
         notifikasi={<NotifikasiPreferencesCard initial={notifPrefs} />}
         identitas={
-          <IdentitasSistemCard initial={systemSettingsData} isAdmin={isAdmin} />
+          <IdentitasSistemCard
+            initial={systemSettingsData}
+            isAdmin={canManagePengaturan}
+          />
         }
         sistem={
           <SistemStatusSection
             systemSettings={systemSettingsData}
-            isAdmin={isAdmin}
+            isAdmin={canManagePengaturan}
             whatsappTemplates={whatsappTemplates}
           />
         }
         manajemenUser={
-          isAdmin ? (
+          canManageUsers ? (
             <ManajemenUserCard
               invitations={invitations}
               users={userRows}
@@ -133,7 +163,7 @@ export default async function PengaturanPage() {
           ) : undefined
         }
         roleManagement={
-          isAdmin && capabilityMetadata ? (
+          canManageRoles && capabilityMetadata ? (
             <RoleManagementCard
               roles={roleRows}
               capabilityGroups={capabilityMetadata.groups}
@@ -142,7 +172,7 @@ export default async function PengaturanPage() {
           ) : undefined
         }
         dingtalk={
-          isAdmin ? (
+          canManagePengaturan ? (
             <DingtalkConfigCard
               initialConfig={dingtalkConfig?.data ?? null}
               initialSyncStatus={dingtalkSyncStatus?.data ?? null}
@@ -151,15 +181,15 @@ export default async function PengaturanPage() {
           ) : undefined
         }
         divisi={
-          isAdmin ? (
-            <DivisiManager initialData={divisiRows} canManage={isAdmin} />
+          canViewDivisi ? (
+            <DivisiManager initialData={divisiRows} canManage={canManageDivisi} />
           ) : undefined
         }
         pejabat={
-          isAdmin ? (
+          canViewPejabat ? (
             <PejabatManager
               initialData={pejabatRows}
-              canManage={isAdmin}
+              canManage={canManagePejabat}
               userOptions={pegawaiRef.map((item) => ({
                 id: item.id,
                 label: `${item.namaLengkap} - ${item.email}`,

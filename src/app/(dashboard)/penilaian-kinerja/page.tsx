@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { BarChart2, Calendar, FileText, Plus } from "lucide-react";
-import { requirePermission } from "@/server/actions/auth";
+import { requireAnyCapability } from "@/server/actions/auth";
 import { listPenilaian, listPeriode } from "@/server/actions/penilaianKinerja";
 import { PenilaianTable } from "@/components/penilaian-kinerja/PenilaianTable";
 import { Button } from "@/components/ui/button";
@@ -13,7 +13,10 @@ import {
 } from "@/components/ui/card";
 
 export default async function PenilaianKinerjaPage() {
-  await requirePermission("penilaianKinerja", "create");
+  await requireAnyCapability([
+    "penilaian_kinerja:view_all",
+    "penilaian_kinerja:create",
+  ]);
   const [{ rows, total }, periodes] = await Promise.all([
     listPenilaian(),
     listPeriode(),

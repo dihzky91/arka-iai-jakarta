@@ -3,6 +3,7 @@
 import { db } from "@/server/db";
 import { emailTemplates, emailLayouts } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
+import { requireCapability } from "@/server/actions/auth";
 import { compileBlocksToHtml } from "@/lib/email/template-engine/compiler";
 import { compileBlocksToText } from "@/lib/email/template-engine/text-compiler";
 import { getAllSampleData } from "@/lib/email/template-engine/variable-registry";
@@ -284,6 +285,7 @@ const DEFAULT_TEMPLATES: Array<{
 // ─── SEED FUNCTION ────────────────────────────────────────────────────────────
 
 export async function seedMailTemplates() {
+  await requireCapability("mail_template:manage");
   const sampleData = getAllSampleData();
 
   // Seed layouts

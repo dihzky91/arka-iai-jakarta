@@ -30,7 +30,7 @@ export type PengawasRow = {
 };
 
 export async function listPengawas(): Promise<PengawasRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
   const today = getTodayIsoInJakarta();
   const rows = await db
     .select({

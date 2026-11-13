@@ -3,6 +3,7 @@
 import { db } from "@/server/db";
 import { emailTemplates, emailSendLogs } from "@/server/db/schema";
 import { eq, and, gte, sql } from "drizzle-orm";
+import { requireCapability } from "@/server/actions/auth";
 import { sendEmail, getActiveEmailProvider } from "@/lib/email";
 import { compileBlocksToHtml } from "@/lib/email/template-engine/compiler";
 import { compileBlocksToText } from "@/lib/email/template-engine/text-compiler";
@@ -24,6 +25,7 @@ export async function sendTestEmail(input: {
   recipientEmail: string;
   variables?: Record<string, string>;
 }) {
+  await requireCapability("mail_template:manage");
   // Validate input
   const parsed = testSendSchema.parse(input);
 

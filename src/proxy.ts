@@ -1,23 +1,14 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-// ─── Route yang memerlukan login ─────────────────────────────────────────────
-const PROTECTED_PREFIXES = [
-  "/dashboard",
-  "/surat-masuk",
-  "/surat-keluar",
-  "/disposisi",
-  "/surat-keputusan",
-  "/surat-mou",
-  "/nomor-surat",
-  "/pegawai",
-  "/divisi",
-  "/pejabat",
-  "/pengaturan",
-  "/audit-log",
-  "/projects",
-  "/absensi",
-  "/cuti",
+// ─── Route publik yang tidak memerlukan login ─────────────────────────────────
+const PUBLIC_PREFIXES = [
+  "/login",
+  "/reset-password",
+  "/daftar",
+  "/evaluasi",
+  "/verifikasi",
+  "/api",
 ];
 
 // ─── Route yang hanya boleh diakses saat BELUM login ─────────────────────────
@@ -50,12 +41,14 @@ export function proxy(request: NextRequest) {
     request.cookies.get("__Secure-better-auth.session_token");
   const isLoggedIn = !!sessionCookie;
 
-  const isProtected = PROTECTED_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(prefix + "/"),
-  );
+  const isPublic =
+    pathname === "/" ||
+    PUBLIC_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(prefix + "/"),
+    );
 
-  // Belum login, akses halaman protected → redirect ke /login
-  if (isProtected && !isLoggedIn) {
+  // Belum login, akses halaman non-publik → redirect ke /login
+  if (!isPublic && !isLoggedIn) {
     const loginUrl = new URL("/login", request.url);
     // Simpan tujuan asal agar bisa di-redirect balik setelah login
     loginUrl.searchParams.set("redirect", pathname);

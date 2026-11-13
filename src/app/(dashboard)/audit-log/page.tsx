@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { listAuditLog, listAuditEntitasTypes } from "@/server/actions/auditLog";
 import AuditLogManager from "@/components/audit-log/AuditLogManager";
 import { ShieldCheck } from "lucide-react";
-import { getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { redirect } from "next/navigation";
 
 export const metadata = {
@@ -14,14 +14,18 @@ export default async function AuditLogPage() {
   const session = await getSession();
   if (!session) redirect("/login?redirect=/audit-log");
 
-  const role = (session.user as { role?: string }).role;
-  if (role !== "admin") {
+  const access = await getCurrentUserAccess();
+  const canViewAuditLog =
+    Boolean(access?.isSuperAdmin) ||
+    Boolean(access?.capabilities.includes("audit_log:view"));
+
+  if (!canViewAuditLog) {
     return (
       <div className="flex flex-col items-center justify-center py-24 text-center gap-4">
         <ShieldCheck className="h-12 w-12 text-muted-foreground opacity-40" />
         <h2 className="text-lg font-semibold">Akses Ditolak</h2>
         <p className="text-muted-foreground text-sm max-w-sm">
-          Halaman ini hanya dapat diakses oleh Administrator.
+          Anda tidak memiliki izin untuk mengakses halaman Audit Log.
         </p>
       </div>
     );

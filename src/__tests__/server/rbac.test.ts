@@ -1,0 +1,218 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  CAPABILITIES,
+  CAPABILITY_GROUPS,
+  CAPABILITY_LABELS,
+  DEFAULT_ROLE_CAPABILITIES,
+  isCapability,
+} from "@/lib/rbac/capabilities";
+
+const mockGetSession = vi.fn();
+const mockSelectLimit = vi.fn();
+const mockSelectWhereQueue = vi.fn();
+const mockSelectWhere = vi.fn(() => {
+  const result = mockSelectWhereQueue();
+  const promise = Promise.resolve(result);
+  return Object.assign(promise, { limit: mockSelectLimit });
+});
+const mockSelectFrom = vi.fn(() => ({ where: mockSelectWhere }));
+const mockSelect = vi.fn(() => ({ from: mockSelectFrom }));
+
+vi.mock("react", async () => {
+  const actual = await vi.importActual<typeof import("react")>("react");
+  return {
+    ...actual,
+    cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+  };
+});
+
+vi.mock("next/headers", () => ({
+  headers: vi.fn(async () => new Headers()),
+}));
+
+vi.mock("@/server/auth", () => ({
+  auth: {
+    api: {
+      getSession: (...args: unknown[]) => mockGetSession(...args),
+    },
+  },
+}));
+
+vi.mock("@/server/db", () => ({
+  db: {
+    select: () => mockSelect(),
+  },
+}));
+
+import {
+  requireAnyCapability,
+  requireCapability,
+  requirePermission,
+} from "@/server/actions/auth";
+
+describe("RBAC Capabilities Registry", () => {
+  it("includes every capability in CAPABILITY_GROUPS without duplicates", () => {
+    const grouped = CAPABILITY_GROUPS.flatMap((g) => g.capabilities);
+    expect(new Set(grouped).size).toBe(grouped.length);
+    for (const cap of CAPABILITIES) {
+      expect(grouped).toContain(cap);
+    }
+    expect(grouped.length).toBe(CAPABILITIES.length);
+  });
+
+  it("provides a non-empty label for every capability", () => {
+    for (const cap of CAPABILITIES) {
+      expect(typeof CAPABILITY_LABELS[cap]).toBe("string");
+      expect(CAPABILITY_LABELS[cap].length).toBeGreaterThan(0);
+    }
+  });
+
+  it("has only valid capabilities in DEFAULT_ROLE_CAPABILITIES", () => {
+    for (const caps of Object.values(DEFAULT_ROLE_CAPABILITIES)) {
+      for (const cap of caps) {
+        expect(isCapability(cap)).toBe(true);
+      }
+    }
+  });
+});
+
+describe("RBAC Guards (auth.ts)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSelectWhereQueue.mockReturnValue([]);
+  });
+
+  it("throws Unauthorized when there is no active session", async () => {
+    mockGetSession.mockResolvedValueOnce(null);
+    await expect(requireCapability("surat_masuk:view")).rejects.toThrow(
+      "Unauthorized",
+    );
+  });
+
+  it("allows isSuperAdmin for any capability without querying roleCapabilities", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-1" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "staff", roleId: null, isSuperAdmin: true },
+    ]);
+
+    const session = await requireCapability("roles:manage");
+    expect(session.user.id).toBe("user-1");
+    expect(mockSelectLimit).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows user whose roleId has the required capability in role_capabilities", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-2" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "staff", roleId: 5, isSuperAdmin: false },
+    ]);
+    mockSelectWhereQueue
+      .mockReturnValueOnce([]) // getUserAccess (uses .limit)
+      .mockReturnValueOnce([]) // userRoles
+      .mockReturnValueOnce([{ capability: "mail_template:manage" }]) // roleCapabilities
+      .mockReturnValueOnce([]); // userCapabilityOverrides
+
+    const session = await requireCapability("mail_template:manage");
+    expect(session.user.id).toBe("user-2");
+  });
+
+  it("throws Forbidden when user roleId lacks the required capability", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-3" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "viewer", roleId: 9, isSuperAdmin: false },
+    ]);
+    mockSelectWhereQueue
+      .mockReturnValueOnce([]) // getUserAccess
+      .mockReturnValueOnce([]) // userRoles
+      .mockReturnValueOnce([{ capability: "surat_masuk:view" }]) // roleCapabilities
+      .mockReturnValueOnce([]); // userCapabilityOverrides
+
+    await expect(requireCapability("mail_template:manage")).rejects.toThrow(
+      "Forbidden",
+    );
+  });
+
+  it("combines primary role and extra userRoles (multi-role)", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-multi" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "staff", roleId: 2, isSuperAdmin: false },
+    ]);
+    mockSelectWhereQueue
+      .mockReturnValueOnce([]) // getUserAccess
+      .mockReturnValueOnce([{ roleId: 7 }]) // extra userRoles
+      .mockReturnValueOnce([
+        { capability: "surat_masuk:view" },
+        { capability: "keuangan:view" },
+      ]) // roleCapabilities for [2, 7]
+      .mockReturnValueOnce([]); // userCapabilityOverrides
+
+    const session = await requireCapability("keuangan:view");
+    expect(session.user.id).toBe("user-multi");
+  });
+
+  it("applies userCapabilityOverrides grant and revoke", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-override" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "staff", roleId: 2, isSuperAdmin: false },
+    ]);
+    mockSelectWhereQueue
+      .mockReturnValueOnce([]) // getUserAccess
+      .mockReturnValueOnce([]) // userRoles
+      .mockReturnValueOnce([{ capability: "surat_masuk:view" }]) // roleCapabilities
+      .mockReturnValueOnce([
+        { capability: "audit_log:view", effect: "grant" },
+        { capability: "surat_masuk:view", effect: "revoke" },
+      ]);
+
+    const session = await requireCapability("audit_log:view");
+    expect(session.user.id).toBe("user-override");
+
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-override" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "staff", roleId: 2, isSuperAdmin: false },
+    ]);
+    mockSelectWhereQueue
+      .mockReturnValueOnce([]) // getUserAccess
+      .mockReturnValueOnce([]) // userRoles
+      .mockReturnValueOnce([{ capability: "surat_masuk:view" }]) // roleCapabilities
+      .mockReturnValueOnce([
+        { capability: "audit_log:view", effect: "grant" },
+        { capability: "surat_masuk:view", effect: "revoke" },
+      ]);
+
+    await expect(requireCapability("surat_masuk:view")).rejects.toThrow(
+      "Forbidden",
+    );
+  });
+
+  it("requireAnyCapability succeeds if at least one capability matches", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-4" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "staff", roleId: 3, isSuperAdmin: false },
+    ]);
+    mockSelectWhereQueue
+      .mockReturnValueOnce([]) // getUserAccess
+      .mockReturnValueOnce([]) // userRoles
+      .mockReturnValueOnce([{ capability: "penilaian_kinerja:create" }]) // roleCapabilities
+      .mockReturnValueOnce([]); // userCapabilityOverrides
+
+    const session = await requireAnyCapability([
+      "penilaian_kinerja:view_all",
+      "penilaian_kinerja:create",
+    ]);
+    expect(session.user.id).toBe("user-4");
+  });
+
+  it("requirePermission maps disposisi:sign correctly via DEFAULT_ROLE_CAPABILITIES fallback", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-5" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "pejabat", roleId: null, isSuperAdmin: false },
+    ]);
+    mockSelectWhereQueue
+      .mockReturnValueOnce([]) // getUserAccess
+      .mockReturnValueOnce([]) // userRoles
+      .mockReturnValueOnce([]); // userCapabilityOverrides
+
+    const session = await requirePermission("disposisi", "sign");
+    expect(session.user.id).toBe("user-5");
+  });
+});

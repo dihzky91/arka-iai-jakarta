@@ -6,6 +6,7 @@ import {
   emailTemplateVersions,
 } from "@/server/db/schema";
 import { eq, desc } from "drizzle-orm";
+import { requireAnyCapability, requireCapability } from "@/server/actions/auth";
 import { compileBlocksToHtml } from "@/lib/email/template-engine/compiler";
 import { compileBlocksToText } from "@/lib/email/template-engine/text-compiler";
 import { getAllSampleData } from "@/lib/email/template-engine/variable-registry";
@@ -15,6 +16,7 @@ import type { TemplateBlock } from "@/lib/email/template-engine/types";
  * List all versions for a template, ordered by version desc.
  */
 export async function listVersions(templateId: string) {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   return db
     .select()
     .from(emailTemplateVersions)
@@ -26,6 +28,7 @@ export async function listVersions(templateId: string) {
  * Get a specific version by ID.
  */
 export async function getVersionById(versionId: string) {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   const result = await db
     .select()
     .from(emailTemplateVersions)
@@ -43,6 +46,8 @@ export async function rollbackToVersion(
   versionId: string,
   userId?: string,
 ) {
+  const session = await requireCapability("mail_template:manage");
+  const actorId = userId ?? session.user.id;
   // Get the version to rollback to
   const version = await getVersionById(versionId);
   if (!version) throw new Error("Version tidak ditemukan");
@@ -72,7 +77,7 @@ export async function rollbackToVersion(
       compiledHtml,
       compiledText,
       version: newVersion,
-      updatedBy: userId,
+      updatedBy: actorId,
       updatedAt: new Date(),
     })
     .where(eq(emailTemplates.id, templateId));
@@ -85,7 +90,7 @@ export async function rollbackToVersion(
     bodyBlocks: version.bodyBlocks,
     compiledHtml,
     compiledText,
-    changedBy: userId,
+    changedBy: actorId,
     changeNote: `Rollback ke versi ${version.version}`,
   });
 

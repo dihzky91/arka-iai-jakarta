@@ -3,7 +3,7 @@
 import { asc, eq, sql, and, gte, lte } from "drizzle-orm";
 import { db } from "@/server/db";
 import { penugasanPengawas, jadwalUjian, kelasUjian, pengawas, users } from "@/server/db/schema";
-import { requireSession } from "@/server/actions/auth";
+import { requirePermission } from "@/server/actions/auth";
 import { bebanKerjaFilterSchema, type BebanKerjaFilter } from "@/lib/validators/jadwalUjian.schema";
 import {
   addDaysToIsoDate,
@@ -35,7 +35,7 @@ function getPeriodRange(bulan?: number, tahun?: number): { start: string; end: s
 }
 
 export async function getBebanKerja(rawFilter: BebanKerjaFilter = {}): Promise<BebanKerjaRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
   const filter = bebanKerjaFilterSchema.parse(rawFilter);
 
   const conditions = [];
@@ -82,7 +82,7 @@ export async function getBebanKerja(rawFilter: BebanKerjaFilter = {}): Promise<B
 }
 
 export async function getStatistikUjian(): Promise<StatistikUjian> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
 
   const now = new Date();
   const todayStr = getTodayIsoInJakarta(now);

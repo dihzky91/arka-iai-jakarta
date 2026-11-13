@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -41,7 +41,7 @@ export type SuratMasukRow = {
 const idSchema = uuidIdSchema;
 
 export async function listSuratMasuk(): Promise<SuratMasukRow[]> {
-  await requireSession();
+  await requirePermission("suratMasuk", "view");
   return db
     .select({
       id: suratMasuk.id,
@@ -68,7 +68,7 @@ export async function listSuratMasuk(): Promise<SuratMasukRow[]> {
 }
 
 export async function getSuratMasukById(id: string) {
-  await requireSession();
+  await requirePermission("suratMasuk", "view");
   const [row] = await db
     .select({
       id: suratMasuk.id,

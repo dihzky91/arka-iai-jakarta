@@ -27,11 +27,18 @@ export const updateRoleCapabilitiesSchema = z.object({
   capabilities: z.array(capabilitySchema).default([]),
 });
 
+export const userCapabilityOverrideSchema = z.object({
+  capability: capabilitySchema,
+  effect: z.enum(["grant", "revoke"]),
+});
+
 export const updateUserAccessSchema = z.object({
   userId: z.string().min(1),
   roleId: z.number().int().positive().nullable(),
   divisiId: z.number().int().positive().nullable(),
   isSuperAdmin: z.boolean(),
+  extraRoleIds: z.array(z.number().int().positive()).default([]),
+  capabilityOverrides: z.array(userCapabilityOverrideSchema).default([]),
 });
 
 export type RoleCreateInput = z.infer<typeof roleCreateSchema>;

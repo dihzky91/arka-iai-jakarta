@@ -139,7 +139,7 @@ async function ensureSuratStatus(
 // ─── Queries ──────────────────────────────────────────────────────────────────
 
 export async function listSuratKeluar(): Promise<SuratKeluarRow[]> {
-  await requireSession();
+  await requirePermission("suratKeluar", "view");
   return db
     .select({
       id: suratKeluar.id,
@@ -203,7 +203,7 @@ export async function listDivisiOptions(): Promise<DivisiOption[]> {
 }
 
 export async function getSuratKeluarById(id: string) {
-  await requireSession();
+  await requirePermission("suratKeluar", "view");
   const [row] = await db
     .select()
     .from(suratKeluar)

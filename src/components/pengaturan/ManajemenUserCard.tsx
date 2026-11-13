@@ -76,6 +76,11 @@ import {
   type InvitationRow,
   type UserRow,
 } from "@/server/actions/invitations";
+import {
+  CAPABILITIES,
+  CAPABILITY_LABELS,
+  type Capability,
+} from "@/lib/rbac/capabilities";
 import { updateUserAccess, type RoleOption } from "@/server/actions/roles";
 
 // ─── Props ────────────────────────────────────────────────────────────────────
@@ -306,6 +311,18 @@ export function ManajemenUserCard({
                               ? "Super Admin"
                               : user.roleName ?? user.role ?? "staff"}
                           </Badge>
+                          {!user.isSuperAdmin &&
+                            user.extraRoles.map((er) => (
+                              <Badge key={er.id} variant="secondary">
+                                +{er.nama}
+                              </Badge>
+                            ))}
+                          {!user.isSuperAdmin &&
+                            user.capabilityOverrides.length > 0 && (
+                              <Badge variant="outline" className="text-xs">
+                                {user.capabilityOverrides.length} override
+                              </Badge>
+                            )}
                         </div>
                         <p className="mt-0.5 truncate text-sm text-muted-foreground">
                           {user.email}
@@ -705,13 +722,40 @@ function AccessDialog({
   const [roleId, setRoleId] = useState<number | null>(null);
   const [divisiId, setDivisiId] = useState<number | null>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [extraRoleIds, setExtraRoleIds] = useState<number[]>([]);
+  const [overrides, setOverrides] = useState<
+    Array<{ capability: Capability; effect: "grant" | "revoke" }>
+  >([]);
+  const [selectedCap, setSelectedCap] = useState<Capability>(CAPABILITIES[0]);
+  const [selectedEffect, setSelectedEffect] = useState<"grant" | "revoke">(
+    "grant",
+  );
 
   useEffect(() => {
     if (!user) return;
     setRoleId(user.roleId);
     setDivisiId(user.divisiId);
     setIsSuperAdmin(user.isSuperAdmin);
+    setExtraRoleIds(user.extraRoles.map((r) => r.id));
+    setOverrides(user.capabilityOverrides);
   }, [user]);
+
+  function toggleExtraRole(id: number, checked: boolean) {
+    setExtraRoleIds((prev) =>
+      checked ? Array.from(new Set([...prev, id])) : prev.filter((x) => x !== id),
+    );
+  }
+
+  function addOverride() {
+    setOverrides((prev) => {
+      const filtered = prev.filter((item) => item.capability !== selectedCap);
+      return [...filtered, { capability: selectedCap, effect: selectedEffect }];
+    });
+  }
+
+  function removeOverride(capability: Capability) {
+    setOverrides((prev) => prev.filter((item) => item.capability !== capability));
+  }
 
   function handleSubmit() {
     if (!user) return;
@@ -722,6 +766,10 @@ function AccessDialog({
         roleId: isSuperAdmin ? null : roleId,
         divisiId,
         isSuperAdmin,
+        extraRoleIds: isSuperAdmin
+          ? []
+          : extraRoleIds.filter((id) => id !== roleId),
+        capabilityOverrides: isSuperAdmin ? [] : overrides,
       });
       if (!result.ok) {
         toast.error(result.error);
@@ -735,7 +783,7 @@ function AccessDialog({
 
   return (
     <Dialog open={!!user} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Ubah Akses User</DialogTitle>
           <DialogDescription>{user?.namaLengkap ?? ""}</DialogDescription>
@@ -795,6 +843,104 @@ function AccessDialog({
               </Select>
             </div>
           </div>
+
+          {!isSuperAdmin && (
+            <>
+              <div className="space-y-2">
+                <Label>Role Tambahan (Multi-Role)</Label>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {roleOptions
+                    .filter((role) => role.id !== roleId)
+                    .map((role) => (
+                      <label
+                        key={role.id}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm hover:bg-muted/40"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={extraRoleIds.includes(role.id)}
+                          onChange={(e) =>
+                            toggleExtraRole(role.id, e.target.checked)
+                          }
+                          className="h-4 w-4"
+                        />
+                        <span className="truncate">{role.nama}</span>
+                      </label>
+                    ))}
+                </div>
+              </div>
+
+              <div className="space-y-2 rounded-lg border border-border p-3">
+                <Label>Override Capability Khusus User</Label>
+                <p className="text-xs text-muted-foreground">
+                  Tambahkan (+) atau cabut (-) capability tertentu khusus untuk
+                  user ini di luar role-nya.
+                </p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Select
+                    value={selectedCap}
+                    onValueChange={(value) =>
+                      setSelectedCap(value as Capability)
+                    }
+                  >
+                    <SelectTrigger className="flex-1">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CAPABILITIES.map((cap) => (
+                        <SelectItem key={cap} value={cap}>
+                          {CAPABILITY_LABELS[cap]} ({cap})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Select
+                    value={selectedEffect}
+                    onValueChange={(value) =>
+                      setSelectedEffect(value as "grant" | "revoke")
+                    }
+                  >
+                    <SelectTrigger className="w-full sm:w-36">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="grant">+ Tambah</SelectItem>
+                      <SelectItem value="revoke">- Cabut</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <Button type="button" variant="outline" onClick={addOverride}>
+                    Terapkan
+                  </Button>
+                </div>
+                {overrides.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {overrides.map((item) => (
+                      <Badge
+                        key={item.capability}
+                        variant={
+                          item.effect === "grant" ? "secondary" : "destructive"
+                        }
+                        className="gap-1.5 pr-1"
+                      >
+                        <span>
+                          {item.effect === "grant" ? "+" : "-"}{" "}
+                          {CAPABILITY_LABELS[item.capability] ?? item.capability}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => removeOverride(item.capability)}
+                          className="rounded px-1 hover:bg-black/10"
+                          aria-label={`Hapus override ${item.capability}`}
+                        >
+                          ×
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         <DialogFooter>

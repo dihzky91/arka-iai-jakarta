@@ -3,6 +3,7 @@
 import { db } from "@/server/db";
 import { emailTemplates } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
+import { requireAnyCapability } from "@/server/actions/auth";
 import { compileBlocksToHtml } from "@/lib/email/template-engine/compiler";
 import { compileBlocksToText } from "@/lib/email/template-engine/text-compiler";
 import { resolveVariables } from "@/lib/email/template-engine/variable-resolver";
@@ -19,6 +20,7 @@ export async function compileTemplatePreview(
   templateId: string,
   customVariables?: Record<string, string>,
 ) {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   const result = await db
     .select()
     .from(emailTemplates)

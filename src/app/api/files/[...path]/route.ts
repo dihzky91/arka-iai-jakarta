@@ -4,7 +4,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
-import { getSession } from "@/server/actions/auth";
+import type { Capability } from "@/lib/rbac/capabilities";
+import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 
 export const runtime = "nodejs";
 
@@ -75,6 +76,24 @@ function isPublicSystemIdentityAsset(segments: string[], safePath: string) {
   );
 }
 
+const FOLDER_CAPABILITIES: Record<string, Capability[]> = {
+  announcements: ["announcement:view", "announcement:create", "announcement:manage"],
+  honorarium: ["keuangan:view", "keuangan:process", "keuangan:pay"],
+  projects: ["projects:view"],
+  "surat-keluar": ["surat_keluar:view"],
+  "surat-masuk": ["surat_masuk:view"],
+  "system-tests": ["pengaturan:view", "pengaturan:manage"],
+  "system-identity": ["pengaturan:view", "pengaturan:manage"],
+  tft: ["tft:view", "tft:manage"],
+};
+
+function getRequiredFolderCapabilities(segments: string[]): Capability[] | null {
+  const prefix = env.STORAGE_ENV_PREFIX;
+  const folder = prefix && segments[0] === prefix ? segments[1] : segments[0];
+  if (!folder) return null;
+  return FOLDER_CAPABILITIES[folder] ?? null;
+}
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ path: string[] }> },
@@ -93,6 +112,17 @@ export async function GET(
     const session = await getSession();
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const requiredCapabilities = getRequiredFolderCapabilities(segments);
+    if (requiredCapabilities) {
+      const access = await getCurrentUserAccess();
+      const allowed =
+        access?.isSuperAdmin === true ||
+        requiredCapabilities.some((cap) => access?.capabilities.includes(cap));
+      if (!allowed) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
     }
   }
 

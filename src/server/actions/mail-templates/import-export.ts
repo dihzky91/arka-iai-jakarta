@@ -3,6 +3,7 @@
 import { db } from "@/server/db";
 import { emailTemplates } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
+import { requireAnyCapability, requireCapability } from "@/server/actions/auth";
 import { compileBlocksToHtml } from "@/lib/email/template-engine/compiler";
 import { compileBlocksToText } from "@/lib/email/template-engine/text-compiler";
 import { getAllSampleData } from "@/lib/email/template-engine/variable-registry";
@@ -25,6 +26,7 @@ export interface TemplateExportData {
  * Export a template as JSON.
  */
 export async function exportTemplate(templateId: string): Promise<TemplateExportData | null> {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   const result = await db
     .select()
     .from(emailTemplates)
@@ -55,6 +57,8 @@ export async function importTemplate(
   data: TemplateExportData,
   userId?: string,
 ): Promise<{ success: boolean; id?: string; error?: string }> {
+  const session = await requireCapability("mail_template:manage");
+  const actorId = userId ?? session.user.id;
   try {
     // Validate format
     if (data._format !== "arka-mail-template-v1") {
@@ -104,8 +108,8 @@ export async function importTemplate(
         isActive: true,
         isSystem: false,
         version: 1,
-        createdBy: userId,
-        updatedBy: userId,
+        createdBy: actorId,
+        updatedBy: actorId,
       })
       .returning({ id: emailTemplates.id });
 

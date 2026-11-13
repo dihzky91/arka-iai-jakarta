@@ -3,16 +3,19 @@
 import { db } from "@/server/db";
 import { emailLayouts } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
+import { requireAnyCapability, requireCapability } from "@/server/actions/auth";
 import {
   createLayoutSchema,
   type CreateLayoutInput,
 } from "@/lib/validators/mail-templates";
 
 export async function listLayouts() {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   return db.select().from(emailLayouts).orderBy(emailLayouts.name);
 }
 
 export async function getLayoutById(id: string) {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   const result = await db
     .select()
     .from(emailLayouts)
@@ -22,6 +25,8 @@ export async function getLayoutById(id: string) {
 }
 
 export async function createLayout(input: CreateLayoutInput, userId?: string) {
+  const session = await requireCapability("mail_template:manage");
+  const actorId = userId ?? session.user.id;
   const parsed = createLayoutSchema.parse(input);
 
   // If setting as default, unset other defaults
@@ -41,7 +46,7 @@ export async function createLayout(input: CreateLayoutInput, userId?: string) {
       footerHtml: parsed.footerHtml,
       cssInline: parsed.cssInline,
       isDefault: parsed.isDefault ?? false,
-      createdBy: userId,
+      createdBy: actorId,
     })
     .returning();
 
@@ -51,8 +56,9 @@ export async function createLayout(input: CreateLayoutInput, userId?: string) {
 export async function updateLayout(
   id: string,
   input: Partial<CreateLayoutInput>,
-  userId?: string,
+  _userId?: string,
 ) {
+  await requireCapability("mail_template:manage");
   // If setting as default, unset other defaults
   if (input.isDefault) {
     await db
@@ -79,6 +85,7 @@ export async function updateLayout(
 }
 
 export async function deleteLayout(id: string) {
+  await requireCapability("mail_template:manage");
   await db.delete(emailLayouts).where(eq(emailLayouts.id, id));
   return { success: true };
 }

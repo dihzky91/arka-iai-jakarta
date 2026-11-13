@@ -1,6 +1,6 @@
-﻿"use server";
+"use server";
 
-import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
@@ -8,6 +8,8 @@ import {
   auditLog,
   roleCapabilities,
   roles,
+  userCapabilityOverrides,
+  userRoles,
   users,
   userInvitations,
 } from "@/server/db/schema";
@@ -31,12 +33,19 @@ import {
 } from "@/lib/rbac/capabilities";
 import { requireCapability, requireSession } from "./auth";
 
+export type RoleUserPreview = {
+  id: string;
+  namaLengkap: string;
+  email: string;
+};
+
 export type RoleManagementRow = {
   id: number;
   nama: string;
   kode: string;
   isSystem: boolean;
   userCount: number;
+  users: RoleUserPreview[];
   capabilities: Capability[];
 };
 
@@ -63,12 +72,23 @@ export async function listRoleManagementRows(): Promise<RoleManagementRow[]> {
     .groupBy(roles.id)
     .orderBy(roles.isSystem, roles.nama);
 
-  const caps = await db
-    .select({
-      roleId: roleCapabilities.roleId,
-      capability: roleCapabilities.capability,
-    })
-    .from(roleCapabilities);
+  const [caps, assignedUsers] = await Promise.all([
+    db
+      .select({
+        roleId: roleCapabilities.roleId,
+        capability: roleCapabilities.capability,
+      })
+      .from(roleCapabilities),
+    db
+      .select({
+        id: users.id,
+        roleId: users.roleId,
+        namaLengkap: users.namaLengkap,
+        email: users.email,
+      })
+      .from(users)
+      .where(isNotNull(users.roleId)),
+  ]);
 
   const capsByRole = new Map<number, Capability[]>();
   for (const cap of caps) {
@@ -77,9 +97,22 @@ export async function listRoleManagementRows(): Promise<RoleManagementRow[]> {
     capsByRole.set(cap.roleId, list);
   }
 
+  const usersByRole = new Map<number, RoleUserPreview[]>();
+  for (const u of assignedUsers) {
+    if (u.roleId === null) continue;
+    const list = usersByRole.get(u.roleId) ?? [];
+    list.push({
+      id: u.id,
+      namaLengkap: u.namaLengkap,
+      email: u.email,
+    });
+    usersByRole.set(u.roleId, list);
+  }
+
   return rows.map((row) => ({
     ...row,
     userCount: Number(row.userCount),
+    users: usersByRole.get(row.id) ?? [],
     capabilities: capsByRole.get(row.id) ?? [],
   }));
 }
@@ -257,11 +290,18 @@ export async function deleteRole(data: RoleDeleteInput) {
     return { ok: false as const, error: "Role sistem tidak bisa dihapus." };
   }
 
-  const [usage] = await db
-    .select({ total: count() })
-    .from(users)
-    .where(eq(users.roleId, parsed.id));
-  if (Number(usage?.total ?? 0) > 0) {
+  const [[usage], [extraUsage]] = await Promise.all([
+    db
+      .select({ total: count() })
+      .from(users)
+      .where(eq(users.roleId, parsed.id)),
+    db
+      .select({ total: count() })
+      .from(userRoles)
+      .where(eq(userRoles.roleId, parsed.id))
+      .catch(() => [{ total: 0 }]),
+  ]);
+  if (Number(usage?.total ?? 0) + Number(extraUsage?.total ?? 0) > 0) {
     return { ok: false as const, error: "Role masih digunakan user." };
   }
 
@@ -355,6 +395,39 @@ export async function updateUserAccess(data: UpdateUserAccessInput) {
     })
     .where(eq(users.id, parsed.userId));
 
+  const cleanExtraRoleIds = parsed.isSuperAdmin
+    ? []
+    : Array.from(
+        new Set(parsed.extraRoleIds.filter((id) => id !== parsed.roleId)),
+      );
+
+  await db.delete(userRoles).where(eq(userRoles.userId, parsed.userId));
+  if (cleanExtraRoleIds.length > 0) {
+    await db.insert(userRoles).values(
+      cleanExtraRoleIds.map((roleId) => ({
+        userId: parsed.userId,
+        roleId,
+      })),
+    );
+  }
+
+  await db
+    .delete(userCapabilityOverrides)
+    .where(eq(userCapabilityOverrides.userId, parsed.userId));
+  if (!parsed.isSuperAdmin && parsed.capabilityOverrides.length > 0) {
+    const deduped = new Map<string, "grant" | "revoke">();
+    for (const item of parsed.capabilityOverrides) {
+      deduped.set(item.capability, item.effect);
+    }
+    await db.insert(userCapabilityOverrides).values(
+      Array.from(deduped.entries()).map(([capability, effect]) => ({
+        userId: parsed.userId,
+        capability,
+        effect,
+      })),
+    );
+  }
+
   await writeAuditLog({
     userId: session.user.id,
     aksi: "UPDATE_USER_ACCESS",
@@ -363,6 +436,8 @@ export async function updateUserAccess(data: UpdateUserAccessInput) {
     detail: {
       namaLengkap: target.namaLengkap,
       roleId: parsed.roleId,
+      extraRoleIds: cleanExtraRoleIds,
+      capabilityOverrides: parsed.isSuperAdmin ? [] : parsed.capabilityOverrides,
       divisiId: parsed.divisiId,
       isSuperAdmin: parsed.isSuperAdmin,
     },

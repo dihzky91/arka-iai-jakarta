@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { and, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -9,9 +9,12 @@ import {
   account,
   divisi,
   roles,
+  userCapabilityOverrides,
+  userRoles,
   userInvitations,
   auditLog,
 } from "@/server/db/schema";
+import type { Capability } from "@/lib/rbac/capabilities";
 import { auth } from "@/server/auth";
 import { env } from "@/lib/env";
 import {
@@ -63,6 +66,11 @@ export type UserRow = {
   jabatan: string | null;
   isActive: boolean | null;
   createdAt: Date | null;
+  extraRoles: Array<{ id: number; nama: string }>;
+  capabilityOverrides: Array<{
+    capability: Capability;
+    effect: "grant" | "revoke";
+  }>;
 };
 
 // â”€â”€â”€ Queries â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -185,7 +193,62 @@ export async function listUsersForManagement(options?: {
     ? (data[data.length - 1]!.createdAt?.toISOString() ?? null)
     : null;
 
-  return { rows: data, nextCursor, total };
+  const userIds = data.map((u) => u.id);
+  const extraRolesByUser = new Map<string, Array<{ id: number; nama: string }>>();
+  const overridesByUser = new Map<
+    string,
+    Array<{ capability: Capability; effect: "grant" | "revoke" }>
+  >();
+
+  if (userIds.length > 0) {
+    try {
+      const [extraRows, overrideRows] = await Promise.all([
+        db
+          .select({
+            userId: userRoles.userId,
+            roleId: roles.id,
+            roleName: roles.nama,
+          })
+          .from(userRoles)
+          .innerJoin(roles, eq(userRoles.roleId, roles.id))
+          .where(inArray(userRoles.userId, userIds)),
+        db
+          .select({
+            userId: userCapabilityOverrides.userId,
+            capability: userCapabilityOverrides.capability,
+            effect: userCapabilityOverrides.effect,
+          })
+          .from(userCapabilityOverrides)
+          .where(inArray(userCapabilityOverrides.userId, userIds)),
+      ]);
+
+      for (const r of extraRows) {
+        const list = extraRolesByUser.get(r.userId) ?? [];
+        list.push({ id: r.roleId, nama: r.roleName });
+        extraRolesByUser.set(r.userId, list);
+      }
+      for (const o of overrideRows) {
+        const list = overridesByUser.get(o.userId) ?? [];
+        list.push({
+          capability: o.capability as Capability,
+          effect: o.effect === "revoke" ? "revoke" : "grant",
+        });
+        overridesByUser.set(o.userId, list);
+      }
+    } catch {
+      // Abaikan jika tabel baru belum di-push ke DB
+    }
+  }
+
+  return {
+    rows: data.map((u) => ({
+      ...u,
+      extraRoles: extraRolesByUser.get(u.id) ?? [],
+      capabilityOverrides: overridesByUser.get(u.id) ?? [],
+    })),
+    nextCursor,
+    total,
+  };
 }
 
 // â”€â”€â”€ Invite â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

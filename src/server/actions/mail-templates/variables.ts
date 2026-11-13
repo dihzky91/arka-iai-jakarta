@@ -6,8 +6,10 @@ import {
   getSampleData,
 } from "@/lib/email/template-engine/variable-registry";
 import type { VariableCategory } from "@/lib/email/template-engine/types";
+import { requireAnyCapability } from "@/server/actions/auth";
 
 export async function getAvailableVariables(category?: string) {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   if (category && category !== "all") {
     return getVariablesByCategory(category as VariableCategory);
   }
@@ -15,6 +17,7 @@ export async function getAvailableVariables(category?: string) {
 }
 
 export async function getVariableSampleData(category?: string) {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   if (category && category !== "all") {
     return getSampleData(category as VariableCategory);
   }

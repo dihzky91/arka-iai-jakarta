@@ -197,6 +197,42 @@ export const roleCapabilities = pgTable(
   }),
 );
 
+export const userRoles = pgTable(
+  "user_roles",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    roleId: integer("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "cascade" }),
+  },
+  (t) => ({
+    pk: primaryKey({
+      columns: [t.userId, t.roleId],
+      name: "user_roles_pk",
+    }),
+    roleIdx: index("user_roles_role_idx").on(t.roleId),
+  }),
+);
+
+export const userCapabilityOverrides = pgTable(
+  "user_capability_overrides",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    capability: varchar("capability", { length: 100 }).notNull(),
+    effect: varchar("effect", { length: 10 }).notNull(), // "grant" | "revoke"
+  },
+  (t) => ({
+    pk: primaryKey({
+      columns: [t.userId, t.capability],
+      name: "user_capability_overrides_pk",
+    }),
+  }),
+);
+
 // ─── DASHBOARD PREFERENCES ───────────────────────────────────────────────────
 
 export const userDashboardPreferences = pgTable(

@@ -2,10 +2,15 @@
 
 import { cache } from "react";
 import { headers } from "next/headers";
-import { and, eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { auth, type AuthSession } from "@/server/auth";
 import { db } from "@/server/db";
-import { roleCapabilities, users } from "@/server/db/schema";
+import {
+  roleCapabilities,
+  userCapabilityOverrides,
+  userRoles,
+  users,
+} from "@/server/db/schema";
 import {
   DEFAULT_ROLE_CAPABILITIES,
   type Capability,
@@ -41,10 +46,12 @@ export type PermissionModule =
   | "kuitansi"
   | "penilaianKinerja"
   | "pplEvaluasi"
-  | "tft";
+  | "tft"
+  | "mailTemplate";
 
 export type PermissionAction =
   | "view"
+  | "viewAll"
   | "create"
   | "update"
   | "delete"
@@ -53,6 +60,7 @@ export type PermissionAction =
   | "configure"
   | "generate"
   | "assign"
+  | "sign"
   | "export"
   | "sync";
 
@@ -89,6 +97,7 @@ const PERMISSION_TO_CAPABILITY: Record<
     view: "disposisi:view",
     create: "disposisi:create",
     update: "disposisi:edit",
+    sign: "disposisi:sign",
     manage: "disposisi:manage",
   },
   pegawai: {
@@ -212,6 +221,7 @@ const PERMISSION_TO_CAPABILITY: Record<
   },
   saldoCuti: {
     view: "saldo_cuti:view",
+    viewAll: "saldo_cuti:view_all",
     create: "saldo_cuti:manage",
     update: "saldo_cuti:manage",
     delete: "saldo_cuti:manage",
@@ -235,6 +245,7 @@ const PERMISSION_TO_CAPABILITY: Record<
   },
   penilaianKinerja: {
     view: "penilaian_kinerja:view",
+    viewAll: "penilaian_kinerja:view_all",
     create: "penilaian_kinerja:create",
     update: "penilaian_kinerja:edit",
     approve: "penilaian_kinerja:approve",
@@ -256,12 +267,14 @@ const PERMISSION_TO_CAPABILITY: Record<
     delete: "tft:manage",
     manage: "tft:manage",
   },
+  mailTemplate: {
+    view: "mail_template:view",
+    create: "mail_template:manage",
+    update: "mail_template:manage",
+    delete: "mail_template:manage",
+    manage: "mail_template:manage",
+  },
 };
-
-function getSessionRoleValue(session: AuthSession): Role | null {
-  const role = (session.user as { role?: string }).role as Role | undefined;
-  return role ?? null;
-}
 
 function permissionToCapability(
   module: PermissionModule,
@@ -334,46 +347,77 @@ const getUserAccess = cache(async (userId: string): Promise<AccessRow | null> =>
     : null;
 });
 
+const getEffectiveUserCapabilities = cache(
+  async (userId: string, access: AccessRow): Promise<Set<Capability>> => {
+    const capSet = new Set<Capability>();
+
+    let extraRoleIds: number[] = [];
+    try {
+      const extraRows = await db
+        .select({ roleId: userRoles.roleId })
+        .from(userRoles)
+        .where(eq(userRoles.userId, userId));
+      extraRoleIds = extraRows.map((r) => r.roleId);
+    } catch {
+      // Abaikan jika tabel user_roles belum tersedia
+    }
+
+    const roleIds = Array.from(
+      new Set([
+        ...(access.roleId ? [access.roleId] : []),
+        ...extraRoleIds,
+      ]),
+    );
+
+    if (roleIds.length > 0) {
+      const rows = await db
+        .select({ capability: roleCapabilities.capability })
+        .from(roleCapabilities)
+        .where(inArray(roleCapabilities.roleId, roleIds));
+      for (const row of rows) {
+        capSet.add(row.capability as Capability);
+      }
+    } else if (access.role && access.role in DEFAULT_ROLE_CAPABILITIES) {
+      for (const cap of DEFAULT_ROLE_CAPABILITIES[
+        access.role as keyof typeof DEFAULT_ROLE_CAPABILITIES
+      ]) {
+        capSet.add(cap);
+      }
+    }
+
+    try {
+      const overrides = await db
+        .select({
+          capability: userCapabilityOverrides.capability,
+          effect: userCapabilityOverrides.effect,
+        })
+        .from(userCapabilityOverrides)
+        .where(eq(userCapabilityOverrides.userId, userId));
+
+      for (const item of overrides) {
+        const cap = item.capability as Capability;
+        if (item.effect === "grant") {
+          capSet.add(cap);
+        } else if (item.effect === "revoke") {
+          capSet.delete(cap);
+        }
+      }
+    } catch {
+      // Abaikan jika tabel user_capability_overrides belum tersedia
+    }
+
+    return capSet;
+  },
+);
+
 async function userHasCapability(
+  userId: string,
   access: AccessRow,
   capability: Capability,
 ): Promise<boolean> {
   if (access.isSuperAdmin || access.role === "admin") return true;
-
-  if (access.roleId) {
-    const rows = await db
-      .select({ roleId: roleCapabilities.roleId })
-      .from(roleCapabilities)
-      .where(
-        and(
-          eq(roleCapabilities.roleId, access.roleId),
-          eq(roleCapabilities.capability, capability),
-        ),
-      )
-      .limit(1);
-    return rows.length > 0;
-  }
-
-  if (access.role && access.role in DEFAULT_ROLE_CAPABILITIES) {
-    return DEFAULT_ROLE_CAPABILITIES[
-      access.role as keyof typeof DEFAULT_ROLE_CAPABILITIES
-    ].includes(capability);
-  }
-
-  return false;
-}
-
-// Guard helper transisi: role lama tetap tersedia untuk modul yang belum
-// selesai migrasi total, tetapi admin DB baru melewati check via super admin.
-export async function requireRole(allowed: Role[]): Promise<AuthSession> {
-  const session = await requireSession();
-  const access = await getUserAccess(session.user.id);
-  const role = access?.role ?? getSessionRoleValue(session);
-  if (access?.isSuperAdmin) return session;
-  if (!role || !allowed.includes(role)) {
-    throw new Error("Forbidden");
-  }
-  return session;
+  const effective = await getEffectiveUserCapabilities(userId, access);
+  return effective.has(capability);
 }
 
 export async function requireCapability(
@@ -382,11 +426,33 @@ export async function requireCapability(
   const session = await requireSession();
   const access = await getUserAccess(session.user.id);
 
-  if (!access || !(await userHasCapability(access, capability))) {
+  if (!access || !(await userHasCapability(session.user.id, access, capability))) {
     throw new Error("Forbidden");
   }
 
   return session;
+}
+
+export async function requireAnyCapability(
+  capabilities: Capability[],
+): Promise<AuthSession> {
+  const session = await requireSession();
+  const access = await getUserAccess(session.user.id);
+
+  if (!access) {
+    throw new Error("Forbidden");
+  }
+
+  if (access.isSuperAdmin || access.role === "admin") {
+    return session;
+  }
+
+  const effective = await getEffectiveUserCapabilities(session.user.id, access);
+  if (capabilities.some((cap) => effective.has(cap))) {
+    return session;
+  }
+
+  throw new Error("Forbidden");
 }
 
 export async function requirePermission(
@@ -401,14 +467,18 @@ export async function requirePermission(
 
   if (access?.isSuperAdmin) return session;
 
-  if (access && capability && (await userHasCapability(access, capability))) {
+  if (
+    access &&
+    capability &&
+    (await userHasCapability(session.user.id, access, capability))
+  ) {
     return session;
   }
 
   if (
     access &&
     legacyCapability &&
-    (await userHasCapability(access, legacyCapability))
+    (await userHasCapability(session.user.id, access, legacyCapability))
   ) {
     return session;
   }
@@ -436,25 +506,9 @@ export const getCurrentUserAccess = cache(async (): Promise<{
     };
   }
 
-  if (access.roleId) {
-    const rows = await db
-      .select({ capability: roleCapabilities.capability })
-      .from(roleCapabilities)
-      .where(eq(roleCapabilities.roleId, access.roleId));
-
-    return {
-      ...access,
-      capabilities: rows.map((row) => row.capability as Capability),
-    };
-  }
-
+  const effective = await getEffectiveUserCapabilities(session.user.id, access);
   return {
     ...access,
-    capabilities:
-      access.role && access.role in DEFAULT_ROLE_CAPABILITIES
-        ? DEFAULT_ROLE_CAPABILITIES[
-            access.role as keyof typeof DEFAULT_ROLE_CAPABILITIES
-          ]
-        : [],
+    capabilities: Array.from(effective),
   };
 });

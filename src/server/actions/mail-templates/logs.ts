@@ -3,6 +3,7 @@
 import { db } from "@/server/db";
 import { emailSendLogs } from "@/server/db/schema";
 import { eq, and, gte, lte, sql, desc, count } from "drizzle-orm";
+import { requireAnyCapability, requireCapability } from "@/server/actions/auth";
 
 interface LogFilters {
   templateKey?: string;
@@ -17,6 +18,11 @@ interface LogFilters {
  * List send logs with filters and pagination.
  */
 export async function listSendLogs(filters?: LogFilters) {
+  await requireAnyCapability([
+    "mail_template:logs",
+    "mail_template:view",
+    "mail_template:manage",
+  ]);
   const page = filters?.page ?? 1;
   const pageSize = filters?.pageSize ?? 25;
   const offset = (page - 1) * pageSize;
@@ -72,6 +78,11 @@ export async function listSendLogs(filters?: LogFilters) {
  * Get summary statistics for send logs.
  */
 export async function getSendLogStats() {
+  await requireAnyCapability([
+    "mail_template:logs",
+    "mail_template:view",
+    "mail_template:manage",
+  ]);
   const [totalResult, sentResult, failedResult] = await Promise.all([
     db
       .select({ count: count() })
@@ -109,6 +120,7 @@ export async function getSendLogStats() {
  * Retry a failed email send.
  */
 export async function retryFailedEmail(logId: string) {
+  await requireCapability("mail_template:manage");
   const result = await db
     .select()
     .from(emailSendLogs)

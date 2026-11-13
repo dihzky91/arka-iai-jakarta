@@ -12,7 +12,7 @@ import {
   divisi,
   users,
 } from "@/server/db/schema";
-import { requirePermission } from "@/server/actions/auth";
+import { requireAnyCapability, requirePermission } from "@/server/actions/auth";
 import {
   templateCreateSchema,
   templateUpdateSchema,
@@ -410,8 +410,10 @@ export async function listPenilaian(opts?: {
   page?: number;
   pageSize?: number;
 }): Promise<{ rows: PenilaianListRow[]; total: number }> {
-  // Only users with view_all can access penilaian data
-  await requirePermission("penilaianKinerja", "create");
+  await requireAnyCapability([
+    "penilaian_kinerja:view_all",
+    "penilaian_kinerja:create",
+  ]);
 
   const conditions = [];
   if (opts?.periodeId) {

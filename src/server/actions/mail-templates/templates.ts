@@ -6,6 +6,7 @@ import {
   emailTemplateVersions,
 } from "@/server/db/schema";
 import { eq, and, sql } from "drizzle-orm";
+import { requireAnyCapability, requireCapability } from "@/server/actions/auth";
 import { compileBlocksToHtml } from "@/lib/email/template-engine/compiler";
 import { compileBlocksToText } from "@/lib/email/template-engine/text-compiler";
 import { getAllSampleData } from "@/lib/email/template-engine/variable-registry";
@@ -23,6 +24,7 @@ export async function listTemplates(opts?: {
   category?: string;
   search?: string;
 }) {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   const conditions = [];
 
   if (opts?.category && opts.category !== "all") {
@@ -49,6 +51,7 @@ export async function listTemplates(opts?: {
 // ─── GET TEMPLATE BY ID ───────────────────────────────────────────────────────
 
 export async function getTemplateById(id: string) {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   const result = await db
     .select()
     .from(emailTemplates)
@@ -60,6 +63,7 @@ export async function getTemplateById(id: string) {
 // ─── GET TEMPLATE BY KEY ──────────────────────────────────────────────────────
 
 export async function getTemplateByKey(key: string) {
+  await requireAnyCapability(["mail_template:view", "mail_template:manage"]);
   const result = await db
     .select()
     .from(emailTemplates)
@@ -74,6 +78,8 @@ export async function createTemplate(
   input: CreateTemplateInput,
   userId?: string,
 ) {
+  const session = await requireCapability("mail_template:manage");
+  const actorId = userId ?? session.user.id;
   const parsed = createTemplateSchema.parse(input);
   const blocks = parsed.bodyBlocks as TemplateBlock[];
   const sampleData = getAllSampleData();
@@ -97,8 +103,8 @@ export async function createTemplate(
       isActive: parsed.isActive ?? true,
       isSystem: false,
       version: 1,
-      createdBy: userId,
-      updatedBy: userId,
+      createdBy: actorId,
+      updatedBy: actorId,
     })
     .returning();
 
@@ -113,7 +119,7 @@ export async function createTemplate(
       bodyBlocks: parsed.bodyBlocks,
       compiledHtml,
       compiledText,
-      changedBy: userId,
+      changedBy: actorId,
       changeNote: "Template dibuat",
     });
   }
@@ -128,6 +134,8 @@ export async function updateTemplate(
   input: UpdateTemplateInput,
   userId?: string,
 ) {
+  const session = await requireCapability("mail_template:manage");
+  const actorId = userId ?? session.user.id;
   const parsed = updateTemplateSchema.parse(input);
 
   // Get current template for version increment
@@ -154,7 +162,7 @@ export async function updateTemplate(
       compiledHtml,
       compiledText,
       version: newVersion,
-      updatedBy: userId,
+      updatedBy: actorId,
       updatedAt: new Date(),
     })
     .where(eq(emailTemplates.id, id))
@@ -171,7 +179,7 @@ export async function updateTemplate(
       bodyBlocks: parsed.bodyBlocks ?? current.bodyBlocks,
       compiledHtml,
       compiledText,
-      changedBy: userId,
+      changedBy: actorId,
       changeNote: parsed.changeNote ?? undefined,
     });
   }
@@ -182,6 +190,7 @@ export async function updateTemplate(
 // ─── DELETE TEMPLATE ──────────────────────────────────────────────────────────
 
 export async function deleteTemplate(id: string) {
+  await requireCapability("mail_template:manage");
   const template = await getTemplateById(id);
   if (!template) throw new Error("Template not found");
   if (template.isSystem) {
@@ -195,6 +204,7 @@ export async function deleteTemplate(id: string) {
 // ─── TOGGLE ACTIVE ────────────────────────────────────────────────────────────
 
 export async function toggleTemplateActive(id: string) {
+  await requireCapability("mail_template:manage");
   const template = await getTemplateById(id);
   if (!template) throw new Error("Template not found");
 
@@ -210,6 +220,8 @@ export async function toggleTemplateActive(id: string) {
 // ─── DUPLICATE TEMPLATE ───────────────────────────────────────────────────────
 
 export async function duplicateTemplate(id: string, userId?: string) {
+  const session = await requireCapability("mail_template:manage");
+  const actorId = userId ?? session.user.id;
   const template = await getTemplateById(id);
   if (!template) throw new Error("Template not found");
 
@@ -227,6 +239,6 @@ export async function duplicateTemplate(id: string, userId?: string) {
       layoutId: template.layoutId,
       isActive: false,
     },
-    userId,
+    actorId,
   );
 }
