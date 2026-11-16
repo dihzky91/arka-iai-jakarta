@@ -15,11 +15,15 @@ export function buildInviteEmail(args: {
   namaLengkap: string;
   resetUrl: string;
   inviterName?: string | null;
+  roleName?: string | null;
 }): Pick<EmailPayload, "subject" | "htmlBody" | "textBody"> {
   const subject = `Undangan Aktivasi Akun - ${APP_BRAND_FULL_NAME}`;
+  const roleSuffix = args.roleName ? ` sebagai <strong>${args.roleName}</strong>` : "";
   const inviterLine = args.inviterName
-    ? `<p>Akun Anda dibuat oleh <strong>${args.inviterName}</strong>.</p>`
-    : "";
+    ? `<p>Anda diundang oleh <strong>${args.inviterName}</strong> untuk bergabung${roleSuffix}.</p>`
+    : args.roleName
+      ? `<p>Anda diundang untuk bergabung${roleSuffix}.</p>`
+      : "";
   const htmlBody = `
     <p>Yth. ${args.namaLengkap},</p>
     <p>Selamat datang di ${APP_BRAND_FULL_NAME}.</p>

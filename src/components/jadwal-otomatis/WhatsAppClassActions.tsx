@@ -107,6 +107,7 @@ const TEMPLATE_FALLBACK: Record<WhatsappTemplateKey, string> = {
     "Yth. {{nama_kontak_keuangan}},\n\nReminder pengajuan honorarium untuk kelas {{nama_kelas}} ({{nama_program}}).\nPeriode kelas: {{periode_kelas}}.\nTotal sesi pelatihan: {{total_sesi}} sesi.\nEstimasi honor: {{estimasi_honor}}.\n\nMohon diproses sesuai SOP. Terima kasih.",
   honor_transferred_instructor:
     "Yth. Bapak/Ibu {{nama_instruktur}},\n\nKami informasikan honor mengajar kelas {{nama_kelas}} ({{nama_program}}) sudah ditransfer.\nNominal: {{nominal_honor}}.\nReferensi batch: {{referensi_batch}}.\nTanggal bayar: {{tanggal_bayar}}.\n\nTerima kasih atas kontribusinya.",
+  user_invitation: "",
 };
 
 function formatDateLong(dateStr: string) {

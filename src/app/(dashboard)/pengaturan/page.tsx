@@ -159,6 +159,10 @@ export default async function PengaturanPage() {
               users={userRows}
               divisiOptions={divisiOptions}
               roleOptions={roleOptions}
+              invitationWhatsappTemplate={
+                whatsappTemplates.find((t) => t.templateKey === "user_invitation")
+                  ?.content
+              }
             />
           ) : undefined
         }

@@ -7,25 +7,42 @@ import { writeAuditLog } from "@/server/lib/audit";
 import {
   users,
   account,
+  session as sessionTable,
   divisi,
   roles,
   userCapabilityOverrides,
   userRoles,
   userInvitations,
   auditLog,
+  pejabatPenandatangan,
+  disposisi,
+  suratKeluar,
+  pegawaiKeluarga,
+  pegawaiPendidikan,
+  pegawaiRiwayatPekerjaan,
+  pegawaiBiodata,
+  pegawaiKelengkapan,
+  pegawaiKesehatan,
+  pegawaiPernyataanIntegritas,
 } from "@/server/db/schema";
 import type { Capability } from "@/lib/rbac/capabilities";
 import { auth } from "@/server/auth";
+import { resetPasswordContext, type ResetPasswordContext } from "@/server/auth-reset-context";
 import { env } from "@/lib/env";
+import { sendWhatsAppMessage } from "@/lib/whatsapp/sender";
+import { renderUserInvitationWhatsappMessage } from "@/server/lib/whatsapp-invitation";
 import {
   inviteUserSchema,
   resendInviteSchema,
   cancelInviteSchema,
   toggleUserStatusSchema,
+  deleteUserSchema,
+  type InviteDeliveryChannel,
   type InviteUserInput,
   type ResendInviteInput,
   type CancelInviteInput,
   type ToggleUserStatusInput,
+  type DeleteUserInput,
 } from "@/lib/validators/invitation.schema";
 import { requireCapability, requirePermission } from "./auth";
 
@@ -39,6 +56,8 @@ const PENDING_INVITE_PASSWORD = "PENDING_INVITE";
 export type InvitationRow = {
   id: string;
   email: string;
+  noHp: string | null;
+  deliveryChannel: InviteDeliveryChannel;
   namaLengkap: string;
   role: "admin" | "staff" | "pejabat" | "viewer";
   roleId: number | null;
@@ -87,6 +106,8 @@ export async function listInvitations(): Promise<InvitationRow[]> {
     .select({
       id: userInvitations.id,
       email: userInvitations.email,
+      noHp: userInvitations.noHp,
+      deliveryChannel: userInvitations.deliveryChannel,
       namaLengkap: userInvitations.namaLengkap,
       role: userInvitations.role,
       roleId: userInvitations.roleId,
@@ -112,6 +133,11 @@ export async function listInvitations(): Promise<InvitationRow[]> {
 
   return rows.map((r) => ({
     ...r,
+    noHp: r.noHp ?? null,
+    deliveryChannel:
+      r.deliveryChannel === "email" || r.deliveryChannel === "both"
+        ? r.deliveryChannel
+        : "whatsapp",
     status: reconciledIds.has(r.id) ? "accepted" : r.status,
     roleName: r.roleName ?? null,
     divisiNama: r.divisiNama ?? null,
@@ -251,13 +277,92 @@ export async function listUsersForManagement(options?: {
   };
 }
 
-// â”€â”€â”€ Invite â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Invite Helpers ───────────────────────────────────────────────────────────
+
+async function dispatchInvitationNotification(params: {
+  email: string;
+  namaLengkap: string;
+  noHp: string | null;
+  deliveryChannel: InviteDeliveryChannel;
+  roleName: string;
+  divisiNama: string | null;
+  jabatan: string | null;
+  inviterName: string;
+}) {
+  const needsEmail =
+    params.deliveryChannel === "email" || params.deliveryChannel === "both";
+  const needsWhatsapp =
+    params.deliveryChannel === "whatsapp" || params.deliveryChannel === "both";
+
+  const resetCtx: ResetPasswordContext = {
+    skipEmail: !needsEmail,
+    roleName: params.roleName,
+    divisiNama: params.divisiNama,
+    inviterName: params.inviterName,
+  };
+
+  let tokenGenerated = true;
+  try {
+    await resetPasswordContext.run(resetCtx, async () => {
+      await auth.api.requestPasswordReset({
+        body: {
+          email: params.email,
+          redirectTo: `${env.BETTER_AUTH_URL}/reset-password?invite=1`,
+        },
+      });
+    });
+  } catch (err) {
+    tokenGenerated = false;
+    console.error("[dispatchInvitationNotification] Gagal proses reset link:", err);
+  }
+
+  const emailSent = needsEmail ? tokenGenerated : false;
+  let whatsappSent = false;
+  let whatsappError: string | null = null;
+
+  if (needsWhatsapp) {
+    if (!params.noHp?.trim()) {
+      whatsappError = "Nomor WhatsApp belum diisi.";
+    } else if (!resetCtx.capturedUrl) {
+      whatsappError = "Gagal membuat tautan aktivasi.";
+    } else {
+      const message = await renderUserInvitationWhatsappMessage({
+        nama: params.namaLengkap,
+        email: params.email,
+        role: params.roleName,
+        divisi: params.divisiNama,
+        jabatan: params.jabatan,
+        pengundang: params.inviterName,
+        linkAktivasi: resetCtx.capturedUrl,
+        masaBerlaku: "1 jam",
+      });
+      const waResult = await sendWhatsAppMessage(params.noHp, message);
+      if (waResult.ok) {
+        whatsappSent = true;
+      } else {
+        whatsappError = waResult.error;
+      }
+    }
+  }
+
+  const inviteSent =
+    (!needsEmail || emailSent) && (!needsWhatsapp || whatsappSent);
+
+  return {
+    inviteSent,
+    emailSent,
+    whatsappSent,
+    whatsappError,
+  };
+}
+
+// ─── Invite ───────────────────────────────────────────────────────────────────
 
 export async function inviteUser(data: InviteUserInput) {
   const parsed = inviteUserSchema.parse(data);
   const session = await requireCapability("users:invite");
 
-  // Privilege escalation guard â€” cegah invite role lebih tinggi dari diri sendiri
+  // Privilege escalation guard — cegah invite role lebih tinggi dari diri sendiri
   const [targetRole] = await db
     .select({ id: roles.id, nama: roles.nama, kode: roles.kode })
     .from(roles)
@@ -265,6 +370,16 @@ export async function inviteUser(data: InviteUserInput) {
     .limit(1);
   if (!targetRole) {
     return { ok: false as const, error: "Role tidak ditemukan." };
+  }
+
+  let divisiNama: string | null = null;
+  if (parsed.divisiId) {
+    const [divRow] = await db
+      .select({ nama: divisi.nama })
+      .from(divisi)
+      .where(eq(divisi.id, parsed.divisiId))
+      .limit(1);
+    divisiNama = divRow?.nama ?? null;
   }
 
   const legacyRole =
@@ -296,17 +411,21 @@ export async function inviteUser(data: InviteUserInput) {
   // Jika ada invite pending, kita tetap izinkan tetapi beri info
   // Admin bisa pilih resend atau cancel invite lama
 
+  const normalizedNoHp = parsed.noHp?.trim() || null;
+
   // Buat token + expiry
   const token = crypto.randomUUID();
   const expiredAt = new Date(Date.now() + INVITE_EXPIRY_HOURS * 60 * 60 * 1000);
 
   // DB writes dalam satu transaction — atomic: invitation + user + account
-  const { invitation, newUserId } = await db.transaction(async (tx) => {
+  const { invitation } = await db.transaction(async (tx) => {
     // 1. Simpan invitation record
     const [inv] = await tx
       .insert(userInvitations)
       .values({
         email: parsed.email,
+        noHp: normalizedNoHp,
+        deliveryChannel: parsed.deliveryChannel,
         namaLengkap: parsed.namaLengkap,
         role: legacyRole,
         roleId: parsed.roleId,
@@ -340,22 +459,20 @@ export async function inviteUser(data: InviteUserInput) {
       password: PENDING_INVITE_PASSWORD,
     });
 
-    return { invitation: inv!, newUserId: userId };
+    return { invitation: inv! };
   });
 
-  // 4. Side effects di luar transaction (email, audit log)
-  let inviteSent = true;
-  try {
-    await auth.api.requestPasswordReset({
-      body: {
-        email: parsed.email,
-        redirectTo: `${env.BETTER_AUTH_URL}/reset-password?invite=1`,
-      },
-    });
-  } catch (err) {
-    inviteSent = false;
-    console.error("[inviteUser] Gagal kirim invite email:", err);
-  }
+  // 4. Side effects di luar transaction (WA / email, audit log)
+  const dispatch = await dispatchInvitationNotification({
+    email: parsed.email,
+    namaLengkap: parsed.namaLengkap,
+    noHp: normalizedNoHp,
+    deliveryChannel: parsed.deliveryChannel,
+    roleName: targetRole.nama,
+    divisiNama,
+    jabatan: parsed.jabatan ?? null,
+    inviterName: session.user.name || "Admin ARKA",
+  });
 
   // 5. Audit log
   await writeAuditLog({
@@ -365,10 +482,15 @@ export async function inviteUser(data: InviteUserInput) {
     entitasId: invitation.id,
     detail: {
       email: parsed.email,
+      noHp: normalizedNoHp,
+      deliveryChannel: parsed.deliveryChannel,
       namaLengkap: parsed.namaLengkap,
       roleId: parsed.roleId,
       roleName: targetRole.nama,
-      inviteSent,
+      inviteSent: dispatch.inviteSent,
+      emailSent: dispatch.emailSent,
+      whatsappSent: dispatch.whatsappSent,
+      whatsappError: dispatch.whatsappError,
     },
   });
 
@@ -376,12 +498,16 @@ export async function inviteUser(data: InviteUserInput) {
   return {
     ok: true as const,
     data: invitation,
-    inviteSent,
+    inviteSent: dispatch.inviteSent,
+    emailSent: dispatch.emailSent,
+    whatsappSent: dispatch.whatsappSent,
+    whatsappError: dispatch.whatsappError,
+    deliveryChannel: parsed.deliveryChannel,
     pendingExists,
   };
 }
 
-// â”€â”€â”€ Resend Invite â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ─── Resend Invite ────────────────────────────────────────────────────────────
 
 export async function resendInvite(data: ResendInviteInput) {
   const parsed = resendInviteSchema.parse(data);
@@ -405,6 +531,20 @@ export async function resendInvite(data: ResendInviteInput) {
     return { ok: false as const, error: "Undangan sudah dibatalkan." };
   }
 
+  const deliveryChannel: InviteDeliveryChannel =
+    parsed.deliveryChannel ??
+    (invitation.deliveryChannel === "email" || invitation.deliveryChannel === "both"
+      ? invitation.deliveryChannel
+      : "whatsapp");
+  const noHp = parsed.noHp?.trim() || invitation.noHp || null;
+
+  if ((deliveryChannel === "whatsapp" || deliveryChannel === "both") && !noHp) {
+    return {
+      ok: false as const,
+      error: "Nomor WhatsApp belum tersedia pada undangan ini.",
+    };
+  }
+
   // Update token + expiry baru
   const newToken = crypto.randomUUID();
   const newExpiredAt = new Date(Date.now() + INVITE_EXPIRY_HOURS * 60 * 60 * 1000);
@@ -415,33 +555,67 @@ export async function resendInvite(data: ResendInviteInput) {
       token: newToken,
       expiredAt: newExpiredAt,
       status: "pending",
+      deliveryChannel,
+      noHp,
     })
     .where(eq(userInvitations.id, parsed.invitationId));
 
-  // Kirim ulang email
-  let inviteSent = true;
-  try {
-    await auth.api.requestPasswordReset({
-      body: {
-        email: invitation.email,
-        redirectTo: `${env.BETTER_AUTH_URL}/reset-password?invite=1`,
-      },
-    });
-  } catch (err) {
-    inviteSent = false;
-    console.error("[resendInvite] Gagal kirim ulang invite email:", err);
+  let roleName = String(invitation.role);
+  if (invitation.roleId) {
+    const [roleRow] = await db
+      .select({ nama: roles.nama })
+      .from(roles)
+      .where(eq(roles.id, invitation.roleId))
+      .limit(1);
+    if (roleRow?.nama) roleName = roleRow.nama;
   }
+
+  let divisiNama: string | null = null;
+  if (invitation.divisiId) {
+    const [divRow] = await db
+      .select({ nama: divisi.nama })
+      .from(divisi)
+      .where(eq(divisi.id, invitation.divisiId))
+      .limit(1);
+    divisiNama = divRow?.nama ?? null;
+  }
+
+  const dispatch = await dispatchInvitationNotification({
+    email: invitation.email,
+    namaLengkap: invitation.namaLengkap,
+    noHp,
+    deliveryChannel,
+    roleName,
+    divisiNama,
+    jabatan: invitation.jabatan,
+    inviterName: session.user.name || "Admin ARKA",
+  });
 
   await writeAuditLog({
     userId: session.user.id,
     aksi: "RESEND_INVITE",
     entitasType: "user_invitations",
     entitasId: invitation.id,
-    detail: { email: invitation.email, inviteSent },
+    detail: {
+      email: invitation.email,
+      noHp,
+      deliveryChannel,
+      inviteSent: dispatch.inviteSent,
+      emailSent: dispatch.emailSent,
+      whatsappSent: dispatch.whatsappSent,
+      whatsappError: dispatch.whatsappError,
+    },
   });
 
   revalidatePath("/pengaturan");
-  return { ok: true as const, inviteSent };
+  return {
+    ok: true as const,
+    inviteSent: dispatch.inviteSent,
+    emailSent: dispatch.emailSent,
+    whatsappSent: dispatch.whatsappSent,
+    whatsappError: dispatch.whatsappError,
+    deliveryChannel,
+  };
 }
 
 // â”€â”€â”€ Cancel Invite â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -652,4 +826,128 @@ export async function adminResetPassword(userId: string) {
 
   revalidatePath("/pengaturan");
   return { ok: true as const, emailSent };
+}
+
+// ─── Delete User (Hard delete bersyarat) ─────────────────────────────────────
+
+export async function deleteUser(data: DeleteUserInput) {
+  const parsed = deleteUserSchema.parse(data);
+  const currentSession = await requirePermission("manajemenUser", "delete");
+
+  if (currentSession.user.id === parsed.userId) {
+    return { ok: false as const, error: "Anda tidak dapat menghapus akun sendiri." };
+  }
+
+  const [target] = await db
+    .select({
+      id: users.id,
+      email: users.email,
+      namaLengkap: users.namaLengkap,
+      isSuperAdmin: users.isSuperAdmin,
+    })
+    .from(users)
+    .where(eq(users.id, parsed.userId))
+    .limit(1);
+
+  if (!target) {
+    return { ok: false as const, error: "User tidak ditemukan." };
+  }
+
+  if (target.isSuperAdmin) {
+    return { ok: false as const, error: "Akun Super Admin tidak dapat dihapus." };
+  }
+
+  // Cek referensi dokumen / jabatan penting sebelum hapus permanen
+  const [activePejabat] = await db
+    .select({ id: pejabatPenandatangan.id })
+    .from(pejabatPenandatangan)
+    .where(
+      and(
+        eq(pejabatPenandatangan.userId, parsed.userId),
+        eq(pejabatPenandatangan.isActive, true),
+      ),
+    )
+    .limit(1);
+
+  if (activePejabat) {
+    return {
+      ok: false as const,
+      error:
+        "User masih tercatat sebagai pejabat penandatangan aktif. Gunakan fitur Nonaktifkan.",
+    };
+  }
+
+  const [disposisiDari, disposisiKepada, suratRows] = await Promise.all([
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(disposisi)
+      .where(eq(disposisi.dariUserId, parsed.userId)),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(disposisi)
+      .where(eq(disposisi.kepadaUserId, parsed.userId)),
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(suratKeluar)
+      .where(eq(suratKeluar.dibuatOleh, parsed.userId)),
+  ]);
+
+  const totalDisposisi =
+    Number(disposisiDari[0]?.count ?? 0) + Number(disposisiKepada[0]?.count ?? 0);
+  if (totalDisposisi > 0) {
+    return {
+      ok: false as const,
+      error: `User sudah terlibat dalam ${totalDisposisi} disposisi. Gunakan fitur Nonaktifkan agar riwayat tetap terjaga.`,
+    };
+  }
+
+  const totalSurat = Number(suratRows[0]?.count ?? 0);
+  if (totalSurat > 0) {
+    return {
+      ok: false as const,
+      error: `User terkait dengan ${totalSurat} dokumen surat. Gunakan fitur Nonaktifkan agar riwayat tetap terjaga.`,
+    };
+  }
+
+  try {
+    await db.transaction(async (tx) => {
+      await tx.delete(pegawaiKeluarga).where(eq(pegawaiKeluarga.userId, parsed.userId));
+      await tx.delete(pegawaiPendidikan).where(eq(pegawaiPendidikan.userId, parsed.userId));
+      await tx
+        .delete(pegawaiRiwayatPekerjaan)
+        .where(eq(pegawaiRiwayatPekerjaan.userId, parsed.userId));
+      await tx.delete(pegawaiBiodata).where(eq(pegawaiBiodata.userId, parsed.userId));
+      await tx.delete(pegawaiKelengkapan).where(eq(pegawaiKelengkapan.userId, parsed.userId));
+      await tx.delete(pegawaiKesehatan).where(eq(pegawaiKesehatan.userId, parsed.userId));
+      await tx
+        .delete(pegawaiPernyataanIntegritas)
+        .where(eq(pegawaiPernyataanIntegritas.userId, parsed.userId));
+
+      await tx.delete(userCapabilityOverrides).where(eq(userCapabilityOverrides.userId, parsed.userId));
+      await tx.delete(userRoles).where(eq(userRoles.userId, parsed.userId));
+      await tx.delete(sessionTable).where(eq(sessionTable.userId, parsed.userId));
+      await tx.delete(account).where(eq(account.userId, parsed.userId));
+      await tx.delete(userInvitations).where(eq(userInvitations.email, target.email));
+      await tx.delete(users).where(eq(users.id, parsed.userId));
+    });
+  } catch (err) {
+    console.error("[deleteUser] Gagal hapus permanen user:", err);
+    return {
+      ok: false as const,
+      error:
+        "User masih terhubung dengan data di modul lain sehingga tidak dapat dihapus permanen. Gunakan fitur Nonaktifkan.",
+    };
+  }
+
+  await writeAuditLog({
+    userId: currentSession.user.id,
+    aksi: "DELETE_USER",
+    entitasType: "users",
+    entitasId: parsed.userId,
+    detail: { email: target.email, namaLengkap: target.namaLengkap },
+  });
+
+  revalidatePath("/pengaturan");
+  revalidatePath("/pegawai");
+  return { ok: true as const };
 }

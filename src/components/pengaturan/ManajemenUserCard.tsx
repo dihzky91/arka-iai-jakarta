@@ -12,6 +12,7 @@ import {
   Search,
   ToggleLeft,
   ToggleRight,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -73,6 +74,7 @@ import {
   cancelInvite,
   toggleUserStatus,
   adminResetPassword,
+  deleteUser,
   type InvitationRow,
   type UserRow,
 } from "@/server/actions/invitations";
@@ -90,6 +92,7 @@ interface ManajemenUserCardProps {
   users: UserRow[];
   divisiOptions: Array<{ id: number; nama: string }>;
   roleOptions: RoleOption[];
+  invitationWhatsappTemplate?: string;
 }
 
 // ─── Status Badge helpers ─────────────────────────────────────────────────────
@@ -132,11 +135,13 @@ export function ManajemenUserCard({
   users: userRows,
   divisiOptions,
   roleOptions,
+  invitationWhatsappTemplate,
 }: ManajemenUserCardProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("users");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [accessTarget, setAccessTarget] = useState<UserRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<UserRow | null>(null);
   const [query, setQuery] = useState("");
   const [isPending, startTransition] = useTransition();
 
@@ -163,7 +168,13 @@ export function ManajemenUserCard({
     const q = query.trim().toLowerCase();
     if (!q) return invitations;
     return invitations.filter((inv) =>
-      [inv.namaLengkap, inv.email, inv.roleName ?? inv.role, inv.divisiNama ?? ""]
+      [
+        inv.namaLengkap,
+        inv.email,
+        inv.noHp ?? "",
+        inv.roleName ?? inv.role,
+        inv.divisiNama ?? "",
+      ]
         .join(" ")
         .toLowerCase()
         .includes(q),
@@ -197,9 +208,19 @@ export function ManajemenUserCard({
         return;
       }
       if (result.inviteSent) {
-        toast.success("Email undangan berhasil dikirim ulang.");
+        const channelLabel =
+          result.deliveryChannel === "both"
+            ? "WhatsApp & Email"
+            : result.deliveryChannel === "email"
+              ? "Email"
+              : "WhatsApp";
+        toast.success(`Undangan berhasil dikirim ulang via ${channelLabel}.`);
       } else {
-        toast.warning("Undangan diperbarui, tetapi email gagal terkirim.");
+        toast.warning(
+          result.whatsappError
+            ? `Undangan diperbarui, tetapi gagal kirim WA: ${result.whatsappError}`
+            : "Undangan diperbarui, tetapi pengiriman gagal.",
+        );
       }
       router.refresh();
     });
@@ -229,6 +250,20 @@ export function ManajemenUserCard({
       } else {
         toast.warning("Permintaan reset dibuat, tetapi email gagal terkirim.");
       }
+      router.refresh();
+    });
+  }
+
+  function handleConfirmDeleteUser() {
+    if (!deleteTarget) return;
+    startTransition(async () => {
+      const result = await deleteUser({ userId: deleteTarget.id });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`User "${deleteTarget.namaLengkap}" berhasil dihapus.`);
+      setDeleteTarget(null);
       router.refresh();
     });
   }
@@ -367,6 +402,18 @@ export function ManajemenUserCard({
                             <KeyRound className="mr-2 h-4 w-4" />
                             Reset Password
                           </DropdownMenuItem>
+                          {!user.isSuperAdmin && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                variant="destructive"
+                                onClick={() => setDeleteTarget(user)}
+                              >
+                                <Trash2 className="mr-2 h-4 w-4" />
+                                Hapus User
+                              </DropdownMenuItem>
+                            </>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     </div>
@@ -415,9 +462,17 @@ export function ManajemenUserCard({
                             <Badge variant="outline">
                               {inv.roleName ?? inv.role}
                             </Badge>
+                            <Badge variant="secondary">
+                              {inv.deliveryChannel === "both"
+                                ? "WA & Email"
+                                : inv.deliveryChannel === "email"
+                                  ? "Email"
+                                  : "WhatsApp"}
+                            </Badge>
                           </div>
                           <p className="mt-0.5 truncate text-sm text-muted-foreground">
                             {inv.email}
+                            {inv.noHp ? ` · ${inv.noHp}` : ""}
                             {inv.divisiNama ? ` · ${inv.divisiNama}` : ""}
                             {" · "}
                             Oleh {inv.invitedByName}
@@ -485,6 +540,7 @@ export function ManajemenUserCard({
         onOpenChange={setInviteOpen}
         divisiOptions={divisiOptions}
         roleOptions={roleOptions}
+        invitationWhatsappTemplate={invitationWhatsappTemplate}
       />
       <AccessDialog
         user={accessTarget}
@@ -494,22 +550,70 @@ export function ManajemenUserCard({
         divisiOptions={divisiOptions}
         roleOptions={roleOptions}
       />
+      <Dialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Hapus Permanen User?</DialogTitle>
+            <DialogDescription>
+              Akun <strong>{deleteTarget?.namaLengkap}</strong> ({deleteTarget?.email}) beserta
+              undangan terkait akan dihapus permanen. Untuk staff yang resign atau sudah punya
+              riwayat pekerjaan, gunakan fitur <strong>Nonaktifkan</strong>.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={isPending}
+            >
+              Batal
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={handleConfirmDeleteUser}
+              disabled={isPending}
+            >
+              {isPending ? "Menghapus..." : "Hapus Permanen"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
 // ─── Invite Dialog ────────────────────────────────────────────────────────────
 
+const DEFAULT_INVITE_WA_PREVIEW_TEMPLATE = [
+  "Halo {{nama}},",
+  "",
+  "Anda diundang oleh {{pengundang}} untuk bergabung ke sistem ARKA IAI Jakarta sebagai *{{role}}*{{divisi_info}}.",
+  "",
+  "Silakan aktivasi akun dan atur kata sandi Anda melalui tautan berikut:",
+  "{{link_aktivasi}}",
+  "",
+  "Tautan ini berlaku selama {{masa_berlaku}}. Terima kasih.",
+].join("\n");
+
 function InviteDialog({
   open,
   onOpenChange,
   divisiOptions,
   roleOptions,
+  invitationWhatsappTemplate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   divisiOptions: Array<{ id: number; nama: string }>;
   roleOptions: RoleOption[];
+  invitationWhatsappTemplate?: string;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -519,16 +623,65 @@ function InviteDialog({
     defaultValues: {
       namaLengkap: "",
       email: "",
+      noHp: "",
+      deliveryChannel: "whatsapp",
       roleId: roleOptions[0]?.id ?? 0,
       divisiId: undefined,
       jabatan: "",
     },
   });
 
+  const deliveryChannel = form.watch("deliveryChannel");
+  const watchedNama = form.watch("namaLengkap");
+  const watchedEmail = form.watch("email");
+  const watchedRoleId = form.watch("roleId");
+  const watchedDivisiId = form.watch("divisiId");
+  const watchedJabatan = form.watch("jabatan");
+
+  const whatsappPreview = useMemo(() => {
+    if (deliveryChannel !== "whatsapp" && deliveryChannel !== "both") return "";
+    const template =
+      invitationWhatsappTemplate?.trim() || DEFAULT_INVITE_WA_PREVIEW_TEMPLATE;
+    const selectedRole =
+      roleOptions.find((r) => r.id === watchedRoleId)?.nama ?? "[Role]";
+    const selectedDivisi =
+      divisiOptions.find((d) => d.id === watchedDivisiId)?.nama ?? "";
+    const divisiInfo = selectedDivisi ? ` (Divisi ${selectedDivisi})` : "";
+
+    const replacements: Record<string, string> = {
+      "{{nama}}": watchedNama.trim() || "[Nama Lengkap]",
+      "{{email}}": watchedEmail.trim() || "[email]",
+      "{{role}}": selectedRole,
+      "{{divisi}}": selectedDivisi || "-",
+      "{{divisi_info}}": divisiInfo,
+      "{{jabatan}}": watchedJabatan?.trim() || "-",
+      "{{pengundang}}": "Admin",
+      "{{link_aktivasi}}": "https://domain-anda/reset-password?token=...&invite=1",
+      "{{masa_berlaku}}": "1 jam",
+    };
+
+    let text = template;
+    for (const [token, val] of Object.entries(replacements)) {
+      text = text.replaceAll(token, val);
+    }
+    return text;
+  }, [
+    deliveryChannel,
+    invitationWhatsappTemplate,
+    roleOptions,
+    divisiOptions,
+    watchedRoleId,
+    watchedDivisiId,
+    watchedNama,
+    watchedEmail,
+    watchedJabatan,
+  ]);
+
   function onSubmit(values: InviteUserInput) {
     startTransition(async () => {
       const payload = {
         ...values,
+        noHp: values.noHp?.trim() || undefined,
         jabatan: values.jabatan || undefined,
         divisiId: values.divisiId || undefined,
       };
@@ -540,10 +693,18 @@ function InviteDialog({
       }
 
       if (result.inviteSent) {
-        toast.success("Undangan berhasil dikirim ke " + values.email);
+        const targetText =
+          values.deliveryChannel === "both"
+            ? `${values.noHp} & ${values.email}`
+            : values.deliveryChannel === "email"
+              ? values.email
+              : values.noHp;
+        toast.success(`Undangan berhasil dikirim ke ${targetText}`);
       } else {
         toast.warning(
-          "User dibuat, namun email undangan gagal terkirim. Gunakan 'Kirim Ulang' dari daftar undangan.",
+          result.whatsappError
+            ? `User dibuat, namun gagal kirim WA: ${result.whatsappError}`
+            : "User dibuat, namun undangan gagal terkirim. Gunakan 'Kirim Ulang' dari daftar undangan.",
         );
       }
 
@@ -559,11 +720,11 @@ function InviteDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Undang User Baru</DialogTitle>
           <DialogDescription>
-            User akan menerima email aktivasi untuk membuat kata sandi. Link berlaku 24 jam.
+            User akan menerima tautan aktivasi untuk membuat kata sandi melalui metode pengiriman yang dipilih.
           </DialogDescription>
         </DialogHeader>
 
@@ -592,7 +753,7 @@ function InviteDialog({
               name="email"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Email</FormLabel>
+                  <FormLabel>Email (untuk login)</FormLabel>
                   <FormControl>
                     <Input
                       type="email"
@@ -604,6 +765,56 @@ function InviteDialog({
                 </FormItem>
               )}
             />
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <FormField
+                control={form.control}
+                name="deliveryChannel"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Kirim Undangan Via</FormLabel>
+                    <Select
+                      onValueChange={field.onChange}
+                      value={field.value}
+                    >
+                      <FormControl>
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="Pilih metode" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                        <SelectItem value="email">Email (saat SMTP siap)</SelectItem>
+                        <SelectItem value="both">WhatsApp &amp; Email</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="noHp"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>
+                      Nomor WhatsApp
+                      {deliveryChannel === "email" ? " (opsional)" : ""}
+                    </FormLabel>
+                    <FormControl>
+                      <Input
+                        type="tel"
+                        placeholder="081234567890"
+                        {...field}
+                        value={field.value ?? ""}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField
@@ -683,6 +894,17 @@ function InviteDialog({
                 </FormItem>
               )}
             />
+
+            {(deliveryChannel === "whatsapp" || deliveryChannel === "both") && (
+              <div className="rounded-xl border border-border/70 bg-muted/40 p-3">
+                <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                  Preview Pesan WhatsApp
+                </p>
+                <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-foreground">
+                  {whatsappPreview}
+                </pre>
+              </div>
+            )}
           </form>
         </Form>
 

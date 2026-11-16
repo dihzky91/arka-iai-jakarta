@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -307,6 +307,8 @@ export async function createPegawai(data: unknown) {
       roleId: parsed.roleId,
       divisiId: parsed.divisiId,
       jabatan: parsed.jabatan,
+      noHp: parsed.noHp ?? undefined,
+      deliveryChannel: parsed.noHp ? "whatsapp" : "email",
     });
 
     if (!inviteResult.ok) {

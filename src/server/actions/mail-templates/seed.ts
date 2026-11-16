@@ -61,7 +61,7 @@ const DEFAULT_TEMPLATES: Array<{
     subject: "Undangan Aktivasi Akun - {{app.name}}",
     bodyBlocks: makeBlocks(
       { id: pid("ai-1"), type: "paragraph", content: "Yth. {{recipient.nama}}," },
-      { id: pid("ai-2"), type: "paragraph", content: "Selamat datang di {{app.name}}. Akun Anda telah dibuat oleh {{auth.inviter_name}}." },
+      { id: pid("ai-2"), type: "paragraph", content: "Selamat datang di {{app.name}}. Anda diundang oleh {{auth.inviter_name}} untuk bergabung sebagai {{auth.role}}." },
       { id: pid("ai-3"), type: "paragraph", content: "Silakan klik tombol di bawah untuk membuat kata sandi dan mengaktifkan akun Anda. Tautan ini berlaku {{auth.expiry}}." },
       { id: pid("ai-4"), type: "button", label: "Aktivasi Akun", url: "{{auth.invite_url}}", color: "#1d4ed8" },
       { id: pid("ai-5"), type: "paragraph", content: "Jika Anda tidak meminta akses ini, abaikan email ini." },

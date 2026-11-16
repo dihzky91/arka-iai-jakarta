@@ -12,11 +12,16 @@ import {
 } from "@/server/db/schema";
 import { getSystemSettings } from "@/server/actions/systemSettings";
 import { sendWhatsAppMessage } from "@/lib/whatsapp/sender";
+import {
+  USER_INVITATION_DEFAULT_TEMPLATE,
+  USER_INVITATION_TEMPLATE_KEY,
+} from "@/server/lib/whatsapp-invitation";
 
 const WHATSAPP_TEMPLATE_KEYS = [
   "offer_schedule_instructor",
   "finance_honorarium_reminder",
   "honor_transferred_instructor",
+  USER_INVITATION_TEMPLATE_KEY,
 ] as const;
 
 export type WhatsappTemplateKey = (typeof WHATSAPP_TEMPLATE_KEYS)[number];
@@ -78,6 +83,13 @@ const TEMPLATE_SEEDS: TemplateSeed[] = [
       "",
       "Terima kasih atas kontribusinya.",
     ].join("\n"),
+  },
+  {
+    key: USER_INVITATION_TEMPLATE_KEY,
+    name: "Undangan Aktivasi User Baru",
+    description:
+      "Dipakai saat mengundang user baru melalui WhatsApp pada Manajemen User.",
+    content: USER_INVITATION_DEFAULT_TEMPLATE,
   },
 ];
 
@@ -151,6 +163,12 @@ export async function listWhatsappTemplatesForClassActions(): Promise<
   await requirePermission("jadwalPelatihan", "view");
   await ensureWhatsappTemplateSeeds();
 
+  const CLASS_ACTION_TEMPLATE_KEYS: WhatsappTemplateKey[] = [
+    "offer_schedule_instructor",
+    "finance_honorarium_reminder",
+    "honor_transferred_instructor",
+  ];
+
   const rows = await db
     .select({
       templateKey: whatsappMessageTemplates.templateKey,
@@ -158,7 +176,7 @@ export async function listWhatsappTemplatesForClassActions(): Promise<
       content: whatsappMessageTemplates.content,
     })
     .from(whatsappMessageTemplates)
-    .where(inArray(whatsappMessageTemplates.templateKey, WHATSAPP_TEMPLATE_KEYS))
+    .where(inArray(whatsappMessageTemplates.templateKey, CLASS_ACTION_TEMPLATE_KEYS))
     .orderBy(asc(whatsappMessageTemplates.templateKey));
 
   return rows.map((row) => ({

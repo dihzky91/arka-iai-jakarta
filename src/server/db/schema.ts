@@ -1450,6 +1450,10 @@ export const userInvitations = pgTable(
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
     email: varchar("email", { length: 150 }).notNull(),
+    noHp: varchar("no_hp", { length: 30 }),
+    deliveryChannel: varchar("delivery_channel", { length: 20 })
+      .default("whatsapp")
+      .notNull(),
     namaLengkap: varchar("nama_lengkap", { length: 200 }).notNull(),
     role: roleEnum("role").default("staff").notNull(),
     roleId: integer("role_id").references(() => roles.id),

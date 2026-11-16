@@ -56,7 +56,7 @@ export function WhatsappTemplateSettingsCard({
           <div>
             <CardTitle>Template Pesan WhatsApp</CardTitle>
             <CardDescription>
-              Ubah isi template untuk tombol WA di detail kelas.
+              Ubah isi template pesan WhatsApp untuk detail kelas maupun undangan user baru.
             </CardDescription>
           </div>
         </div>
@@ -75,9 +75,21 @@ export function WhatsappTemplateSettingsCard({
               disabled={!isAdmin}
             />
             <p className="mt-2 text-xs text-muted-foreground">
-              Placeholder umum: <code>{"{{nama_kelas}}"}</code>,{" "}
-              <code>{"{{nama_program}}"}</code>, <code>{"{{periode_kelas}}"}</code>,{" "}
-              <code>{"{{nama_instruktur}}"}</code>, <code>{"{{estimasi_honor}}"}</code>.
+              {template.templateKey === "user_invitation" ? (
+                <>
+                  Placeholder undangan: <code>{"{{nama}}"}</code>,{" "}
+                  <code>{"{{role}}"}</code>, <code>{"{{divisi}}"}</code>,{" "}
+                  <code>{"{{divisi_info}}"}</code>, <code>{"{{jabatan}}"}</code>,{" "}
+                  <code>{"{{pengundang}}"}</code>, <code>{"{{link_aktivasi}}"}</code>,{" "}
+                  <code>{"{{masa_berlaku}}"}</code>, <code>{"{{email}}"}</code>.
+                </>
+              ) : (
+                <>
+                  Placeholder umum: <code>{"{{nama_kelas}}"}</code>,{" "}
+                  <code>{"{{nama_program}}"}</code>, <code>{"{{periode_kelas}}"}</code>,{" "}
+                  <code>{"{{nama_instruktur}}"}</code>, <code>{"{{estimasi_honor}}"}</code>.
+                </>
+              )}
             </p>
             {isAdmin ? (
               <div className="mt-3 flex justify-end">

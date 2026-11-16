@@ -127,6 +127,7 @@ function getFallbackTemplate(
         namaLengkap: vars["recipient.nama"] ?? options.toName ?? "",
         resetUrl: vars["auth.invite_url"] ?? vars["auth.reset_url"] ?? "",
         inviterName: vars["auth.inviter_name"],
+        roleName: vars["auth.role"],
       });
     case "auth_reset_password":
       return buildResetPasswordEmail({

@@ -186,12 +186,21 @@ export function ResetPasswordClient({
               </div>
 
               {!token || linkError ? (
-                <div
-                  role="alert"
-                  className="mt-6 rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-3 text-sm text-destructive"
-                >
-                  Tautan tidak valid. Pastikan Anda membuka URL dari email
-                  terbaru atau hubungi admin untuk dikirim ulang.
+                <div className="mt-6 space-y-4">
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-3 text-sm text-destructive"
+                  >
+                    {linkError === "TOKEN_USED_OR_EXPIRED"
+                      ? "Tautan ini sudah digunakan atau kedaluwarsa. Jika akun Anda sudah diaktifkan (misalnya melalui WhatsApp), silakan langsung masuk."
+                      : "Tautan tidak valid. Pastikan Anda membuka URL dari undangan terbaru atau hubungi admin untuk dikirim ulang."}
+                  </div>
+                  <Button asChild className="h-11 w-full" size="lg">
+                    <Link href="/login">
+                      Ke Halaman Masuk
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  </Button>
                 </div>
               ) : (
                 <form

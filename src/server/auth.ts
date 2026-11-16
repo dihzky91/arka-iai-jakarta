@@ -14,6 +14,7 @@ import {
 } from "./db/schema";
 import { sendTemplatedEmail } from "@/lib/email/template-engine";
 import { env } from "@/lib/env";
+import { resetPasswordContext } from "./auth-reset-context";
 
 export const auth = betterAuth({
   database: drizzleAdapter(db, {
@@ -50,10 +51,23 @@ export const auth = betterAuth({
     // Dipakai untuk dua skenario:
     //  - Undangan aktivasi akun pegawai baru (createPegawai)
     //  - Reset kata sandi user existing (lupa password)
-    sendResetPassword: async ({ user, url }) => {
+    sendResetPassword: async ({ user, url, token }) => {
+      const ctx = resetPasswordContext.getStore();
+      const isInvite = url.includes("invite=1");
+      const cleanUrl =
+        isInvite && token
+          ? `${env.BETTER_AUTH_URL}/reset-password?token=${encodeURIComponent(token)}&invite=1`
+          : url;
+
+      if (ctx) {
+        ctx.capturedUrl = cleanUrl;
+        if (ctx.skipEmail) {
+          return;
+        }
+      }
+
       // Better Auth meneruskan querystring callbackURL via param `url`.
       // Kita arahkan link ke halaman /reset-password agar UX konsisten.
-      const isInvite = url.includes("invite=1");
       const templateKey = isInvite ? "auth_invite" : "auth_reset_password";
 
       void sendTemplatedEmail(templateKey, {
@@ -61,9 +75,11 @@ export const auth = betterAuth({
         toName: user.name ?? undefined,
         variables: {
           "recipient.nama": user.name ?? user.email,
-          "auth.invite_url": url,
+          "auth.invite_url": cleanUrl,
           "auth.reset_url": url,
-          "auth.inviter_name": "Admin ARKA",
+          "auth.inviter_name": ctx?.inviterName ?? "Admin ARKA",
+          "auth.role": ctx?.roleName ?? "Staff",
+          "auth.divisi": ctx?.divisiNama ?? "-",
           "auth.expiry": "1 jam",
         },
       });
