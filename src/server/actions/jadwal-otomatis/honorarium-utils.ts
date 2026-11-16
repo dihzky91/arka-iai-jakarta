@@ -478,13 +478,3 @@ export function buildHonorariumTransitionText(
     actionText: `berpindah dari ${batchStatusLabel(from)} ke ${batchStatusLabel(to)}`,
   };
 }
-
-export function getEligibleRows<
-  T extends { sessionStatus: string; availabilityStatus: string },
->(rows: T[]): T[] {
-  return rows.filter(
-    (row) =>
-      row.sessionStatus === "completed" &&
-      row.availabilityStatus === "accepted",
-  );
-}
