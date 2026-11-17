@@ -98,16 +98,26 @@ function setOptionalNumber(value: string) {
 function previewNumbers(
   angkatan: number | null | undefined,
   classTypeCode: string | null | undefined,
-  quantity: number | undefined,
+  quantity: unknown,
   lastSerial: number,
   useCustomAngkatanFormat: boolean,
 ) {
-  if (!angkatan || !classTypeCode || !quantity) return null;
+  const qty = Number(quantity);
+  const baseSerial = Number(lastSerial);
+  if (
+    !angkatan ||
+    !classTypeCode ||
+    !Number.isFinite(qty) ||
+    !Number.isInteger(qty) ||
+    qty < 1
+  ) {
+    return null;
+  }
   const angkatanPrefix = useCustomAngkatanFormat
     ? String(angkatan)
     : String(angkatan).padStart(3, "0");
-  const start = lastSerial + 1;
-  const end = lastSerial + quantity;
+  const start = baseSerial + 1;
+  const end = baseSerial + qty;
   return {
     first: `${angkatanPrefix}${classTypeCode}.${start}`,
     last: `${angkatanPrefix}${classTypeCode}.${end}`,
