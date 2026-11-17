@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { asc, eq, max } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -245,6 +245,9 @@ export async function updateSerialConfig(newValue: number) {
     entitasId: "last_serial_number",
     detail: { previousMax: maxUsedSerial, newValue: parsed },
   });
+
+  revalidatePath("/sertifikat/nomor");
+  revalidatePath("/sertifikat/nomor/generate");
 
   return { ok: true as const };
 }

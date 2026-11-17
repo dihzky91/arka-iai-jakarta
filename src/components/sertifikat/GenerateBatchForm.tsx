@@ -20,6 +20,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { SerialConfigDialog } from "@/components/sertifikat/SerialConfigDialog";
 import {
   generateBatch,
   type CertificateBatchClassOption,
@@ -83,6 +84,7 @@ interface GenerateBatchFormProps {
   programs: Program[];
   classTypes: ClassType[];
   lastSerial: number;
+  maxUsedSerial?: number;
 }
 
 function FormError({ message }: { message?: string }) {
@@ -119,6 +121,7 @@ export function GenerateBatchForm({
   programs,
   classTypes,
   lastSerial,
+  maxUsedSerial = 0,
 }: GenerateBatchFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -516,16 +519,33 @@ export function GenerateBatchForm({
                     <p className="mt-1 text-xs text-muted-foreground">Serial #{preview.end}</p>
                   </div>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Serial global saat ini: <span className="font-mono">{lastSerial}</span>.
-                  Batch baru akan menggunakan serial{" "}
-                  <span className="font-mono">{preview.start}</span> s/d{" "}
-                  <span className="font-mono">{preview.end}</span>.
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-muted-foreground">
+                    Serial global saat ini: <span className="font-mono">{lastSerial}</span>.
+                    Batch baru akan menggunakan serial{" "}
+                    <span className="font-mono">{preview.start}</span> s/d{" "}
+                    <span className="font-mono">{preview.end}</span>.
+                  </p>
+                  <SerialConfigDialog
+                    lastSerialNumber={lastSerial}
+                    maxUsedSerial={maxUsedSerial}
+                    triggerLabel="Ubah Serial"
+                  />
+                </div>
               </div>
             ) : (
-              <div className="rounded-[24px] border border-dashed border-border/60 bg-muted/25 p-4 text-center text-sm text-muted-foreground">
-                Lengkapi kelas, angkatan/kode sertifikat, dan jumlah untuk melihat preview nomor.
+              <div className="rounded-[24px] border border-dashed border-border/60 bg-muted/25 p-4 text-center text-sm text-muted-foreground space-y-2">
+                <p>Lengkapi kelas, angkatan/kode sertifikat, dan jumlah untuk melihat preview nomor.</p>
+                <div className="flex items-center justify-center gap-2 text-xs">
+                  <span>
+                    Serial global saat ini: <span className="font-mono font-medium">{lastSerial}</span>
+                  </span>
+                  <SerialConfigDialog
+                    lastSerialNumber={lastSerial}
+                    maxUsedSerial={maxUsedSerial}
+                    triggerLabel="Ubah Serial"
+                  />
+                </div>
               </div>
             )}
 

@@ -6,7 +6,11 @@ import {
   getCertDashboardStats,
 } from "@/server/actions/sertifikat/nomor/batches";
 import { listCertificatePrograms } from "@/server/actions/sertifikat/nomor/programs";
-import { listCertificateClassTypes } from "@/server/actions/sertifikat/nomor/classTypes";
+import {
+  getSerialConfig,
+  listCertificateClassTypes,
+} from "@/server/actions/sertifikat/nomor/classTypes";
+import { SerialConfigDialog } from "@/components/sertifikat/SerialConfigDialog";
 import { Hash, Layers, CheckCircle2 } from "lucide-react";
 
 export const metadata: Metadata = {
@@ -16,11 +20,12 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const [batches, programs, classTypes, stats] = await Promise.all([
+  const [batches, programs, classTypes, stats, serialInfo] = await Promise.all([
     listBatches(),
     listCertificatePrograms(),
     listCertificateClassTypes(),
     getCertDashboardStats(),
+    getSerialConfig().catch(() => null),
   ]);
 
   return (
@@ -60,6 +65,24 @@ export default async function Page() {
           </div>
         </div>
       </div>
+
+      {serialInfo ? (
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-5 py-3.5 shadow-sm">
+          <div className="text-sm">
+            <span className="text-muted-foreground">Serial global terakhir: </span>
+            <span className="font-mono font-semibold text-foreground">
+              {serialInfo.lastSerialNumber}
+            </span>
+            <span className="ml-2 text-xs text-muted-foreground">
+              (Batch berikutnya mulai dari #{serialInfo.lastSerialNumber + 1})
+            </span>
+          </div>
+          <SerialConfigDialog
+            lastSerialNumber={serialInfo.lastSerialNumber}
+            maxUsedSerial={serialInfo.maxUsedSerial}
+          />
+        </div>
+      ) : null}
 
       <BatchTable
         initialBatches={batches}

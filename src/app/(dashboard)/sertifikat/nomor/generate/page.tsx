@@ -44,6 +44,7 @@ export default async function Page() {
         programs={programs}
         classTypes={classTypes}
         lastSerial={serialInfo.lastSerialNumber}
+        maxUsedSerial={serialInfo.maxUsedSerial}
       />
     </PageWrapper>
   );
