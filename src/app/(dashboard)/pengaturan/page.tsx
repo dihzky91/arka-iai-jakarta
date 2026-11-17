@@ -4,7 +4,11 @@ import { PageWrapper } from "@/components/layout/PageWrapper";
 import { IdentitasSistemCard } from "@/components/pengaturan/IdentitasSistemCard";
 import { ProfilAkunCard } from "@/components/pengaturan/ProfilAkunCard";
 import { NotifikasiPreferencesCard } from "@/components/pengaturan/NotifikasiPreferencesCard";
-import { SistemStatusSection } from "@/components/pengaturan/SistemStatusSection";
+import {
+  SistemStatusSection,
+  type SystemEnvStatus,
+} from "@/components/pengaturan/SistemStatusSection";
+import { env } from "@/lib/env";
 import { ManajemenUserCard } from "@/components/pengaturan/ManajemenUserCard";
 import { RoleManagementCard } from "@/components/pengaturan/RoleManagementCard";
 import { DingtalkConfigCard } from "@/components/pengaturan/DingtalkConfigCard";
@@ -131,6 +135,39 @@ export default async function PengaturanPage() {
     [dingtalkConfig, dingtalkSyncStatus, dingtalkMappings] = dingtalkBundle;
   }
 
+  const rawStorageProvider = env.STORAGE_PROVIDER.toLowerCase();
+  const storageProvider: SystemEnvStatus["storageProvider"] =
+    rawStorageProvider === "cloudinary" ||
+    rawStorageProvider === "hosted" ||
+    rawStorageProvider === "local"
+      ? rawStorageProvider
+      : "local";
+
+  const envStatus: SystemEnvStatus = {
+    storageProvider,
+    storageMaxFileMb: env.STORAGE_MAX_FILE_MB,
+    storagePublicBaseUrl: env.STORAGE_PUBLIC_BASE_URL,
+    storageLocalDir: env.STORAGE_LOCAL_DIR,
+    allowedMimeTypes: env.STORAGE_ALLOWED_MIME_TYPES.split(",")
+      .map((item) => item.trim())
+      .filter(Boolean),
+    cloudinaryReady: Boolean(
+      env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET,
+    ),
+    mailjetReady: Boolean(
+      env.MAILJET_API_KEY &&
+        env.MAILJET_API_SECRET &&
+        env.MAILJET_FROM_EMAIL &&
+        env.MAILJET_FROM_NAME,
+    ),
+    brevoReady: Boolean(
+      env.BREVO_API_KEY && env.BREVO_FROM_EMAIL && env.BREVO_FROM_NAME,
+    ),
+    databaseReady: Boolean(env.DATABASE_URL),
+    authSecretReady: Boolean(env.BETTER_AUTH_SECRET),
+    fonnteConfigured: Boolean(env.FONNTE_TOKEN),
+  };
+
   return (
     <PageWrapper
       title="Pengaturan"
@@ -150,6 +187,7 @@ export default async function PengaturanPage() {
             systemSettings={systemSettingsData}
             isAdmin={canManagePengaturan}
             whatsappTemplates={whatsappTemplates}
+            envStatus={envStatus}
           />
         }
         manajemenUser={

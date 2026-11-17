@@ -16,14 +16,20 @@ import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import type { SystemSettingsRow } from "@/server/actions/systemSettings";
 import { updateSystemConfig } from "@/server/actions/systemConfig";
-import { env } from "@/lib/env";
 
 interface Props {
   initial: SystemSettingsRow;
   isAdmin: boolean;
+  mailjetReady: boolean;
+  brevoReady: boolean;
 }
 
-export function KonfigurasiSistemCard({ initial, isAdmin }: Props) {
+export function KonfigurasiSistemCard({
+  initial,
+  isAdmin,
+  mailjetReady,
+  brevoReady,
+}: Props) {
   const [isPending, startTransition] = useTransition();
   const [defaultDeadline, setDefaultDeadline] = useState(
     initial.defaultDisposisiDeadlineDays,
@@ -39,13 +45,6 @@ export function KonfigurasiSistemCard({ initial, isAdmin }: Props) {
   );
   const [prefixOrganisasi, setPrefixOrganisasi] = useState(
     initial.prefixOrganisasi ?? "IAI-DKIJKT",
-  );
-
-  const mailjetReady = Boolean(
-    env.MAILJET_API_KEY && env.MAILJET_API_SECRET && env.MAILJET_FROM_EMAIL && env.MAILJET_FROM_NAME,
-  );
-  const brevoReady = Boolean(
-    env.BREVO_API_KEY && env.BREVO_FROM_EMAIL && env.BREVO_FROM_NAME,
   );
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {

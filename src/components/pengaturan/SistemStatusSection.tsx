@@ -18,7 +18,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { env } from "@/lib/env";
 import { cn } from "@/lib/utils";
 import { KonfigurasiSistemCard } from "./KonfigurasiSistemCard";
 import { TestConnectionCard } from "./TestConnectionCard";
@@ -27,10 +26,25 @@ import type { SystemSettingsRow } from "@/server/actions/systemSettings";
 import { WhatsappTemplateSettingsCard } from "./WhatsappTemplateSettingsCard";
 import type { WhatsappTemplateRow } from "@/server/actions/jadwal-otomatis/whatsapp";
 
+export interface SystemEnvStatus {
+  storageProvider: "local" | "cloudinary" | "hosted";
+  storageMaxFileMb: number;
+  storagePublicBaseUrl: string;
+  storageLocalDir: string;
+  allowedMimeTypes: string[];
+  cloudinaryReady: boolean;
+  mailjetReady: boolean;
+  brevoReady: boolean;
+  databaseReady: boolean;
+  authSecretReady: boolean;
+  fonnteConfigured: boolean;
+}
+
 interface SistemStatusSectionProps {
   systemSettings: SystemSettingsRow;
   isAdmin: boolean;
   whatsappTemplates: WhatsappTemplateRow[];
+  envStatus: SystemEnvStatus;
 }
 
 type StatusTone = "ready" | "warning" | "neutral";
@@ -42,38 +56,21 @@ interface StatusItem {
   detail?: string;
 }
 
-function normalizeStorageProvider(provider: string) {
-  const normalized = provider.toLowerCase();
-  if (normalized === "cloudinary" || normalized === "hosted" || normalized === "local") {
-    return normalized;
-  }
-  return "local";
-}
-
 export function SistemStatusSection({
   systemSettings,
   isAdmin,
   whatsappTemplates,
+  envStatus,
 }: SistemStatusSectionProps) {
   const [infraOpen, setInfraOpen] = useState(false);
 
-  const storageProvider = normalizeStorageProvider(env.STORAGE_PROVIDER);
-  const allowedMimeTypes = env.STORAGE_ALLOWED_MIME_TYPES.split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-
-  const cloudinaryReady = Boolean(
-    env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET,
-  );
-  const mailjetReady = Boolean(
-    env.MAILJET_API_KEY &&
-      env.MAILJET_API_SECRET &&
-      env.MAILJET_FROM_EMAIL &&
-      env.MAILJET_FROM_NAME,
-  );
-  const brevoReady = Boolean(
-    env.BREVO_API_KEY && env.BREVO_FROM_EMAIL && env.BREVO_FROM_NAME,
-  );
+  const {
+    storageProvider,
+    allowedMimeTypes,
+    cloudinaryReady,
+    mailjetReady,
+    brevoReady,
+  } = envStatus;
 
   const activeEmailProvider = systemSettings.emailProvider;
   const activeEmailReady = activeEmailProvider === "brevo" ? brevoReady : mailjetReady;
@@ -91,17 +88,17 @@ export function SistemStatusSection({
     },
     {
       label: "Batas ukuran file",
-      value: `${env.STORAGE_MAX_FILE_MB} MB`,
+      value: `${envStatus.storageMaxFileMb} MB`,
       tone: "neutral",
     },
     {
       label: "Base URL publik",
-      value: env.STORAGE_PUBLIC_BASE_URL || "-",
-      tone: env.STORAGE_PUBLIC_BASE_URL ? "ready" : "warning",
+      value: envStatus.storagePublicBaseUrl || "-",
+      tone: envStatus.storagePublicBaseUrl ? "ready" : "warning",
     },
     {
       label: "Direktori lokal",
-      value: env.STORAGE_LOCAL_DIR || "-",
+      value: envStatus.storageLocalDir || "-",
       tone: storageProvider === "local" ? "ready" : "neutral",
     },
   ];
@@ -151,13 +148,13 @@ export function SistemStatusSection({
     },
     {
       label: "Database",
-      value: env.DATABASE_URL ? "Tersedia" : "Belum dikonfigurasi",
-      tone: env.DATABASE_URL ? "ready" : "warning",
+      value: envStatus.databaseReady ? "Tersedia" : "Belum dikonfigurasi",
+      tone: envStatus.databaseReady ? "ready" : "warning",
     },
     {
       label: "Auth secret",
-      value: env.BETTER_AUTH_SECRET ? "Tersedia" : "Belum dikonfigurasi",
-      tone: env.BETTER_AUTH_SECRET ? "ready" : "warning",
+      value: envStatus.authSecretReady ? "Tersedia" : "Belum dikonfigurasi",
+      tone: envStatus.authSecretReady ? "ready" : "warning",
     },
   ];
 
@@ -165,7 +162,12 @@ export function SistemStatusSection({
     <div className="space-y-6">
       {/* Section 1: Actionable — Konfigurasi & Test */}
       <section className="grid gap-6 xl:grid-cols-2">
-        <KonfigurasiSistemCard initial={systemSettings} isAdmin={isAdmin} />
+        <KonfigurasiSistemCard
+          initial={systemSettings}
+          isAdmin={isAdmin}
+          mailjetReady={mailjetReady}
+          brevoReady={brevoReady}
+        />
         <TestConnectionCard isAdmin={isAdmin} emailProvider={systemSettings.emailProvider} />
       </section>
 
@@ -173,7 +175,7 @@ export function SistemStatusSection({
       <section>
         <WhatsappBotStatusCard
           enabled={systemSettings.whatsappBotEnabled}
-          fonnteConfigured={Boolean(env.FONNTE_TOKEN)}
+          fonnteConfigured={envStatus.fonnteConfigured}
         />
       </section>
 
