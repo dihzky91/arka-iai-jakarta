@@ -1,9 +1,20 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { ClipboardList, Copy, Eye, Loader2, MessageSquareShare, Plus, X } from "lucide-react";
+import { ClipboardList, ChevronLeft, ChevronRight, Copy, Eye, Loader2, MessageSquareShare, Plus, Search, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -25,6 +36,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  deleteBatch,
   getBatchesForShare,
   listBatches,
   type BatchDetailRow,
@@ -32,6 +44,7 @@ import {
   type StaffWhatsappTarget,
 } from "@/server/actions/sertifikat/nomor/batches";
 import { ShareBatchNumbersDialog } from "@/components/sertifikat/ShareBatchNumbersDialog";
+import { ImportHistoricalBatchesDialog } from "@/components/sertifikat/ImportHistoricalBatchesDialog";
 import type { CertificateProgramRow } from "@/server/actions/sertifikat/nomor/programs";
 import type { CertificateClassTypeRow } from "@/server/actions/sertifikat/nomor/classTypes";
 
@@ -75,6 +88,7 @@ interface BatchTableProps {
   programs: CertificateProgramRow[];
   classTypes: CertificateClassTypeRow[];
   staffTargets?: StaffWhatsappTarget[];
+  canDelete?: boolean;
 }
 
 // ─── Komponen ─────────────────────────────────────────────────────────────────
@@ -84,29 +98,42 @@ export function BatchTable({
   programs,
   classTypes,
   staffTargets = [],
+  canDelete = false,
 }: BatchTableProps) {
+  const router = useRouter();
   const [batches, setBatches] = useState<BatchRow[]>(initialBatches);
   const [programId, setProgramId]     = useState("");
   const [classTypeId, setClassTypeId] = useState("");
   const [status, setStatus]           = useState<BatchRow["status"] | "">("");
   const [angkatan, setAngkatan]       = useState("");
+  const [search, setSearch]           = useState("");
+  const [page, setPage]               = useState(1);
+  const [pageSize, setPageSize]       = useState(15);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [shareBatches, setShareBatches] = useState<BatchDetailRow[]>([]);
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<BatchRow | null>(null);
   const [isPending, startTransition]  = useTransition();
   const [isShareLoading, startShareTransition] = useTransition();
 
-  const hasFilters = programId || classTypeId || status || angkatan;
-  const selectableBatches = batches.filter((b) => b.status !== "cancelled");
+  const hasFilters = programId || classTypeId || status || angkatan || search;
+  const totalPages = Math.max(1, Math.ceil(batches.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * pageSize;
+  const paginatedBatches = batches.slice(startIdx, startIdx + pageSize);
+  const selectableBatches = paginatedBatches.filter((b) => b.status !== "cancelled");
   const allSelectableSelected =
     selectableBatches.length > 0 &&
     selectableBatches.every((b) => selectedIds.includes(b.id));
 
   function toggleSelectAll() {
     if (allSelectableSelected) {
-      setSelectedIds([]);
+      const pageIdSet = new Set(selectableBatches.map((b) => b.id));
+      setSelectedIds((prev) => prev.filter((id) => !pageIdSet.has(id)));
     } else {
-      setSelectedIds(selectableBatches.map((b) => b.id));
+      setSelectedIds((prev) =>
+        Array.from(new Set([...prev, ...selectableBatches.map((b) => b.id)])),
+      );
     }
   }
 
@@ -151,18 +178,63 @@ export function BatchTable({
     });
   }
 
+  function handleCopySingleBatch(batch: BatchRow) {
+    startShareTransition(async () => {
+      const details = await getBatchesForShare([batch.id]);
+      const numbers = details.flatMap((b) =>
+        b.items.filter((i) => i.status === "active").map((i) => i.fullNumber),
+      );
+      if (numbers.length === 0) {
+        toast.error("Tidak ada nomor aktif pada batch ini.");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(numbers.join("\n"));
+        toast.success(`${numbers.length} nomor (${batch.firstCertificateNumber} s/d ${batch.lastCertificateNumber}) disalin.`);
+      } catch {
+        toast.error("Gagal menyalin ke clipboard.");
+      }
+    });
+  }
+
+  function handleConfirmDeleteBatch() {
+    if (!deleteTarget) return;
+    const target = deleteTarget;
+
+    startShareTransition(async () => {
+      const result = await deleteBatch(target.id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+
+      setDeleteTarget(null);
+      setBatches((prev) => prev.filter((item) => item.id !== target.id));
+      setSelectedIds((prev) => prev.filter((id) => id !== target.id));
+      toast.success(
+        result.rolledBackTo !== undefined
+          ? `Batch dihapus. Serial global dikembalikan ke ${result.rolledBackTo}.`
+          : "Batch berhasil dihapus.",
+      );
+      router.refresh();
+    });
+  }
+
   function fetchBatches(overrides: Record<string, string> = {}) {
+    setPage(1);
     startTransition(async () => {
       const p   = overrides.programId   ?? programId;
       const ct  = overrides.classTypeId ?? classTypeId;
       const s   = overrides.status      ?? status;
       const ang = overrides.angkatan    ?? angkatan;
+      const q   = overrides.search      ?? search;
 
       const result = await listBatches({
         programId:   p   || undefined,
         classTypeId: ct  || undefined,
         status:      (s as BatchRow["status"]) || undefined,
         angkatan:    ang ? Number(ang) : undefined,
+        search:      q.trim() || undefined,
       });
       setBatches(result);
     });
@@ -173,6 +245,8 @@ export function BatchTable({
     setClassTypeId("");
     setStatus("");
     setAngkatan("");
+    setSearch("");
+    setPage(1);
     startTransition(async () => {
       const result = await listBatches();
       setBatches(result);
@@ -182,7 +256,31 @@ export function BatchTable({
   return (
     <div className="space-y-4">
       {/* Filter bar */}
-      <div className="rounded-[24px] border border-border/60 bg-card p-4 shadow-sm">
+      <div className="rounded-[24px] border border-border/60 bg-card p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative flex-1 min-w-[220px]">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="text"
+              placeholder="Cari nomor sertifikat (mis. 23902.4225), serial (4225), atau nama kelas..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && fetchBatches()}
+              className="pl-9"
+            />
+          </div>
+          <Button type="button" variant="outline" size="sm" onClick={() => fetchBatches()}>
+            Cari
+          </Button>
+          {canDelete ? <ImportHistoricalBatchesDialog /> : null}
+          <Button asChild size="sm">
+            <Link href="/sertifikat/nomor/generate">
+              <Plus className="h-4 w-4 mr-1" />
+              Generate Batch
+            </Link>
+          </Button>
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto_auto]">
           {/* Program */}
           <Select
@@ -256,19 +354,13 @@ export function BatchTable({
             className="w-full lg:w-44"
           />
 
-          {/* Tombol aksi */}
+          {/* Tombol hapus filter */}
           <div className="flex gap-2">
-            {hasFilters && (
+            {hasFilters ? (
               <Button variant="outline" size="icon" onClick={clearFilters} title="Hapus filter">
                 <X className="h-4 w-4" />
               </Button>
-            )}
-            <Button asChild>
-              <Link href="/sertifikat/nomor/generate">
-                <Plus className="h-4 w-4 mr-1" />
-                Generate Batch
-              </Link>
-            </Button>
+            ) : null}
           </div>
         </div>
       </div>
@@ -379,7 +471,7 @@ export function BatchTable({
                   </TableCell>
                 </TableRow>
               ) : (
-                batches.map((batch) => (
+                paginatedBatches.map((batch) => (
                   <TableRow key={batch.id} className="hover:bg-muted/30 transition-colors">
                     <TableCell>
                       <Checkbox
@@ -415,12 +507,42 @@ export function BatchTable({
                       <StatusBadge status={batch.status} />
                     </TableCell>
                     <TableCell>
-                      <Button asChild variant="ghost" size="sm">
-                        <Link href={`/sertifikat/nomor/${batch.id}`}>
-                          <Eye className="h-4 w-4 mr-1" />
-                          Detail
-                        </Link>
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        {batch.status !== "cancelled" ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8"
+                            disabled={isShareLoading}
+                            onClick={() => handleCopySingleBatch(batch)}
+                            title="Copy nomor batch ini"
+                            aria-label={`Copy nomor batch ${batch.programName} angkatan ${batch.angkatan}`}
+                          >
+                            <Copy className="h-4 w-4" />
+                          </Button>
+                        ) : null}
+                        <Button asChild variant="ghost" size="sm">
+                          <Link href={`/sertifikat/nomor/${batch.id}`}>
+                            <Eye className="h-4 w-4 mr-1" />
+                            Detail
+                          </Link>
+                        </Button>
+                        {canDelete ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-8 w-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            disabled={isShareLoading}
+                            onClick={() => setDeleteTarget(batch)}
+                            title="Hapus batch"
+                            aria-label={`Hapus batch ${batch.programName} angkatan ${batch.angkatan}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))
@@ -431,9 +553,59 @@ export function BatchTable({
       </div>
 
       {batches.length > 0 && (
-        <p className="text-sm text-muted-foreground text-right">
-          {batches.length} batch ditemukan
-        </p>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-sm text-muted-foreground">
+          <div className="flex items-center gap-2">
+            <span>
+              Menampilkan <span className="font-medium text-foreground">{startIdx + 1}</span>–
+              <span className="font-medium text-foreground">
+                {Math.min(startIdx + pageSize, batches.length)}
+              </span>{" "}
+              dari <span className="font-medium text-foreground">{batches.length}</span> batch
+            </span>
+            <Select
+              value={String(pageSize)}
+              onValueChange={(v) => {
+                setPageSize(Number(v));
+                setPage(1);
+              }}
+            >
+              <SelectTrigger className="h-8 w-[84px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="15">15 / hal</SelectItem>
+                <SelectItem value="25">25 / hal</SelectItem>
+                <SelectItem value="50">50 / hal</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={safePage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              <ChevronLeft className="h-4 w-4 mr-1" />
+              Sebelumnya
+            </Button>
+            <span className="text-xs px-1">
+              Hal {safePage} / {totalPages}
+            </span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={safePage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              Berikutnya
+              <ChevronRight className="h-4 w-4 ml-1" />
+            </Button>
+          </div>
+        </div>
       )}
 
       <ShareBatchNumbersDialog
@@ -443,6 +615,37 @@ export function BatchTable({
         onOpenChange={setShareDialogOpen}
         hideTrigger
       />
+
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus Batch Sertifikat?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget
+                ? `Batch ${deleteTarget.programName} Angkatan ${deleteTarget.angkatan} (${deleteTarget.firstCertificateNumber} s/d ${deleteTarget.lastCertificateNumber}) beserta seluruh nomor di dalamnya akan dihapus permanen. Jika ini batch terakhir, serial global otomatis dikembalikan ke nomor sebelumnya.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isShareLoading}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={isShareLoading}
+              onClick={handleConfirmDeleteBatch}
+            >
+              {isShareLoading ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : null}
+              Hapus Permanen
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

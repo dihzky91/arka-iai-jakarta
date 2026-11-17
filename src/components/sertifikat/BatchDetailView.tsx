@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import {
   Ban,
@@ -8,8 +9,20 @@ import {
   Copy,
   Download,
   Hash,
+  MessageSquare,
   Pencil,
+  Trash2,
 } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,8 +36,10 @@ import {
 } from "@/components/ui/table";
 import {
   cancelBatch,
+  deleteBatch,
   exportBatchToCsv,
   type BatchDetailRow,
+  type BatchWhatsappLogRow,
   type StaffWhatsappTarget,
 } from "@/server/actions/sertifikat/nomor/batches";
 import { BatchQuantityEditor } from "./BatchQuantityEditor";
@@ -119,6 +134,7 @@ interface BatchDetailViewProps {
   batch: BatchDetailRow;
   role: string;
   staffTargets?: StaffWhatsappTarget[];
+  whatsappLogs?: BatchWhatsappLogRow[];
 }
 
 // ─── Komponen ─────────────────────────────────────────────────────────────────
@@ -127,9 +143,12 @@ export function BatchDetailView({
   batch,
   role,
   staffTargets = [],
+  whatsappLogs = [],
 }: BatchDetailViewProps) {
+  const router = useRouter();
   const [batchData, setBatchData]    = useState<BatchDetailRow>(batch);
   const [editorOpen, setEditorOpen]  = useState(false);
+  const [confirmAction, setConfirmAction] = useState<"cancel" | "delete" | null>(null);
   const [copiedAll, setCopiedAll]    = useState(false);
   const [isPending, startTransition] = useTransition();
 
@@ -168,21 +187,34 @@ export function BatchDetailView({
     });
   }
 
-  function handleCancel() {
-    const confirmed = window.confirm(
-      `Batalkan batch ini? Semua ${activeCount} nomor sertifikat aktif akan ditandai dibatalkan. Tindakan ini tidak dapat diurungkan.`,
-    );
-    if (!confirmed) return;
-
+  function handleConfirmCancel() {
     startTransition(async () => {
       const result = await cancelBatch(batchData.id);
       if (result.ok) {
+        setConfirmAction(null);
         toast.success("Batch berhasil dibatalkan.");
-        // Refresh halaman untuk data terbaru
         window.location.reload();
       } else {
         toast.error(result.error);
       }
+    });
+  }
+
+  function handleConfirmDelete() {
+    startTransition(async () => {
+      const result = await deleteBatch(batchData.id);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      setConfirmAction(null);
+      toast.success(
+        result.rolledBackTo !== undefined
+          ? `Batch dihapus. Serial global dikembalikan ke ${result.rolledBackTo}.`
+          : "Batch berhasil dihapus.",
+      );
+      router.push("/sertifikat/nomor");
+      router.refresh();
     });
   }
 
@@ -274,13 +306,24 @@ export function BatchDetailView({
                 </Button>
                 <Button
                   variant="destructive"
-                  onClick={handleCancel}
+                  onClick={() => setConfirmAction("cancel")}
                   disabled={isPending}
                 >
                   <Ban className="h-4 w-4 mr-2" />
                   Batalkan Batch
                 </Button>
               </>
+            )}
+            {isAdmin && (
+              <Button
+                variant="outline"
+                className="text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                onClick={() => setConfirmAction("delete")}
+                disabled={isPending}
+              >
+                <Trash2 className="h-4 w-4 mr-2" />
+                Hapus Batch
+              </Button>
             )}
           </div>
         </CardContent>
@@ -331,6 +374,50 @@ export function BatchDetailView({
         </CardContent>
       </Card>
 
+      {/* Riwayat Pengiriman WhatsApp */}
+      <Card className="rounded-[24px] shadow-sm">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <MessageSquare className="h-4 w-4 text-primary" />
+            Riwayat Pengiriman WhatsApp{" "}
+            <span className="text-muted-foreground font-normal">
+              ({whatsappLogs.length})
+            </span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {whatsappLogs.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Belum ada pengiriman nomor sertifikat melalui WhatsApp Bot untuk batch ini.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {whatsappLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/20 px-4 py-2.5 text-sm"
+                >
+                  <div>
+                    <p className="font-medium">
+                      {log.recipientName
+                        ? `${log.recipientName} (${log.recipientPhone})`
+                        : log.recipientPhone}
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      Dikirim oleh {log.sentByName ?? "—"}
+                      {log.batchCount > 1 ? ` · Gabungan ${log.batchCount} batch` : ""}
+                    </p>
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    {log.sentAt ? formatTanggal(log.sentAt) : "—"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       {/* Dialog edit jumlah */}
       <BatchQuantityEditor
         open={editorOpen}
@@ -339,6 +426,37 @@ export function BatchDetailView({
         currentQuantity={batchData.quantityRequested}
         onSuccess={() => window.location.reload()}
       />
+
+      {/* Dialog konfirmasi batal / hapus */}
+      <AlertDialog
+        open={confirmAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmAction(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {confirmAction === "delete" ? "Hapus Batch Sertifikat?" : "Batalkan Batch Sertifikat?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {confirmAction === "delete"
+                ? `Batch ini (${batchData.firstCertificateNumber} s/d ${batchData.lastCertificateNumber}) beserta seluruh nomor di dalamnya akan dihapus permanen. Jika ini batch terakhir, serial global otomatis dikembalikan ke nomor sebelumnya.`
+                : `Semua ${activeCount} nomor sertifikat aktif pada batch ini akan ditandai dibatalkan. Tindakan ini tidak dapat diurungkan.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isPending}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={isPending}
+              onClick={confirmAction === "delete" ? handleConfirmDelete : handleConfirmCancel}
+            >
+              {confirmAction === "delete" ? "Hapus Permanen" : "Ya, Batalkan Batch"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

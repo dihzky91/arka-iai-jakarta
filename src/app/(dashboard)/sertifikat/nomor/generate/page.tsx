@@ -4,7 +4,10 @@ import { ChevronLeft } from "lucide-react";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { GenerateBatchForm } from "@/components/sertifikat/GenerateBatchForm";
 import { Button } from "@/components/ui/button";
-import { listCertificateBatchClasses } from "@/server/actions/sertifikat/nomor/batches";
+import {
+  listCertificateBatchClasses,
+  listStaffWhatsappTargets,
+} from "@/server/actions/sertifikat/nomor/batches";
 import { listClassTypes } from "@/server/actions/jadwal-otomatis/classTypes";
 import { listPrograms } from "@/server/actions/jadwal-otomatis/programs";
 import {
@@ -18,11 +21,12 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const [classes, programs, classTypes, serialInfo] = await Promise.all([
+  const [classes, programs, classTypes, serialInfo, staffTargets] = await Promise.all([
     listCertificateBatchClasses(),
     listPrograms(),
     listClassTypes(),
     getSerialConfig(),
+    listStaffWhatsappTargets().catch(() => []),
   ]);
 
   return (
@@ -45,6 +49,7 @@ export default async function Page() {
         classTypes={classTypes}
         lastSerial={serialInfo.lastSerialNumber}
         maxUsedSerial={serialInfo.maxUsedSerial}
+        staffTargets={staffTargets}
       />
     </PageWrapper>
   );

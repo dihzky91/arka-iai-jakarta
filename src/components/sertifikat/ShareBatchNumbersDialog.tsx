@@ -198,6 +198,7 @@ export function ShareBatchNumbersDialog({
     startTransition(async () => {
       const result = await sendBatchNumbersWhatsapp({
         batchId: primaryBatchId,
+        batchIds: resolvedBatches.map((b) => b.id),
         recipientPhone: recipientPhone.trim(),
         recipientName: recipientName.trim() || undefined,
         message,
@@ -227,7 +228,7 @@ export function ShareBatchNumbersDialog({
           </Button>
         </DialogTrigger>
       ) : null}
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl max-h-[90vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
             {resolvedBatches.length > 1
@@ -239,7 +240,7 @@ export function ShareBatchNumbersDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <div className="flex-1 min-h-0 overflow-y-auto space-y-4 py-2 pr-1">
           <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
@@ -263,8 +264,8 @@ export function ShareBatchNumbersDialog({
             <Label htmlFor="wa-batch-message">Isi Pesan</Label>
             <Textarea
               id="wa-batch-message"
-              rows={10}
-              className="font-mono text-xs"
+              rows={9}
+              className="[field-sizing:fixed] h-52 max-h-[36vh] overflow-y-auto resize-y font-mono text-xs"
               value={message}
               onChange={(e) => setMessage(e.target.value)}
             />

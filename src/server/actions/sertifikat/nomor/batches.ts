@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, count, desc, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNotNull, max, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -26,6 +26,7 @@ const batchFilterSchema = z.object({
   classTypeId: z.string().optional(),
   angkatan: z.coerce.number().int().optional(),
   status: z.enum(["active", "revised", "cancelled"]).optional(),
+  search: z.string().trim().optional(),
 });
 
 const generateSchema = z.object({
@@ -124,22 +125,26 @@ export type CertificateBatchClassOption = {
   source: string;
   startDate: string;
   status: string;
+  hasActiveBatch?: boolean;
 };
 
 // â”€â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-async function getLastSerial(): Promise<number> {
-  const [config] = await db
+type DbExecutor = Pick<typeof db, "select" | "insert" | "update" | "delete">;
+
+async function getLastSerial(executor: DbExecutor = db, lockRow = false): Promise<number> {
+  const baseQuery = executor
     .select({ value: certificateSerialConfig.value })
     .from(certificateSerialConfig)
     .where(eq(certificateSerialConfig.key, "last_serial_number"))
     .limit(1);
 
+  const [config] = lockRow ? await baseQuery.for("update") : await baseQuery;
   return config ? parseInt(config.value, 10) : 0;
 }
 
-async function setLastSerial(value: number): Promise<void> {
-  await db
+async function setLastSerial(value: number, executor: DbExecutor = db): Promise<void> {
+  await executor
     .insert(certificateSerialConfig)
     .values({ key: "last_serial_number", value: String(value) })
     .onConflictDoUpdate({
@@ -233,33 +238,53 @@ async function getOrCreateCertificateClassType(code: string) {
 export async function listCertificateBatchClasses(): Promise<CertificateBatchClassOption[]> {
   await requireSession();
 
-  const rows = await db
-    .select({
-      id: kelasPelatihan.id,
-      namaKelas: kelasPelatihan.namaKelas,
-      programId: kelasPelatihan.programId,
-      programName: programs.name,
-      programCode: programs.code,
-      classTypeId: kelasPelatihan.classTypeId,
-      classTypeName: classTypes.name,
-      mode: kelasPelatihan.mode,
-      angkatan: kelasPelatihan.angkatan,
-      certificateClassCode: kelasPelatihan.certificateClassCode,
-      source: kelasPelatihan.source,
-      startDate: kelasPelatihan.startDate,
-      status: kelasPelatihan.status,
-    })
-    .from(kelasPelatihan)
-    .innerJoin(programs, eq(kelasPelatihan.programId, programs.id))
-    .innerJoin(classTypes, eq(kelasPelatihan.classTypeId, classTypes.id))
-    .where(sql`${kelasPelatihan.status} <> 'cancelled'`)
-    .orderBy(desc(kelasPelatihan.createdAt));
+  const [rows, activeBatchRows] = await Promise.all([
+    db
+      .select({
+        id: kelasPelatihan.id,
+        namaKelas: kelasPelatihan.namaKelas,
+        programId: kelasPelatihan.programId,
+        programName: programs.name,
+        programCode: programs.code,
+        classTypeId: kelasPelatihan.classTypeId,
+        classTypeName: classTypes.name,
+        mode: kelasPelatihan.mode,
+        angkatan: kelasPelatihan.angkatan,
+        certificateClassCode: kelasPelatihan.certificateClassCode,
+        source: kelasPelatihan.source,
+        startDate: kelasPelatihan.startDate,
+        status: kelasPelatihan.status,
+      })
+      .from(kelasPelatihan)
+      .innerJoin(programs, eq(kelasPelatihan.programId, programs.id))
+      .innerJoin(classTypes, eq(kelasPelatihan.classTypeId, classTypes.id))
+      .where(sql`${kelasPelatihan.status} <> 'cancelled'`)
+      .orderBy(desc(kelasPelatihan.createdAt)),
+    db
+      .select({ kelasId: certificateBatches.kelasId })
+      .from(certificateBatches)
+      .where(
+        and(
+          isNotNull(certificateBatches.kelasId),
+          sql`${certificateBatches.status} <> 'cancelled'`,
+        ),
+      ),
+  ]);
 
-  return rows as CertificateBatchClassOption[];
+  const activeKelasIds = new Set(
+    activeBatchRows.map((row) => row.kelasId).filter((id): id is string => Boolean(id)),
+  );
+
+  return rows.map((row) => ({
+    ...(row as CertificateBatchClassOption),
+    hasActiveBatch: activeKelasIds.has(row.id),
+  }));
 }
 
 export async function listBatches(filters?: z.infer<typeof batchFilterSchema>): Promise<BatchRow[]> {
   await requireSession();
+  const queryText = filters?.search?.trim();
+  const searchPattern = queryText ? `%${queryText}%` : null;
 
   const rows = await db
     .select({
@@ -293,9 +318,27 @@ export async function listBatches(filters?: z.infer<typeof batchFilterSchema>): 
         filters?.classTypeId ? eq(certificateBatches.classTypeId, filters.classTypeId) : undefined,
         filters?.angkatan ? eq(certificateBatches.angkatan, filters.angkatan) : undefined,
         filters?.status ? eq(certificateBatches.status, filters.status) : undefined,
+        searchPattern
+          ? or(
+              ilike(certificateBatches.firstCertificateNumber, searchPattern),
+              ilike(certificateBatches.lastCertificateNumber, searchPattern),
+              ilike(kelasPelatihan.namaKelas, searchPattern),
+              ilike(certificatePrograms.name, searchPattern),
+              sql`exists (
+                select 1 from ${certificateItems} ci
+                where ci.batch_id = ${certificateBatches.id}
+                  and (ci.full_number ilike ${searchPattern} or ci.serial_number::text = ${queryText})
+              )`,
+            )
+          : undefined,
       ),
     )
-    .orderBy(desc(certificateBatches.createdAt));
+    .orderBy(
+      desc(
+        sql`coalesce(nullif(split_part(${certificateBatches.firstCertificateNumber}, '.', 2), '')::int, 0)`,
+      ),
+      desc(certificateBatches.createdAt),
+    );
 
   return rows as BatchRow[];
 }
@@ -501,60 +544,64 @@ export async function generateBatch(data: unknown) {
     const classTypeCode = kelas.certificateClassCode;
     const classType = await getOrCreateCertificateClassType(classTypeCode);
 
-    // 1. Baca serial terakhir
-    const lastSerial = await getLastSerial();
-    const startSerial = lastSerial + 1;
-    const endSerial = startSerial + quantity - 1;
+    const { batch, generatedItems, firstNumber, lastNumber, startSerial, endSerial } =
+      await db.transaction(async (tx) => {
+        // 1. Baca & lock serial terakhir agar aman dari race condition
+        const lastSerial = await getLastSerial(tx, true);
+        const startSerial = lastSerial + 1;
+        const endSerial = startSerial + quantity - 1;
 
-    // 2. Format nomor: default 3-digit, bisa override per batch untuk case khusus
-    const numberPrefix = `${formatAngkatanPrefix(angkatan, useCustomAngkatanFormat)}${classTypeCode}`;
-    const firstNumber = `${numberPrefix}.${startSerial}`;
-    const lastNumber = `${numberPrefix}.${endSerial}`;
+        // 2. Format nomor: default 3-digit, bisa override per batch untuk case khusus
+        const numberPrefix = `${formatAngkatanPrefix(angkatan, useCustomAngkatanFormat)}${classTypeCode}`;
+        const firstNumber = `${numberPrefix}.${startSerial}`;
+        const lastNumber = `${numberPrefix}.${endSerial}`;
 
-    // 3. Insert batch
-    const [batch] = await db
-      .insert(certificateBatches)
-      .values({
-        programId: program.id,
-        classTypeId: classType.id,
-        kelasId: kelas.id,
-        angkatan,
-        quantityRequested: quantity,
-        firstCertificateNumber: firstNumber,
-        lastCertificateNumber: lastNumber,
-        notes: notes || null,
-        status: "active",
-        createdBy: session.user.id,
-        updatedAt: new Date(),
-      })
-      .returning();
+        // 3. Insert batch
+        const [batch] = await tx
+          .insert(certificateBatches)
+          .values({
+            programId: program.id,
+            classTypeId: classType.id,
+            kelasId: kelas.id,
+            angkatan,
+            quantityRequested: quantity,
+            firstCertificateNumber: firstNumber,
+            lastCertificateNumber: lastNumber,
+            notes: notes || null,
+            status: "active",
+            createdBy: session.user.id,
+            updatedAt: new Date(),
+          })
+          .returning();
 
-    if (!batch) throw new Error("Gagal membuat batch.");
+        if (!batch) throw new Error("Gagal membuat batch.");
 
-    // 4. Insert items individual
-    const itemValues = [];
-    for (let i = startSerial; i <= endSerial; i++) {
-      itemValues.push({
-        batchId: batch.id,
-        fullNumber: `${numberPrefix}.${i}`,
-        angkatan,
-        classTypeCode,
-        serialNumber: i,
-        status: "active" as const,
+        // 4. Insert items individual
+        const itemValues = [];
+        for (let i = startSerial; i <= endSerial; i++) {
+          itemValues.push({
+            batchId: batch.id,
+            fullNumber: `${numberPrefix}.${i}`,
+            angkatan,
+            classTypeCode,
+            serialNumber: i,
+            status: "active" as const,
+          });
+        }
+
+        const CHUNK_SIZE = 500;
+        const generatedItems = [];
+        for (let i = 0; i < itemValues.length; i += CHUNK_SIZE) {
+          const chunk = itemValues.slice(i, i + CHUNK_SIZE);
+          const inserted = await tx.insert(certificateItems).values(chunk).returning();
+          generatedItems.push(...inserted);
+        }
+
+        // 5. Update serial config
+        await setLastSerial(endSerial, tx);
+
+        return { batch, generatedItems, firstNumber, lastNumber, startSerial, endSerial };
       });
-    }
-
-    // Insert dalam chunk 500 untuk menghindari batas parameter query
-    const CHUNK_SIZE = 500;
-    const generatedItems = [];
-    for (let i = 0; i < itemValues.length; i += CHUNK_SIZE) {
-      const chunk = itemValues.slice(i, i + CHUNK_SIZE);
-      const inserted = await db.insert(certificateItems).values(chunk).returning();
-      generatedItems.push(...inserted);
-    }
-
-    // 5. Update serial config
-    await setLastSerial(endSerial);
 
     // 6. Audit log
     await writeAuditLog({
@@ -947,6 +994,7 @@ export type StaffWhatsappTarget = {
 
 const sendBatchWhatsappSchema = z.object({
   batchId: z.string().min(1, "ID batch tidak valid."),
+  batchIds: z.array(z.string().min(1)).optional(),
   recipientPhone: z
     .string()
     .trim()
@@ -980,6 +1028,7 @@ export async function listStaffWhatsappTargets(): Promise<StaffWhatsappTarget[]>
 
 export async function sendBatchNumbersWhatsapp(input: {
   batchId: string;
+  batchIds?: string[];
   recipientPhone: string;
   recipientName?: string;
   message: string;
@@ -1013,17 +1062,29 @@ export async function sendBatchNumbersWhatsapp(input: {
     return { ok: false as const, error: result.error };
   }
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "SEND_CERT_BATCH_WHATSAPP",
-    entitasType: "cert_batch",
-    entitasId: parsed.data.batchId,
-    detail: {
-      recipientPhone: parsed.data.recipientPhone,
-      recipientName: parsed.data.recipientName ?? null,
-      messageId: result.messageId,
-    },
-  });
+  const targetBatchIds = Array.from(
+    new Set(
+      parsed.data.batchIds && parsed.data.batchIds.length > 0
+        ? parsed.data.batchIds
+        : [parsed.data.batchId],
+    ),
+  );
+
+  for (const targetId of targetBatchIds) {
+    await writeAuditLog({
+      userId: session.user.id,
+      aksi: "SEND_CERT_BATCH_WHATSAPP",
+      entitasType: "cert_batch",
+      entitasId: targetId,
+      detail: {
+        recipientPhone: parsed.data.recipientPhone,
+        recipientName: parsed.data.recipientName ?? null,
+        messageId: result.messageId,
+        batchCount: targetBatchIds.length,
+      },
+    });
+    revalidatePath(`/sertifikat/nomor/${targetId}`);
+  }
 
   return { ok: true as const, messageId: result.messageId };
 }
@@ -1100,4 +1161,480 @@ export async function getBatchesForShare(batchIds: string[]): Promise<BatchDetai
     ...batch,
     items: itemsByBatch.get(batch.id) ?? [],
   }));
+}
+
+export async function deleteBatch(batchId: string) {
+  const session = await requirePermission("sertifikat", "configure");
+  const parsedId = idSchema.parse(batchId);
+
+  const txResult = await db.transaction(async (tx) => {
+    const [batch] = await tx
+      .select({
+        id: certificateBatches.id,
+        angkatan: certificateBatches.angkatan,
+        quantityRequested: certificateBatches.quantityRequested,
+        firstCertificateNumber: certificateBatches.firstCertificateNumber,
+        lastCertificateNumber: certificateBatches.lastCertificateNumber,
+        status: certificateBatches.status,
+      })
+      .from(certificateBatches)
+      .where(eq(certificateBatches.id, parsedId))
+      .limit(1);
+
+    if (!batch) {
+      return null;
+    }
+
+    const [batchMaxRow] = await tx
+      .select({ maxSerial: max(certificateItems.serialNumber) })
+      .from(certificateItems)
+      .where(eq(certificateItems.batchId, parsedId));
+
+    const deletedMaxSerial = batchMaxRow?.maxSerial ?? null;
+    const currentLastSerial = await getLastSerial(tx, true);
+
+    await tx.delete(certificateBatches).where(eq(certificateBatches.id, parsedId));
+
+    let rolledBackTo: number | undefined;
+    if (deletedMaxSerial !== null && deletedMaxSerial >= currentLastSerial) {
+      const [remainingMaxRow] = await tx
+        .select({ maxSerial: max(certificateItems.serialNumber) })
+        .from(certificateItems);
+      const nextLastSerial = remainingMaxRow?.maxSerial ?? 0;
+      await setLastSerial(nextLastSerial, tx);
+      rolledBackTo = nextLastSerial;
+    }
+
+    return { batch, rolledBackTo };
+  });
+
+  if (!txResult) {
+    return { ok: false as const, error: "Batch tidak ditemukan." };
+  }
+
+  const { batch, rolledBackTo } = txResult;
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "DELETE_CERT_BATCH",
+    entitasType: "cert_batch",
+    entitasId: parsedId,
+    detail: {
+      angkatan: batch.angkatan,
+      quantityRequested: batch.quantityRequested,
+      firstCertificateNumber: batch.firstCertificateNumber,
+      lastCertificateNumber: batch.lastCertificateNumber,
+      status: batch.status,
+      rolledBackTo: rolledBackTo ?? null,
+    },
+  });
+
+  revalidatePath("/sertifikat/nomor");
+  revalidatePath("/sertifikat/nomor/generate");
+  revalidatePath(`/sertifikat/nomor/${parsedId}`);
+
+  return { ok: true as const, rolledBackTo };
+}
+
+const bulkBatchItemSchema = z.object({
+  kelasId: z.string().min(1, "Kelas wajib dipilih."),
+  quantity: z.number().int().min(1, "Jumlah minimal 1.").max(1000, "Maksimal 1000 per batch."),
+  useCustomAngkatanFormat: z.boolean().default(false),
+  overrideAngkatan: z.number().int().min(1).max(999).optional(),
+  overrideCertificateClassCode: z.enum(["01", "02", "03"]).optional(),
+});
+
+const generateBulkSchema = z.object({
+  items: z.array(bulkBatchItemSchema).min(1, "Minimal 1 kelas harus dipilih.").max(20, "Maksimal 20 kelas sekaligus."),
+  notes: z.string().trim().max(1000).optional(),
+});
+
+export async function generateBulkBatches(input: unknown) {
+  const session = await requirePermission("sertifikat", "manage");
+
+  const parsed = generateBulkSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data bulk generate tidak valid.",
+    };
+  }
+
+  try {
+    const createdBatchIds: string[] = [];
+    let currentSerial = await getLastSerial();
+    const overallStart = currentSerial + 1;
+
+    for (const item of parsed.data.items) {
+      let [kelas] = await db
+        .select({
+          id: kelasPelatihan.id,
+          namaKelas: kelasPelatihan.namaKelas,
+          programId: kelasPelatihan.programId,
+          programName: programs.name,
+          programCode: programs.code,
+          angkatan: kelasPelatihan.angkatan,
+          certificateClassCode: kelasPelatihan.certificateClassCode,
+        })
+        .from(kelasPelatihan)
+        .innerJoin(programs, eq(kelasPelatihan.programId, programs.id))
+        .where(eq(kelasPelatihan.id, item.kelasId))
+        .limit(1);
+
+      if (!kelas) {
+        return { ok: false as const, error: "Salah satu kelas pelatihan tidak ditemukan." };
+      }
+
+      if (
+        (!kelas.angkatan && item.overrideAngkatan) ||
+        (!kelas.certificateClassCode && item.overrideCertificateClassCode)
+      ) {
+        const [updated] = await db
+          .update(kelasPelatihan)
+          .set({
+            angkatan: kelas.angkatan ?? item.overrideAngkatan,
+            certificateClassCode:
+              kelas.certificateClassCode ?? item.overrideCertificateClassCode,
+            updatedAt: new Date(),
+          })
+          .where(eq(kelasPelatihan.id, kelas.id))
+          .returning({
+            angkatan: kelasPelatihan.angkatan,
+            certificateClassCode: kelasPelatihan.certificateClassCode,
+          });
+        if (updated) {
+          kelas = {
+            ...kelas,
+            angkatan: updated.angkatan,
+            certificateClassCode: updated.certificateClassCode,
+          };
+        }
+      }
+
+      if (!kelas.angkatan || !kelas.certificateClassCode) {
+        return {
+          ok: false as const,
+          error: `Kelas "${kelas.namaKelas}" belum punya angkatan atau kode kelas sertifikat.`,
+        };
+      }
+
+      const program = await getOrCreateCertificateProgram({
+        name: kelas.programName,
+        code: kelas.programCode,
+      });
+      const classType = await getOrCreateCertificateClassType(kelas.certificateClassCode);
+
+      const startSerial = currentSerial + 1;
+      const endSerial = startSerial + item.quantity - 1;
+      const numberPrefix = `${formatAngkatanPrefix(kelas.angkatan, item.useCustomAngkatanFormat)}${kelas.certificateClassCode}`;
+      const firstNumber = `${numberPrefix}.${startSerial}`;
+      const lastNumber = `${numberPrefix}.${endSerial}`;
+
+      const [batch] = await db
+        .insert(certificateBatches)
+        .values({
+          programId: program.id,
+          classTypeId: classType.id,
+          kelasId: kelas.id,
+          angkatan: kelas.angkatan,
+          quantityRequested: item.quantity,
+          firstCertificateNumber: firstNumber,
+          lastCertificateNumber: lastNumber,
+          notes: parsed.data.notes || null,
+          status: "active",
+          createdBy: session.user.id,
+          updatedAt: new Date(),
+        })
+        .returning();
+
+      if (!batch) throw new Error("Gagal membuat batch.");
+
+      const itemValues = [];
+      for (let s = startSerial; s <= endSerial; s++) {
+        itemValues.push({
+          batchId: batch.id,
+          fullNumber: `${numberPrefix}.${s}`,
+          angkatan: kelas.angkatan,
+          classTypeCode: kelas.certificateClassCode,
+          serialNumber: s,
+          status: "active" as const,
+        });
+      }
+
+      const CHUNK_SIZE = 500;
+      for (let i = 0; i < itemValues.length; i += CHUNK_SIZE) {
+        await db.insert(certificateItems).values(itemValues.slice(i, i + CHUNK_SIZE));
+      }
+
+      currentSerial = endSerial;
+      createdBatchIds.push(batch.id);
+
+      await writeAuditLog({
+        userId: session.user.id,
+        aksi: "GENERATE_CERT_BATCH",
+        entitasType: "cert_batch",
+        entitasId: batch.id,
+        detail: {
+          bulk: true,
+          kelasId: kelas.id,
+          kelasName: kelas.namaKelas,
+          angkatan: kelas.angkatan,
+          quantity: item.quantity,
+          firstNumber,
+          lastNumber,
+          startSerial,
+          endSerial,
+        },
+      });
+    }
+
+    await setLastSerial(currentSerial);
+
+    revalidatePath("/sertifikat/nomor");
+    revalidatePath("/sertifikat/nomor/generate");
+
+    const batches = await getBatchesForShare(createdBatchIds);
+    return {
+      ok: true as const,
+      data: {
+        batches,
+        startSerial: overallStart,
+        endSerial: currentSerial,
+      },
+    };
+  } catch (err) {
+    console.error("[generateBulkBatches]", err);
+    return {
+      ok: false as const,
+      error: "Terjadi kesalahan saat generate bulk batch. Pastikan tidak ada nomor duplikat.",
+    };
+  }
+}
+
+// ─── Action: Riwayat Pengiriman WhatsApp per Batch ────────────────────────────
+
+export type BatchWhatsappLogRow = {
+  id: number;
+  recipientPhone: string;
+  recipientName: string | null;
+  sentByName: string | null;
+  batchCount: number;
+  sentAt: Date | null;
+};
+
+export async function getBatchWhatsappLogs(
+  batchId: string,
+): Promise<BatchWhatsappLogRow[]> {
+  await requirePermission("sertifikat", "manage");
+  const parsedId = idSchema.parse(batchId);
+
+  const rows = await db
+    .select({
+      id: auditLog.id,
+      detail: auditLog.detail,
+      sentByName: users.namaLengkap,
+      sentAt: auditLog.createdAt,
+    })
+    .from(auditLog)
+    .leftJoin(users, eq(auditLog.userId, users.id))
+    .where(
+      and(
+        eq(auditLog.entitasType, "cert_batch"),
+        eq(auditLog.entitasId, parsedId),
+        eq(auditLog.aksi, "SEND_CERT_BATCH_WHATSAPP"),
+      ),
+    )
+    .orderBy(desc(auditLog.createdAt))
+    .limit(20);
+
+  return rows.map((row) => {
+    const detail = (row.detail ?? {}) as Record<string, unknown>;
+    return {
+      id: row.id,
+      recipientPhone: String(detail.recipientPhone ?? "-"),
+      recipientName:
+        typeof detail.recipientName === "string" && detail.recipientName
+          ? detail.recipientName
+          : null,
+      sentByName: row.sentByName ?? null,
+      batchCount: typeof detail.batchCount === "number" ? detail.batchCount : 1,
+      sentAt: row.sentAt ?? null,
+    };
+  });
+}
+
+// ─── Action: Import Data Historis ─────────────────────────────────────────────
+
+const historicalImportRowSchema = z
+  .object({
+    programName: z.string().trim().min(1).max(100),
+    classLabel: z.string().trim().min(1).max(200),
+    angkatan: z.number().int().min(1).max(999),
+    classTypeCode: z.string().trim().regex(/^\d{2}$/),
+    prefix: z.string().trim().min(3).max(10),
+    endPrefix: z.string().trim().min(3).max(10).optional(),
+    startSerial: z.number().int().min(1),
+    endSerial: z.number().int().min(1),
+  })
+  .refine((r) => r.endSerial >= r.startSerial, {
+    message: "Serial akhir harus >= serial awal.",
+  })
+  .refine((r) => r.endSerial - r.startSerial + 1 <= 2000, {
+    message: "Maksimal 2000 nomor per baris import.",
+  });
+
+const importHistoricalSchema = z.object({
+  year: z.number().int().min(2000).max(2100),
+  rows: z.array(historicalImportRowSchema).min(1).max(500),
+});
+
+export async function importHistoricalBatches(input: unknown) {
+  const session = await requirePermission("sertifikat", "configure");
+  const parsed = importHistoricalSchema.safeParse(input);
+
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data import tidak valid.",
+    };
+  }
+
+  const { year, rows } = parsed.data;
+  // Set tanggal ke pertengahan tahun agar Rekap Tahunan (extract year) selalu tepat di timezone Jakarta
+  const historicalDate = new Date(Date.UTC(year, 5, 15, 5, 0, 0));
+
+  try {
+    const summary = await db.transaction(async (tx) => {
+      let importedBatches = 0;
+      let importedItems = 0;
+      let skippedItems = 0;
+      let maxImportedSerial = 0;
+
+      const programCache = new Map<string, string>();
+      const classTypeCache = new Map<string, string>();
+
+      for (const row of rows) {
+        let programId = programCache.get(row.programName);
+        if (!programId) {
+          const prog = await getOrCreateCertificateProgram({
+            name: row.programName,
+            code: null,
+          });
+          programId = prog.id;
+          programCache.set(row.programName, programId);
+        }
+
+        let classTypeId = classTypeCache.get(row.classTypeCode);
+        if (!classTypeId) {
+          const ct = await getOrCreateCertificateClassType(row.classTypeCode);
+          classTypeId = ct.id;
+          classTypeCache.set(row.classTypeCode, classTypeId);
+        }
+
+        const candidateNumbers: Array<{
+          fullNumber: string;
+          serialNumber: number;
+        }> = [];
+        for (let s = row.startSerial; s <= row.endSerial; s++) {
+          candidateNumbers.push({
+            fullNumber: `${row.prefix}.${s}`,
+            serialNumber: s,
+          });
+        }
+
+        const existingRows = await tx
+          .select({ fullNumber: certificateItems.fullNumber })
+          .from(certificateItems)
+          .where(
+            inArray(
+              certificateItems.fullNumber,
+              candidateNumbers.map((c) => c.fullNumber),
+            ),
+          );
+        const existingSet = new Set(existingRows.map((e) => e.fullNumber));
+        const newNumbers = candidateNumbers.filter(
+          (c) => !existingSet.has(c.fullNumber),
+        );
+
+        skippedItems += candidateNumbers.length - newNumbers.length;
+        if (newNumbers.length === 0) {
+          continue;
+        }
+
+        const firstNumber = `${row.prefix}.${row.startSerial}`;
+        const lastNumber = `${row.endPrefix ?? row.prefix}.${row.endSerial}`;
+
+        const [batch] = await tx
+          .insert(certificateBatches)
+          .values({
+            programId,
+            classTypeId,
+            kelasId: null,
+            angkatan: row.angkatan,
+            quantityRequested: newNumbers.length,
+            firstCertificateNumber: firstNumber,
+            lastCertificateNumber: lastNumber,
+            notes: `Import historis ${year}: ${row.classLabel}`,
+            status: "active",
+            createdBy: session.user.id,
+            createdAt: historicalDate,
+            updatedAt: historicalDate,
+          })
+          .returning();
+
+        if (!batch) continue;
+
+        const itemValues = newNumbers.map((c) => ({
+          batchId: batch.id,
+          fullNumber: c.fullNumber,
+          angkatan: row.angkatan,
+          classTypeCode: row.classTypeCode,
+          serialNumber: c.serialNumber,
+          status: "active" as const,
+          createdAt: historicalDate,
+        }));
+
+        const CHUNK_SIZE = 500;
+        for (let i = 0; i < itemValues.length; i += CHUNK_SIZE) {
+          await tx
+            .insert(certificateItems)
+            .values(itemValues.slice(i, i + CHUNK_SIZE));
+        }
+
+        importedBatches += 1;
+        importedItems += newNumbers.length;
+        if (row.endSerial > maxImportedSerial) {
+          maxImportedSerial = row.endSerial;
+        }
+      }
+
+      // Jangan pernah memundurkan serial global yang sudah berjalan
+      const currentLastSerial = await getLastSerial(tx, true);
+      if (maxImportedSerial > currentLastSerial) {
+        await setLastSerial(maxImportedSerial, tx);
+      }
+
+      return { importedBatches, importedItems, skippedItems, maxImportedSerial };
+    });
+
+    await writeAuditLog({
+      userId: session.user.id,
+      aksi: "IMPORT_HISTORICAL_CERT_BATCHES",
+      entitasType: "cert_batch",
+      entitasId: String(year),
+      detail: { year, ...summary },
+    });
+
+    revalidatePath("/sertifikat/nomor");
+    revalidatePath("/sertifikat/nomor/generate");
+    revalidatePath("/sertifikat/nomor/rekap");
+
+    return { ok: true as const, data: summary };
+  } catch (err) {
+    console.error("[importHistoricalBatches]", err);
+    return {
+      ok: false as const,
+      error: "Terjadi kesalahan saat mengimpor data historis.",
+    };
+  }
 }

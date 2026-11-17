@@ -7,6 +7,7 @@ import { BatchDetailView } from "@/components/sertifikat/BatchDetailView";
 import { Button } from "@/components/ui/button";
 import {
   getBatch,
+  getBatchWhatsappLogs,
   listStaffWhatsappTargets,
 } from "@/server/actions/sertifikat/nomor/batches";
 import { requirePermission } from "@/server/actions/auth";
@@ -22,10 +23,11 @@ type PageProps = {
 export default async function Page({ params }: PageProps) {
   const { id } = await params;
 
-  const [batch, session, staffTargets] = await Promise.all([
+  const [batch, session, staffTargets, whatsappLogs] = await Promise.all([
     getBatch(id),
     requirePermission("sertifikat", "manage"),
     listStaffWhatsappTargets().catch(() => []),
+    getBatchWhatsappLogs(id).catch(() => []),
   ]);
 
   if (!batch) notFound();
@@ -47,7 +49,12 @@ export default async function Page({ params }: PageProps) {
         </Button>
       </div>
 
-      <BatchDetailView batch={batch} role={userRole} staffTargets={staffTargets} />
+      <BatchDetailView
+        batch={batch}
+        role={userRole}
+        staffTargets={staffTargets}
+        whatsappLogs={whatsappLogs}
+      />
     </PageWrapper>
   );
 }

@@ -12,7 +12,7 @@ import {
   listCertificateClassTypes,
 } from "@/server/actions/sertifikat/nomor/classTypes";
 import { SerialConfigDialog } from "@/components/sertifikat/SerialConfigDialog";
-import { Hash, Layers, CheckCircle2 } from "lucide-react";
+import { Hash, Layers, CheckCircle2, Gauge } from "lucide-react";
 
 export const metadata: Metadata = {
   title: "Penomoran Sertifikat | ARKA",
@@ -36,7 +36,7 @@ export default async function Page() {
       description="Generate dan kelola batch nomor sertifikat formal dengan sistem serial berkesinambungan."
     >
       {/* Stats row */}
-      <div className="grid gap-4 sm:grid-cols-3 mb-6">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-6">
         <div className="rounded-xl border border-border bg-card px-5 py-4 shadow-sm flex items-center gap-4">
           <div className="rounded-lg bg-primary/10 p-2.5">
             <Layers className="h-5 w-5 text-primary" />
@@ -66,31 +66,37 @@ export default async function Page() {
             </p>
           </div>
         </div>
-      </div>
-
-      {serialInfo ? (
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-5 py-3.5 shadow-sm">
-          <div className="text-sm">
-            <span className="text-muted-foreground">Serial global terakhir: </span>
-            <span className="font-mono font-semibold text-foreground">
-              {serialInfo.lastSerialNumber}
-            </span>
-            <span className="ml-2 text-xs text-muted-foreground">
-              (Batch berikutnya mulai dari #{serialInfo.lastSerialNumber + 1})
-            </span>
+        {serialInfo ? (
+          <div className="rounded-xl border border-border bg-card px-5 py-4 shadow-sm flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="rounded-lg bg-amber-500/10 p-2.5 shrink-0">
+                <Gauge className="h-5 w-5 text-amber-600" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs text-muted-foreground">Serial Global</p>
+                <p className="text-2xl font-semibold font-mono">
+                  {serialInfo.lastSerialNumber}
+                </p>
+                <p className="text-[11px] text-muted-foreground truncate">
+                  Berikutnya: #{serialInfo.lastSerialNumber + 1}
+                </p>
+              </div>
+            </div>
+            <SerialConfigDialog
+              lastSerialNumber={serialInfo.lastSerialNumber}
+              maxUsedSerial={serialInfo.maxUsedSerial}
+              triggerLabel="Atur"
+            />
           </div>
-          <SerialConfigDialog
-            lastSerialNumber={serialInfo.lastSerialNumber}
-            maxUsedSerial={serialInfo.maxUsedSerial}
-          />
-        </div>
-      ) : null}
+        ) : null}
+      </div>
 
       <BatchTable
         initialBatches={batches}
         programs={programs}
         classTypes={classTypes}
         staffTargets={staffTargets}
+        canDelete={Boolean(serialInfo)}
       />
     </PageWrapper>
   );
