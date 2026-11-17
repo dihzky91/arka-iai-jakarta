@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { ClipboardList, Eye, Plus, X } from "lucide-react";
+import { ClipboardList, Copy, Eye, Loader2, MessageSquareShare, Plus, X } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -22,7 +24,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { listBatches, type BatchRow } from "@/server/actions/sertifikat/nomor/batches";
+import {
+  getBatchesForShare,
+  listBatches,
+  type BatchDetailRow,
+  type BatchRow,
+  type StaffWhatsappTarget,
+} from "@/server/actions/sertifikat/nomor/batches";
+import { ShareBatchNumbersDialog } from "@/components/sertifikat/ShareBatchNumbersDialog";
 import type { CertificateProgramRow } from "@/server/actions/sertifikat/nomor/programs";
 import type { CertificateClassTypeRow } from "@/server/actions/sertifikat/nomor/classTypes";
 
@@ -65,19 +74,82 @@ interface BatchTableProps {
   initialBatches: BatchRow[];
   programs: CertificateProgramRow[];
   classTypes: CertificateClassTypeRow[];
+  staffTargets?: StaffWhatsappTarget[];
 }
 
 // ─── Komponen ─────────────────────────────────────────────────────────────────
 
-export function BatchTable({ initialBatches, programs, classTypes }: BatchTableProps) {
+export function BatchTable({
+  initialBatches,
+  programs,
+  classTypes,
+  staffTargets = [],
+}: BatchTableProps) {
   const [batches, setBatches] = useState<BatchRow[]>(initialBatches);
   const [programId, setProgramId]     = useState("");
   const [classTypeId, setClassTypeId] = useState("");
   const [status, setStatus]           = useState<BatchRow["status"] | "">("");
   const [angkatan, setAngkatan]       = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [shareBatches, setShareBatches] = useState<BatchDetailRow[]>([]);
+  const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [isPending, startTransition]  = useTransition();
+  const [isShareLoading, startShareTransition] = useTransition();
 
   const hasFilters = programId || classTypeId || status || angkatan;
+  const selectableBatches = batches.filter((b) => b.status !== "cancelled");
+  const allSelectableSelected =
+    selectableBatches.length > 0 &&
+    selectableBatches.every((b) => selectedIds.includes(b.id));
+
+  function toggleSelectAll() {
+    if (allSelectableSelected) {
+      setSelectedIds([]);
+    } else {
+      setSelectedIds(selectableBatches.map((b) => b.id));
+    }
+  }
+
+  function toggleSelectRow(batchId: string) {
+    setSelectedIds((prev) =>
+      prev.includes(batchId)
+        ? prev.filter((id) => id !== batchId)
+        : [...prev, batchId],
+    );
+  }
+
+  function handleCopySelectedNumbers() {
+    if (selectedIds.length === 0) return;
+    startShareTransition(async () => {
+      const details = await getBatchesForShare(selectedIds);
+      const numbers = details.flatMap((b) =>
+        b.items.filter((i) => i.status === "active").map((i) => i.fullNumber),
+      );
+      if (numbers.length === 0) {
+        toast.error("Tidak ada nomor aktif pada batch terpilih.");
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(numbers.join("\n"));
+        toast.success(`${numbers.length} nomor dari ${details.length} batch berhasil disalin.`);
+      } catch {
+        toast.error("Gagal menyalin ke clipboard.");
+      }
+    });
+  }
+
+  function handleOpenShareDialog() {
+    if (selectedIds.length === 0) return;
+    startShareTransition(async () => {
+      const details = await getBatchesForShare(selectedIds);
+      if (details.length === 0) {
+        toast.error("Gagal memuat data batch terpilih.");
+        return;
+      }
+      setShareBatches(details);
+      setShareDialogOpen(true);
+    });
+  }
 
   function fetchBatches(overrides: Record<string, string> = {}) {
     startTransition(async () => {
@@ -201,12 +273,69 @@ export function BatchTable({ initialBatches, programs, classTypes }: BatchTableP
         </div>
       </div>
 
+      {/* Bar aksi multi-pilih */}
+      {selectedIds.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3">
+          <div className="flex items-center gap-2 text-sm">
+            <span className="font-semibold text-primary">
+              {selectedIds.length} batch dipilih
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() => setSelectedIds([])}
+            >
+              Bersihkan
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isShareLoading}
+              onClick={handleCopySelectedNumbers}
+            >
+              {isShareLoading ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Copy className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              Copy Semua Nomor
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={isShareLoading}
+              onClick={handleOpenShareDialog}
+            >
+              {isShareLoading ? (
+                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <MessageSquareShare className="mr-1.5 h-3.5 w-3.5" />
+              )}
+              Template / Kirim WA ({selectedIds.length} Batch)
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {/* Tabel */}
       <div className="rounded-[24px] border border-border/60 bg-card shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
+                <TableHead className="w-10">
+                  <Checkbox
+                    checked={allSelectableSelected}
+                    onCheckedChange={toggleSelectAll}
+                    aria-label="Pilih semua batch aktif"
+                    disabled={selectableBatches.length === 0}
+                  />
+                </TableHead>
                 <TableHead>Tanggal</TableHead>
                 <TableHead>Program</TableHead>
                 <TableHead>Angkatan</TableHead>
@@ -222,13 +351,13 @@ export function BatchTable({ initialBatches, programs, classTypes }: BatchTableP
             <TableBody>
               {isPending ? (
                 <TableRow>
-                  <TableCell colSpan={10} className="py-16 text-center text-muted-foreground">
+                  <TableCell colSpan={11} className="py-16 text-center text-muted-foreground">
                     Memuat data…
                   </TableCell>
                 </TableRow>
               ) : batches.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={10} className="p-4">
+                  <TableCell colSpan={11} className="p-4">
                     <EmptyState
                       icon={ClipboardList}
                       title="Belum ada batch sertifikat"
@@ -252,6 +381,14 @@ export function BatchTable({ initialBatches, programs, classTypes }: BatchTableP
               ) : (
                 batches.map((batch) => (
                   <TableRow key={batch.id} className="hover:bg-muted/30 transition-colors">
+                    <TableCell>
+                      <Checkbox
+                        checked={selectedIds.includes(batch.id)}
+                        onCheckedChange={() => toggleSelectRow(batch.id)}
+                        disabled={batch.status === "cancelled"}
+                        aria-label={`Pilih batch ${batch.programName} angkatan ${batch.angkatan}`}
+                      />
+                    </TableCell>
                     <TableCell className="whitespace-nowrap text-sm">
                       {formatTanggal(batch.createdAt)}
                     </TableCell>
@@ -298,6 +435,14 @@ export function BatchTable({ initialBatches, programs, classTypes }: BatchTableP
           {batches.length} batch ditemukan
         </p>
       )}
+
+      <ShareBatchNumbersDialog
+        batches={shareBatches}
+        staffTargets={staffTargets}
+        open={shareDialogOpen}
+        onOpenChange={setShareDialogOpen}
+        hideTrigger
+      />
     </div>
   );
 }

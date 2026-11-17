@@ -5,7 +5,10 @@ import { ChevronLeft } from "lucide-react";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { BatchDetailView } from "@/components/sertifikat/BatchDetailView";
 import { Button } from "@/components/ui/button";
-import { getBatch } from "@/server/actions/sertifikat/nomor/batches";
+import {
+  getBatch,
+  listStaffWhatsappTargets,
+} from "@/server/actions/sertifikat/nomor/batches";
 import { requirePermission } from "@/server/actions/auth";
 
 export const metadata: Metadata = {
@@ -19,9 +22,10 @@ type PageProps = {
 export default async function Page({ params }: PageProps) {
   const { id } = await params;
 
-  const [batch, session] = await Promise.all([
+  const [batch, session, staffTargets] = await Promise.all([
     getBatch(id),
     requirePermission("sertifikat", "manage"),
+    listStaffWhatsappTargets().catch(() => []),
   ]);
 
   if (!batch) notFound();
@@ -43,7 +47,7 @@ export default async function Page({ params }: PageProps) {
         </Button>
       </div>
 
-      <BatchDetailView batch={batch} role={userRole} />
+      <BatchDetailView batch={batch} role={userRole} staffTargets={staffTargets} />
     </PageWrapper>
   );
 }

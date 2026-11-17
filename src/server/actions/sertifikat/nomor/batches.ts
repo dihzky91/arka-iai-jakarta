@@ -1,6 +1,6 @@
-﻿"use server";
+"use server";
 
-import { and, asc, count, desc, eq, max, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, max, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -22,10 +22,10 @@ import { requirePermission, requireSession } from "../../auth";
 // â”€â”€â”€ Schemas â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 const batchFilterSchema = z.object({
-  programId:   z.string().optional(),
+  programId: z.string().optional(),
   classTypeId: z.string().optional(),
-  angkatan:    z.coerce.number().int().optional(),
-  status:      z.enum(["active", "revised", "cancelled"]).optional(),
+  angkatan: z.coerce.number().int().optional(),
+  status: z.enum(["active", "revised", "cancelled"]).optional(),
 });
 
 const generateSchema = z.object({
@@ -263,24 +263,24 @@ export async function listBatches(filters?: z.infer<typeof batchFilterSchema>): 
 
   const rows = await db
     .select({
-      id:                     certificateBatches.id,
-      kelasId:                certificateBatches.kelasId,
-      kelasName:              kelasPelatihan.namaKelas,
-      kelasMode:              kelasPelatihan.mode,
-      programId:              certificateBatches.programId,
-      programName:            certificatePrograms.name,
-      classTypeId:            certificateBatches.classTypeId,
-      classTypeName:          certificateClassTypes.name,
-      classTypeCode:          certificateClassTypes.code,
-      angkatan:               certificateBatches.angkatan,
-      quantityRequested:      certificateBatches.quantityRequested,
+      id: certificateBatches.id,
+      kelasId: certificateBatches.kelasId,
+      kelasName: kelasPelatihan.namaKelas,
+      kelasMode: kelasPelatihan.mode,
+      programId: certificateBatches.programId,
+      programName: certificatePrograms.name,
+      classTypeId: certificateBatches.classTypeId,
+      classTypeName: certificateClassTypes.name,
+      classTypeCode: certificateClassTypes.code,
+      angkatan: certificateBatches.angkatan,
+      quantityRequested: certificateBatches.quantityRequested,
       firstCertificateNumber: certificateBatches.firstCertificateNumber,
-      lastCertificateNumber:  certificateBatches.lastCertificateNumber,
-      status:                 certificateBatches.status,
-      notes:                  certificateBatches.notes,
-      createdByName:          users.namaLengkap,
-      createdAt:              certificateBatches.createdAt,
-      updatedAt:              certificateBatches.updatedAt,
+      lastCertificateNumber: certificateBatches.lastCertificateNumber,
+      status: certificateBatches.status,
+      notes: certificateBatches.notes,
+      createdByName: users.namaLengkap,
+      createdAt: certificateBatches.createdAt,
+      updatedAt: certificateBatches.updatedAt,
     })
     .from(certificateBatches)
     .innerJoin(certificatePrograms, eq(certificateBatches.programId, certificatePrograms.id))
@@ -289,10 +289,10 @@ export async function listBatches(filters?: z.infer<typeof batchFilterSchema>): 
     .leftJoin(users, eq(certificateBatches.createdBy, users.id))
     .where(
       and(
-        filters?.programId   ? eq(certificateBatches.programId, filters.programId)     : undefined,
+        filters?.programId ? eq(certificateBatches.programId, filters.programId) : undefined,
         filters?.classTypeId ? eq(certificateBatches.classTypeId, filters.classTypeId) : undefined,
-        filters?.angkatan    ? eq(certificateBatches.angkatan, filters.angkatan)       : undefined,
-        filters?.status      ? eq(certificateBatches.status, filters.status)           : undefined,
+        filters?.angkatan ? eq(certificateBatches.angkatan, filters.angkatan) : undefined,
+        filters?.status ? eq(certificateBatches.status, filters.status) : undefined,
       ),
     )
     .orderBy(desc(certificateBatches.createdAt));
@@ -306,24 +306,24 @@ export async function getBatch(id: string): Promise<BatchDetailRow | null> {
 
   const rows = await db
     .select({
-      id:                     certificateBatches.id,
-      kelasId:                certificateBatches.kelasId,
-      kelasName:              kelasPelatihan.namaKelas,
-      kelasMode:              kelasPelatihan.mode,
-      programId:              certificateBatches.programId,
-      programName:            certificatePrograms.name,
-      classTypeId:            certificateBatches.classTypeId,
-      classTypeName:          certificateClassTypes.name,
-      classTypeCode:          certificateClassTypes.code,
-      angkatan:               certificateBatches.angkatan,
-      quantityRequested:      certificateBatches.quantityRequested,
+      id: certificateBatches.id,
+      kelasId: certificateBatches.kelasId,
+      kelasName: kelasPelatihan.namaKelas,
+      kelasMode: kelasPelatihan.mode,
+      programId: certificateBatches.programId,
+      programName: certificatePrograms.name,
+      classTypeId: certificateBatches.classTypeId,
+      classTypeName: certificateClassTypes.name,
+      classTypeCode: certificateClassTypes.code,
+      angkatan: certificateBatches.angkatan,
+      quantityRequested: certificateBatches.quantityRequested,
       firstCertificateNumber: certificateBatches.firstCertificateNumber,
-      lastCertificateNumber:  certificateBatches.lastCertificateNumber,
-      status:                 certificateBatches.status,
-      notes:                  certificateBatches.notes,
-      createdByName:          users.namaLengkap,
-      createdAt:              certificateBatches.createdAt,
-      updatedAt:              certificateBatches.updatedAt,
+      lastCertificateNumber: certificateBatches.lastCertificateNumber,
+      status: certificateBatches.status,
+      notes: certificateBatches.notes,
+      createdByName: users.namaLengkap,
+      createdAt: certificateBatches.createdAt,
+      updatedAt: certificateBatches.updatedAt,
     })
     .from(certificateBatches)
     .innerJoin(certificatePrograms, eq(certificateBatches.programId, certificatePrograms.id))
@@ -338,11 +338,11 @@ export async function getBatch(id: string): Promise<BatchDetailRow | null> {
 
   const items = await db
     .select({
-      id:           certificateItems.id,
-      fullNumber:   certificateItems.fullNumber,
+      id: certificateItems.id,
+      fullNumber: certificateItems.fullNumber,
       serialNumber: certificateItems.serialNumber,
-      status:       certificateItems.status,
-      createdAt:    certificateItems.createdAt,
+      status: certificateItems.status,
+      createdAt: certificateItems.createdAt,
     })
     .from(certificateItems)
     .where(eq(certificateItems.batchId, parsedId))
@@ -365,13 +365,13 @@ export async function generateBatch(data: unknown) {
   try {
     let kelas:
       | {
-          id: string;
-          namaKelas: string;
-          angkatan: number | null;
-          certificateClassCode: string | null;
-          programName: string;
-          programCode: string;
-        }
+        id: string;
+        namaKelas: string;
+        angkatan: number | null;
+        certificateClassCode: string | null;
+        programName: string;
+        programCode: string;
+      }
       | undefined;
 
     if (parsed.sourceMode === "manual") {
@@ -509,7 +509,7 @@ export async function generateBatch(data: unknown) {
     // 2. Format nomor: default 3-digit, bisa override per batch untuk case khusus
     const numberPrefix = `${formatAngkatanPrefix(angkatan, useCustomAngkatanFormat)}${classTypeCode}`;
     const firstNumber = `${numberPrefix}.${startSerial}`;
-    const lastNumber  = `${numberPrefix}.${endSerial}`;
+    const lastNumber = `${numberPrefix}.${endSerial}`;
 
     // 3. Insert batch
     const [batch] = await db
@@ -521,7 +521,7 @@ export async function generateBatch(data: unknown) {
         angkatan,
         quantityRequested: quantity,
         firstCertificateNumber: firstNumber,
-        lastCertificateNumber:  lastNumber,
+        lastCertificateNumber: lastNumber,
         notes: notes || null,
         status: "active",
         createdBy: session.user.id,
@@ -535,12 +535,12 @@ export async function generateBatch(data: unknown) {
     const itemValues = [];
     for (let i = startSerial; i <= endSerial; i++) {
       itemValues.push({
-        batchId:       batch.id,
-        fullNumber:    `${numberPrefix}.${i}`,
+        batchId: batch.id,
+        fullNumber: `${numberPrefix}.${i}`,
         angkatan,
         classTypeCode,
-        serialNumber:  i,
-        status:        "active" as const,
+        serialNumber: i,
+        status: "active" as const,
       });
     }
 
@@ -660,7 +660,7 @@ export async function updateBatchQuantity(rawData: unknown) {
 
     const remaining = batchItems.slice(0, newQuantity);
     const firstItem = remaining[0];
-    const lastItem  = remaining[remaining.length - 1];
+    const lastItem = remaining[remaining.length - 1];
 
     if (!firstItem || !lastItem) {
       return { ok: false as const, error: "Gagal menghitung sisa items." };
@@ -670,9 +670,9 @@ export async function updateBatchQuantity(rawData: unknown) {
     await db
       .update(certificateBatches)
       .set({
-        quantityRequested:      newQuantity,
+        quantityRequested: newQuantity,
         firstCertificateNumber: firstItem.fullNumber,
-        lastCertificateNumber:  lastItem.fullNumber,
+        lastCertificateNumber: lastItem.fullNumber,
         status: "revised",
         updatedAt: new Date(),
       })
@@ -709,11 +709,11 @@ export async function updateBatchQuantity(rawData: unknown) {
     for (let i = startSerial; i <= endSerial; i++) {
       newItems.push({
         batchId,
-        fullNumber:    `${numberPrefix}.${i}`,
+        fullNumber: `${numberPrefix}.${i}`,
         angkatan: batchMeta.angkatan,
         classTypeCode: batchMeta.classTypeCode,
-        serialNumber:  i,
-        status:        "active" as const,
+        serialNumber: i,
+        status: "active" as const,
       });
     }
 
@@ -799,10 +799,10 @@ export async function exportBatchToCsv(id: string): Promise<
 
   const [batch] = await db
     .select({
-      id:                     certificateBatches.id,
+      id: certificateBatches.id,
       firstCertificateNumber: certificateBatches.firstCertificateNumber,
-      programName:            certificatePrograms.name,
-      angkatan:               certificateBatches.angkatan,
+      programName: certificatePrograms.name,
+      angkatan: certificateBatches.angkatan,
     })
     .from(certificateBatches)
     .innerJoin(certificatePrograms, eq(certificateBatches.programId, certificatePrograms.id))
@@ -813,9 +813,9 @@ export async function exportBatchToCsv(id: string): Promise<
 
   const items = await db
     .select({
-      fullNumber:   certificateItems.fullNumber,
+      fullNumber: certificateItems.fullNumber,
       serialNumber: certificateItems.serialNumber,
-      status:       certificateItems.status,
+      status: certificateItems.status,
     })
     .from(certificateItems)
     .where(
@@ -859,10 +859,10 @@ export async function getYearlyStats(year: number): Promise<YearlyStats> {
 
   const [stats] = await db
     .select({
-      totalActive:    sql<number>`count(*) filter (where ${certificateItems.status} = 'active')::int`,
+      totalActive: sql<number>`count(*) filter (where ${certificateItems.status} = 'active')::int`,
       totalCancelled: sql<number>`count(*) filter (where ${certificateItems.status} = 'cancelled')::int`,
-      firstSerial:    sql<number | null>`min(${certificateItems.serialNumber}) filter (where ${certificateItems.status} = 'active')`,
-      lastSerial:     sql<number | null>`max(${certificateItems.serialNumber}) filter (where ${certificateItems.status} = 'active')`,
+      firstSerial: sql<number | null>`min(${certificateItems.serialNumber}) filter (where ${certificateItems.status} = 'active')`,
+      lastSerial: sql<number | null>`max(${certificateItems.serialNumber}) filter (where ${certificateItems.status} = 'active')`,
     })
     .from(certificateItems)
     .innerJoin(certificateBatches, eq(certificateItems.batchId, certificateBatches.id))
@@ -872,10 +872,10 @@ export async function getYearlyStats(year: number): Promise<YearlyStats> {
 
   return {
     year,
-    totalActive:    stats?.totalActive    ?? 0,
+    totalActive: stats?.totalActive ?? 0,
     totalCancelled: stats?.totalCancelled ?? 0,
-    firstSerial:    stats?.firstSerial    ?? null,
-    lastSerial:     stats?.lastSerial     ?? null,
+    firstSerial: stats?.firstSerial ?? null,
+    lastSerial: stats?.lastSerial ?? null,
   };
 }
 
@@ -884,10 +884,10 @@ export async function getYearlyProgramStats(year: number): Promise<YearlyProgram
 
   const rows = await db
     .select({
-      programName:   certificatePrograms.name,
+      programName: certificatePrograms.name,
       classTypeName: certificateClassTypes.name,
       classTypeCode: certificateClassTypes.code,
-      activeCount:    sql<number>`count(*) filter (where ${certificateItems.status} = 'active')::int`,
+      activeCount: sql<number>`count(*) filter (where ${certificateItems.status} = 'active')::int`,
       cancelledCount: sql<number>`count(*) filter (where ${certificateItems.status} = 'cancelled')::int`,
     })
     .from(certificateItems)
@@ -923,15 +923,181 @@ export async function getCertDashboardStats(): Promise<CertDashboardStats> {
 
   const [stats] = await db
     .select({
-      totalBatches:  sql<number>`count(*)::int`,
+      totalBatches: sql<number>`count(*)::int`,
       activeBatches: sql<number>`count(*) filter (where ${certificateBatches.status} = 'active')::int`,
       totalCertificates: sql<number>`coalesce(sum(${certificateBatches.quantityRequested}), 0)::int`,
     })
     .from(certificateBatches);
 
   return {
-    totalBatches:      stats?.totalBatches      ?? 0,
-    activeBatches:     stats?.activeBatches     ?? 0,
+    totalBatches: stats?.totalBatches ?? 0,
+    activeBatches: stats?.activeBatches ?? 0,
     totalCertificates: stats?.totalCertificates ?? 0,
   };
+}
+
+
+// ─── Action: Kirim Nomor Batch via WhatsApp ───────────────────────────────────
+
+export type StaffWhatsappTarget = {
+  id: string;
+  name: string;
+  noHp: string;
+};
+
+const sendBatchWhatsappSchema = z.object({
+  batchId: z.string().min(1, "ID batch tidak valid."),
+  recipientPhone: z
+    .string()
+    .trim()
+    .min(8, "Nomor WhatsApp minimal 8 digit.")
+    .max(30, "Nomor WhatsApp terlalu panjang."),
+  recipientName: z.string().trim().max(200).optional(),
+  message: z.string().trim().min(1, "Pesan tidak boleh kosong.").max(5000),
+});
+
+export async function listStaffWhatsappTargets(): Promise<StaffWhatsappTarget[]> {
+  await requirePermission("sertifikat", "manage");
+
+  const rows = await db
+    .select({
+      id: users.id,
+      name: users.name,
+      noHp: users.noHp,
+    })
+    .from(users)
+    .where(and(eq(users.status, "active"), isNotNull(users.noHp)))
+    .orderBy(asc(users.name));
+
+  return rows
+    .filter((row): row is StaffWhatsappTarget => Boolean(row.noHp?.trim()))
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      noHp: row.noHp.trim(),
+    }));
+}
+
+export async function sendBatchNumbersWhatsapp(input: {
+  batchId: string;
+  recipientPhone: string;
+  recipientName?: string;
+  message: string;
+}) {
+  const session = await requirePermission("sertifikat", "manage");
+  const parsed = sendBatchWhatsappSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data pengiriman tidak valid.",
+    };
+  }
+
+  const { getSystemSettings } = await import("@/server/actions/systemSettings");
+  const settings = await getSystemSettings();
+  if (!settings.whatsappBotEnabled) {
+    return {
+      ok: false as const,
+      error:
+        "WhatsApp Bot sedang dinonaktifkan di pengaturan sistem. Gunakan tombol Copy Pesan atau Buka wa.me.",
+    };
+  }
+
+  const { sendWhatsAppMessage } = await import("@/lib/whatsapp/sender");
+  const result = await sendWhatsAppMessage(
+    parsed.data.recipientPhone,
+    parsed.data.message,
+  );
+
+  if (!result.ok) {
+    return { ok: false as const, error: result.error };
+  }
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "SEND_CERT_BATCH_WHATSAPP",
+    entitasType: "cert_batch",
+    entitasId: parsed.data.batchId,
+    detail: {
+      recipientPhone: parsed.data.recipientPhone,
+      recipientName: parsed.data.recipientName ?? null,
+      messageId: result.messageId,
+    },
+  });
+
+  return { ok: true as const, messageId: result.messageId };
+}
+
+export async function getBatchesForShare(batchIds: string[]): Promise<BatchDetailRow[]> {
+  await requirePermission("sertifikat", "manage");
+
+  const uniqueIds = Array.from(new Set(batchIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return [];
+
+  const batchRows = await db
+    .select({
+      id:                     certificateBatches.id,
+      kelasId:                certificateBatches.kelasId,
+      kelasName:              kelasPelatihan.namaKelas,
+      kelasMode:              kelasPelatihan.mode,
+      programId:              certificateBatches.programId,
+      programName:            certificatePrograms.name,
+      classTypeId:            certificateBatches.classTypeId,
+      classTypeName:          certificateClassTypes.name,
+      classTypeCode:          certificateClassTypes.code,
+      angkatan:               certificateBatches.angkatan,
+      quantityRequested:      certificateBatches.quantityRequested,
+      firstCertificateNumber: certificateBatches.firstCertificateNumber,
+      lastCertificateNumber:  certificateBatches.lastCertificateNumber,
+      status:                 certificateBatches.status,
+      notes:                  certificateBatches.notes,
+      createdByName:          users.namaLengkap,
+      createdAt:              certificateBatches.createdAt,
+      updatedAt:              certificateBatches.updatedAt,
+    })
+    .from(certificateBatches)
+    .innerJoin(certificatePrograms, eq(certificateBatches.programId, certificatePrograms.id))
+    .innerJoin(certificateClassTypes, eq(certificateBatches.classTypeId, certificateClassTypes.id))
+    .leftJoin(kelasPelatihan, eq(certificateBatches.kelasId, kelasPelatihan.id))
+    .leftJoin(users, eq(certificateBatches.createdBy, users.id))
+    .where(inArray(certificateBatches.id, uniqueIds))
+    .orderBy(asc(certificateBatches.createdAt));
+
+  if (batchRows.length === 0) return [];
+
+  const items = await db
+    .select({
+      id:           certificateItems.id,
+      batchId:      certificateItems.batchId,
+      fullNumber:   certificateItems.fullNumber,
+      serialNumber: certificateItems.serialNumber,
+      status:       certificateItems.status,
+      createdAt:    certificateItems.createdAt,
+    })
+    .from(certificateItems)
+    .where(
+      and(
+        inArray(certificateItems.batchId, uniqueIds),
+        eq(certificateItems.status, "active"),
+      ),
+    )
+    .orderBy(asc(certificateItems.serialNumber));
+
+  const itemsByBatch = new Map<string, BatchItemRow[]>();
+  for (const item of items) {
+    const list = itemsByBatch.get(item.batchId) ?? [];
+    list.push({
+      id: item.id,
+      fullNumber: item.fullNumber,
+      serialNumber: item.serialNumber,
+      status: item.status,
+      createdAt: item.createdAt,
+    });
+    itemsByBatch.set(item.batchId, list);
+  }
+
+  return batchRows.map((batch) => ({
+    ...batch,
+    items: itemsByBatch.get(batch.id) ?? [],
+  }));
 }

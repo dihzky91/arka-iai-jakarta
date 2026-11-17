@@ -4,6 +4,8 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import {
   Ban,
+  Check,
+  Copy,
   Download,
   Hash,
   Pencil,
@@ -19,8 +21,14 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { cancelBatch, exportBatchToCsv, type BatchDetailRow } from "@/server/actions/sertifikat/nomor/batches";
+import {
+  cancelBatch,
+  exportBatchToCsv,
+  type BatchDetailRow,
+  type StaffWhatsappTarget,
+} from "@/server/actions/sertifikat/nomor/batches";
 import { BatchQuantityEditor } from "./BatchQuantityEditor";
+import { ShareBatchNumbersDialog } from "./ShareBatchNumbersDialog";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -110,17 +118,43 @@ function downloadCsv(rows: { "No.": number; "Nomor Sertifikat": string; "Serial 
 interface BatchDetailViewProps {
   batch: BatchDetailRow;
   role: string;
+  staffTargets?: StaffWhatsappTarget[];
 }
 
 // ─── Komponen ─────────────────────────────────────────────────────────────────
 
-export function BatchDetailView({ batch, role }: BatchDetailViewProps) {
+export function BatchDetailView({
+  batch,
+  role,
+  staffTargets = [],
+}: BatchDetailViewProps) {
   const [batchData, setBatchData]    = useState<BatchDetailRow>(batch);
   const [editorOpen, setEditorOpen]  = useState(false);
+  const [copiedAll, setCopiedAll]    = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const isAdmin = role === "admin";
   const activeCount = batchData.items.filter((i) => i.status === "active").length;
+
+  async function handleCopyNumbers() {
+    const activeNumbers = batchData.items
+      .filter((item) => item.status === "active")
+      .map((item) => item.fullNumber);
+
+    if (activeNumbers.length === 0) {
+      toast.error("Tidak ada nomor aktif untuk disalin.");
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(activeNumbers.join("\n"));
+      setCopiedAll(true);
+      toast.success(`${activeNumbers.length} nomor sertifikat berhasil disalin.`);
+      setTimeout(() => setCopiedAll(false), 2000);
+    } catch {
+      toast.error("Gagal menyalin ke clipboard.");
+    }
+  }
 
   function handleExportCsv() {
     startTransition(async () => {
@@ -203,6 +237,23 @@ export function BatchDetailView({ batch, role }: BatchDetailViewProps) {
 
           {/* Tombol aksi */}
           <div className="flex flex-wrap gap-2 pt-2">
+            <Button
+              variant="outline"
+              onClick={handleCopyNumbers}
+              disabled={isPending || activeCount === 0 || batchData.status === "cancelled"}
+            >
+              {copiedAll ? (
+                <Check className="h-4 w-4 mr-2 text-green-600" />
+              ) : (
+                <Copy className="h-4 w-4 mr-2" />
+              )}
+              {copiedAll ? "Nomor Tersalin" : "Copy Nomor"}
+            </Button>
+            <ShareBatchNumbersDialog
+              batch={batchData}
+              staffTargets={staffTargets}
+              disabled={isPending || activeCount === 0 || batchData.status === "cancelled"}
+            />
             <Button
               variant="outline"
               onClick={handleExportCsv}

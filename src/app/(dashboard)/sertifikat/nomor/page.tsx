@@ -4,6 +4,7 @@ import { BatchTable } from "@/components/sertifikat/BatchTable";
 import {
   listBatches,
   getCertDashboardStats,
+  listStaffWhatsappTargets,
 } from "@/server/actions/sertifikat/nomor/batches";
 import { listCertificatePrograms } from "@/server/actions/sertifikat/nomor/programs";
 import {
@@ -20,12 +21,13 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const [batches, programs, classTypes, stats, serialInfo] = await Promise.all([
+  const [batches, programs, classTypes, stats, serialInfo, staffTargets] = await Promise.all([
     listBatches(),
     listCertificatePrograms(),
     listCertificateClassTypes(),
     getCertDashboardStats(),
     getSerialConfig().catch(() => null),
+    listStaffWhatsappTargets().catch(() => []),
   ]);
 
   return (
@@ -88,6 +90,7 @@ export default async function Page() {
         initialBatches={batches}
         programs={programs}
         classTypes={classTypes}
+        staffTargets={staffTargets}
       />
     </PageWrapper>
   );
