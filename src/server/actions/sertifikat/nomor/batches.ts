@@ -962,12 +962,12 @@ export async function listStaffWhatsappTargets(): Promise<StaffWhatsappTarget[]>
   const rows = await db
     .select({
       id: users.id,
-      name: users.name,
+      name: users.namaLengkap,
       noHp: users.noHp,
     })
     .from(users)
-    .where(and(eq(users.status, "active"), isNotNull(users.noHp)))
-    .orderBy(asc(users.name));
+    .where(and(eq(users.isActive, true), isNotNull(users.noHp)))
+    .orderBy(asc(users.namaLengkap));
 
   return rows
     .filter((row): row is StaffWhatsappTarget => Boolean(row.noHp?.trim()))
