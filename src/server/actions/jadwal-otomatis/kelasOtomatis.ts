@@ -56,6 +56,7 @@ export type KelasOtomatisRow = {
   financeWhatsappNumberOverride: string | null;
   status: string;
   totalSessions: number;
+  hasJadwalUjian: boolean;
   createdAt: Date;
 };
 
@@ -303,6 +304,10 @@ export async function listKelasOtomatis(
         sql<number>`COALESCE((SELECT COUNT(*) FROM ${classSessions} WHERE ${classSessions.kelasId} = ${kelasPelatihan.id})::int, 0)`.as(
           "total_sessions",
         ),
+      hasJadwalUjian: sql<boolean>`EXISTS (
+        SELECT 1 FROM ${kelasUjian}
+        WHERE ${kelasUjian.kelasPelatihanId} = ${kelasPelatihan.id}
+      )`.as("has_jadwal_ujian"),
       createdAt: kelasPelatihan.createdAt,
     })
     .from(kelasPelatihan)

@@ -554,6 +554,6 @@ export async function logHonorariumBatchPdfExport(
     payload: { fileName: parsed.fileName },
   });
 
-  revalidatePath(`/jadwal-otomatis/honorarium/${parsed.batchId}`);
+  revalidatePath(`/keuangan/honorarium/pengajuan/${parsed.batchId}`);
   return { ok: true as const };
 }

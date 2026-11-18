@@ -9,12 +9,11 @@ import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
  * Call this after any batch mutation to ensure UI consistency.
  */
 export async function revalidateHonorariumPaths(batchId?: string) {
-  revalidatePath("/jadwal-otomatis/honorarium");
+  revalidatePath("/keuangan/honorarium/pengajuan");
   revalidatePath("/keuangan");
   revalidatePath("/keuangan/honorarium");
 
   if (batchId) {
-    revalidatePath(`/jadwal-otomatis/honorarium/${batchId}`);
     revalidatePath(`/keuangan/honorarium/${batchId}`);
   }
 

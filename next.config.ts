@@ -41,6 +41,36 @@ const nextConfig: NextConfig = {
 
   // Allow cross-origin requests ke dev server dari origin tepercaya.
   allowedDevOrigins,
+
+  async redirects() {
+    return [
+      {
+        source: "/jadwal-otomatis/honorarium",
+        destination: "/keuangan/honorarium/pengajuan",
+        permanent: true,
+      },
+      {
+        source: "/jadwal-otomatis/honorarium/:batchId",
+        destination: "/keuangan/honorarium/pengajuan/:batchId",
+        permanent: true,
+      },
+      {
+        source: "/jadwal-ujian/materi",
+        destination: "/jadwal-otomatis/master-data?tab=materi-ujian",
+        permanent: true,
+      },
+      {
+        source: "/jadwal-ujian/kelas",
+        destination: "/jadwal-otomatis/master-data?tab=kelas-ujian",
+        permanent: true,
+      },
+      {
+        source: "/jadwal-ujian/pengaturan",
+        destination: "/jadwal-otomatis/master-data?tab=pengaturan-ujian",
+        permanent: true,
+      },
+    ];
+  },
 };
 
 export default nextConfig;

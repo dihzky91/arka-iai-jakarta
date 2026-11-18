@@ -4,31 +4,28 @@ import { Plus, Settings } from "lucide-react";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { Button } from "@/components/ui/button";
 import { KelasOtomatisTable } from "@/components/jadwal-otomatis/KelasOtomatisTable";
+import { KelasRingkasan } from "@/components/jadwal-otomatis/KelasRingkasan";
 import { listKelasOtomatis } from "@/server/actions/jadwal-otomatis/kelasOtomatis";
-import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess } from "@/server/actions/auth";
 
 export const metadata: Metadata = {
-  title: "Jadwal Otomatis | ARKA",
+  title: "Kelas & Sesi | ARKA",
 };
 
 export default async function Page() {
-  const [session, access, data] = await Promise.all([
-    getSession(),
+  const [access, data] = await Promise.all([
     getCurrentUserAccess(),
     listKelasOtomatis(),
   ]);
 
-  const role = access?.role ?? (session?.user as { role?: string } | undefined)?.role;
   const canManage =
     Boolean(access?.isSuperAdmin) ||
-    role === "admin" ||
-    role === "staff" ||
     Boolean(access?.capabilities.includes("jadwal_pelatihan:manage"));
 
   return (
     <PageWrapper
-      title="Jadwal Otomatis Brevet"
-      description="Kelola kelas pelatihan dengan penjadwalan otomatis berdasarkan kurikulum."
+      title="Kelas & Sesi"
+      description="Kelola kelas pelatihan, sesi, dan kesiapan jadwal ujian."
       action={
         canManage ? (
           <>
@@ -48,7 +45,10 @@ export default async function Page() {
         ) : undefined
       }
     >
-      <KelasOtomatisTable initialData={data} canManage={canManage} />
+      <div className="space-y-5">
+        <KelasRingkasan classes={data} />
+        <KelasOtomatisTable initialData={data} canManage={canManage} />
+      </div>
     </PageWrapper>
   );
 }

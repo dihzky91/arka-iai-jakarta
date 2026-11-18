@@ -74,7 +74,7 @@ export async function addHonorariumDeduction(
     },
   });
 
-  revalidatePath(`/jadwal-otomatis/honorarium/${parsed.batchId}`);
+  revalidatePath(`/keuangan/honorarium/pengajuan/${parsed.batchId}`);
   return { ok: true as const, deductionId: id };
 }
 
@@ -116,7 +116,7 @@ export async function removeHonorariumDeduction(
     payload: { deductionId: parsed.deductionId },
   });
 
-  revalidatePath(`/jadwal-otomatis/honorarium/${deduction.batchId}`);
+  revalidatePath(`/keuangan/honorarium/pengajuan/${deduction.batchId}`);
   return { ok: true as const };
 }
 

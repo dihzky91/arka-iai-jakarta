@@ -60,6 +60,7 @@ export async function createMateri(data: MateriCreateInput) {
   });
 
   revalidatePath("/jadwal-ujian");
+  revalidatePath("/jadwal-otomatis/master-data");
   return { ok: true as const, data: row };
 }
 
@@ -84,6 +85,7 @@ export async function updateMateri(data: MateriUpdateInput) {
   });
 
   revalidatePath("/jadwal-ujian");
+  revalidatePath("/jadwal-otomatis/master-data");
   return { ok: true as const, data: row };
 }
 
@@ -107,5 +109,6 @@ export async function deleteMateri(id: string) {
   });
 
   revalidatePath("/jadwal-ujian");
+  revalidatePath("/jadwal-otomatis/master-data");
   return { ok: true as const };
 }

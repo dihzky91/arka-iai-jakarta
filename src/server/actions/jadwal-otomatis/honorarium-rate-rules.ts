@@ -181,7 +181,7 @@ export async function upsertHonorariumRateRule(
     });
   }
 
-  revalidatePath("/jadwal-otomatis/honorarium");
+  revalidatePath("/keuangan/honorarium/pengajuan");
   return { ok: true as const };
 }
 
@@ -196,6 +196,6 @@ export async function removeHonorariumRateRule(id: string) {
     })
     .where(eq(honorariumRateRules.id, id));
 
-  revalidatePath("/jadwal-otomatis/honorarium");
+  revalidatePath("/keuangan/honorarium/pengajuan");
   return { ok: true as const };
 }

@@ -90,7 +90,7 @@ export function NotifikasiPageClient({ initialData }: NotifikasiPageClientProps)
         disposisi: "/disposisi",
         surat_keluar: "/surat-keluar",
         surat_masuk: "/surat-masuk",
-        honorarium_batch: "/jadwal-otomatis/honorarium",
+        honorarium_batch: "/keuangan/honorarium/pengajuan",
         project: "/projects",
       };
       const baseRoute = routes[notification.entitasType];

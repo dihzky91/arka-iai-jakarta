@@ -94,6 +94,7 @@ export async function createKelas(data: KelasCreateInput) {
   });
 
   revalidatePath("/jadwal-ujian/kelas");
+  revalidatePath("/jadwal-otomatis/master-data");
   return { ok: true as const, data: row };
 }
 
@@ -126,6 +127,7 @@ export async function updateKelas(data: KelasUpdateInput) {
   });
 
   revalidatePath("/jadwal-ujian/kelas");
+  revalidatePath("/jadwal-otomatis/master-data");
   return { ok: true as const, data: row };
 }
 
@@ -156,5 +158,6 @@ export async function deleteKelas(id: string) {
   });
 
   revalidatePath("/jadwal-ujian/kelas");
+  revalidatePath("/jadwal-otomatis/master-data");
   return { ok: true as const };
 }

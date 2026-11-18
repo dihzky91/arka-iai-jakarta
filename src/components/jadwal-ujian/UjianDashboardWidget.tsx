@@ -153,7 +153,7 @@ export function UjianDashboardWidget({ data }: UjianDashboardWidgetProps) {
                 icon={Users}
               />
               <QuickActionButton
-                href="/jadwal-ujian/pengaturan"
+                href="/jadwal-otomatis/master-data?tab=pengaturan-ujian"
                 label="Pengaturan ujian"
                 description="Cek konfigurasi operasional ujian."
                 icon={Settings}

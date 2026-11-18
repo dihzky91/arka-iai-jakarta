@@ -26,6 +26,30 @@ import type { Capability } from "@/lib/rbac/capabilities";
 
 const SIDEBAR_COLLAPSED_KEY = "iai-sidebar-collapsed";
 const EMPTY_CAPABILITIES: Capability[] = [];
+
+function findActiveSectionTitle(
+  sections: NavigationSection[],
+  pathname: string,
+): string | null {
+  let bestTitle: string | null = null;
+  let bestLength = -1;
+
+  for (const section of sections) {
+    for (const item of section.items) {
+      if (
+        pathname === item.href ||
+        pathname.startsWith(`${item.href}/`)
+      ) {
+        if (item.href.length > bestLength) {
+          bestLength = item.href.length;
+          bestTitle = section.title;
+        }
+      }
+    }
+  }
+
+  return bestTitle;
+}
 const MODULE_STRIP_WIDTH = 76;
 const SUBMENU_PANEL_WIDTH = 220;
 
@@ -95,19 +119,18 @@ export function Sidebar({
   // Tier 1 Active Section State
   const [activeSectionTitle, setActiveSectionTitle] = useState<string | null>(() => {
     // Initialize from pathname to avoid flash on refresh
-    const match = visibleSections.find((s) =>
-      s.items.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`))
+    return (
+      findActiveSectionTitle(visibleSections, pathname) ??
+      visibleSections[0]?.title ??
+      null
     );
-    return match?.title ?? visibleSections[0]?.title ?? null;
   });
 
   // Auto-select active section based on pathname
   useEffect(() => {
-    const match = visibleSections.find((s) =>
-      s.items.some((i) => pathname === i.href || pathname.startsWith(`${i.href}/`))
-    );
-    if (match) {
-      setActiveSectionTitle(match.title);
+    const title = findActiveSectionTitle(visibleSections, pathname);
+    if (title) {
+      setActiveSectionTitle(title);
     }
   }, [pathname, visibleSections]);
 

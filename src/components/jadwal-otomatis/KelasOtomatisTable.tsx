@@ -65,19 +65,31 @@ import {
   forceRegenerateSchedule,
   type KelasOtomatisRow,
 } from "@/server/actions/jadwal-otomatis/kelasOtomatis";
-import { APP_TIME_ZONE, parseIsoDateInJakarta } from "@/lib/utils";
+import {
+  APP_TIME_ZONE,
+  getTodayIsoInJakarta,
+  parseIsoDateInJakarta,
+} from "@/lib/utils";
+import {
+  deriveKelasStatus,
+  type DerivedKelasStatus,
+} from "@/lib/jadwal-otomatis/kelas-status";
 
-const STATUS_COLORS: Record<
-  string,
+const DERIVED_STATUS_COLORS: Record<
+  DerivedKelasStatus,
   "default" | "secondary" | "outline" | "destructive" | "success"
 > = {
-  active: "success",
+  draft: "outline",
+  scheduled: "secondary",
+  ongoing: "success",
   completed: "secondary",
   cancelled: "destructive",
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  active: "Aktif",
+const DERIVED_STATUS_LABELS: Record<DerivedKelasStatus, string> = {
+  draft: "Belum Terjadwal",
+  scheduled: "Terjadwal",
+  ongoing: "Berjalan",
   completed: "Selesai",
   cancelled: "Dibatalkan",
 };
@@ -109,6 +121,8 @@ export function KelasOtomatisTable({
   const [filterProgram, setFilterProgram] = useState("__all__");
   const [filterMode, setFilterMode] = useState("__all__");
   const [filterStatus, setFilterStatus] = useState("__all__");
+  const [filterUjian, setFilterUjian] = useState("__all__");
+  const today = useMemo(() => getTodayIsoInJakarta(), []);
   const [regenerateTarget, setRegenerateTarget] =
     useState<KelasOtomatisRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<KelasOtomatisRow | null>(
@@ -117,6 +131,13 @@ export function KelasOtomatisTable({
   const [isDeleting, startDeleteTransition] = useTransition();
   const [editTarget, setEditTarget] = useState<KelasOtomatisRow | null>(null);
   const [isSavingEdit, startEditTransition] = useTransition();
+  const derivedStatusById = useMemo(() => {
+    const map = new Map<string, DerivedKelasStatus>();
+    for (const item of initialData) {
+      map.set(item.id, deriveKelasStatus(item, today));
+    }
+    return map;
+  }, [initialData, today]);
 
   // Start date tab state
   const [editStartDate, setEditStartDate] = useState("");
@@ -425,11 +446,25 @@ export function KelasOtomatisTable({
         ),
       },
       {
-        accessorKey: "status",
+        id: "status",
         header: "Status",
+        cell: ({ row }) => {
+          const status = derivedStatusById.get(row.original.id) ?? "draft";
+          return (
+            <Badge variant={DERIVED_STATUS_COLORS[status]}>
+              {DERIVED_STATUS_LABELS[status]}
+            </Badge>
+          );
+        },
+      },
+      {
+        id: "ujian",
+        header: "Ujian",
         cell: ({ row }) => (
-          <Badge variant={STATUS_COLORS[row.original.status] ?? "outline"}>
-            {STATUS_LABELS[row.original.status] ?? row.original.status}
+          <Badge
+            variant={row.original.hasJadwalUjian ? "secondary" : "outline"}
+          >
+            {row.original.hasJadwalUjian ? "Terhubung" : "Belum ada"}
           </Badge>
         ),
       },
@@ -530,7 +565,7 @@ export function KelasOtomatisTable({
     }
 
     return base;
-  }, [canManage, router]);
+  }, [canManage, router, derivedStatusById]);
 
   const programOptions = useMemo(() => {
     const set = new Set<string>();
@@ -541,19 +576,48 @@ export function KelasOtomatisTable({
   }, [initialData]);
 
   const filteredData = useMemo(() => {
-    return initialData.filter((item) => {
+    const rows = initialData.filter((item) => {
       if (filterProgram !== "__all__" && item.programName !== filterProgram) {
         return false;
       }
       if (filterMode !== "__all__" && item.mode !== filterMode) {
         return false;
       }
-      if (filterStatus !== "__all__" && item.status !== filterStatus) {
+      const status = derivedStatusById.get(item.id) ?? "draft";
+      if (filterStatus !== "__all__" && status !== filterStatus) {
+        return false;
+      }
+      if (filterUjian === "linked" && !item.hasJadwalUjian) {
+        return false;
+      }
+      if (filterUjian === "missing" && item.hasJadwalUjian) {
         return false;
       }
       return true;
     });
-  }, [initialData, filterProgram, filterMode, filterStatus]);
+
+    const priority: Record<DerivedKelasStatus, number> = {
+      ongoing: 0,
+      scheduled: 1,
+      draft: 2,
+      completed: 3,
+      cancelled: 4,
+    };
+
+    return [...rows].sort((a, b) => {
+      const pa = priority[derivedStatusById.get(a.id) ?? "draft"];
+      const pb = priority[derivedStatusById.get(b.id) ?? "draft"];
+      if (pa !== pb) return pa - pb;
+      return b.startDate.localeCompare(a.startDate);
+    });
+  }, [
+    initialData,
+    filterProgram,
+    filterMode,
+    filterStatus,
+    filterUjian,
+    derivedStatusById,
+  ]);
 
   return (
     <>
@@ -593,14 +657,27 @@ export function KelasOtomatisTable({
                 </Select>
 
                 <Select value={filterStatus} onValueChange={setFilterStatus}>
-                  <SelectTrigger className="h-9 w-[135px] text-xs">
+                  <SelectTrigger className="h-9 w-[155px] text-xs">
                     <SelectValue placeholder="Semua Status" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="__all__">Semua Status</SelectItem>
-                    <SelectItem value="active">Aktif</SelectItem>
+                    <SelectItem value="ongoing">Berjalan</SelectItem>
+                    <SelectItem value="scheduled">Terjadwal</SelectItem>
+                    <SelectItem value="draft">Belum Terjadwal</SelectItem>
                     <SelectItem value="completed">Selesai</SelectItem>
                     <SelectItem value="cancelled">Dibatalkan</SelectItem>
+                  </SelectContent>
+                </Select>
+
+                <Select value={filterUjian} onValueChange={setFilterUjian}>
+                  <SelectTrigger className="h-9 w-[175px] text-xs">
+                    <SelectValue placeholder="Semua Ujian" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__all__">Semua Ujian</SelectItem>
+                    <SelectItem value="missing">Belum ada jadwal ujian</SelectItem>
+                    <SelectItem value="linked">Sudah terhubung</SelectItem>
                   </SelectContent>
                 </Select>
               </>

@@ -125,7 +125,7 @@ export async function uploadHonorariumPaymentProof(
     },
   });
 
-  revalidatePath(`/jadwal-otomatis/honorarium/${parsed.batchId}`);
+  revalidatePath(`/keuangan/honorarium/pengajuan/${parsed.batchId}`);
   revalidatePath(`/keuangan/honorarium/${parsed.batchId}`);
 
   return {

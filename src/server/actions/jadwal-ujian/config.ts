@@ -124,6 +124,7 @@ export async function createKonfig(data: { jenis: ConfigJenis; nilai: string }) 
 
     revalidatePath("/jadwal-ujian/pengaturan");
     revalidatePath("/jadwal-ujian/kelas");
+    revalidatePath("/jadwal-otomatis/master-data");
     return { ok: true as const };
   } catch (err) {
     if (err instanceof Error && err.message.includes("uniq_config_jenis_nilai")) {
@@ -164,5 +165,6 @@ export async function deleteKonfig(id: string) {
 
   revalidatePath("/jadwal-ujian/pengaturan");
   revalidatePath("/jadwal-ujian/kelas");
+  revalidatePath("/jadwal-otomatis/master-data");
   return { ok: true as const };
 }

@@ -286,7 +286,7 @@ export default async function Page() {
               variant="outline"
               className="w-full justify-between"
             >
-              <Link href="/jadwal-otomatis/honorarium">
+              <Link href="/keuangan/honorarium/pengajuan">
                 <span className="flex items-center gap-2">
                   <Lock className="h-4 w-4" />
                   Kelola Honorarium (Full Access)

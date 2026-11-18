@@ -91,7 +91,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
     if (notification.entitasType && notification.entitasId) {
       const routes: Record<string, string> = {
         disposisi: "/disposisi",
-        honorarium_batch: "/jadwal-otomatis/honorarium",
+        honorarium_batch: "/keuangan/honorarium/pengajuan",
         project: "/projects",
         surat_keluar: "/surat-keluar",
         surat_masuk: "/surat-masuk",
