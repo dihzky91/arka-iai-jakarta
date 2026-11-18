@@ -35,6 +35,7 @@ import {
   type KelasOtomatisRemoveExcludedDateInput,
 } from "@/lib/validators/jadwalOtomatis.schema";
 import { addDaysToIsoDate } from "@/lib/utils";
+import { expandIsoDateRange } from "@/lib/jadwal-otomatis/scheduleSimulator";
 import { toNumber } from "./honorarium-utils";
 import { generateSchedule } from "./generate";
 
@@ -144,46 +145,131 @@ function revalidateKelas(kelasId?: string) {
   }
 }
 
+type PreservedAssignment = {
+  oldDate: string;
+  plannedInstructorId: string;
+  actualInstructorId: string | null;
+  substitutionReason: string | null;
+  availabilityStatus: string;
+  availabilityCheckedAt: Date | null;
+  availabilityNote: string | null;
+};
+
 /**
- * Clears existing sessions + assignments for a kelas, regenerates the schedule,
- * and updates the kelas endDate. Used by all functions that modify schedule-affecting data.
+ * Regenerates the schedule for a kelas inside a transaction while preserving
+ * existing instructor assignments mapped by sessionNumber / exam slot key,
+ * and updates the kelas endDate.
  */
-async function regenerateScheduleForKelas(kelas: {
+export async function regenerateScheduleForKelas(kelas: {
   id: string;
   programId: string;
   classTypeId: string;
   startDate: string;
-}) {
-  const sessionRows = await db
-    .select({ id: classSessions.id })
-    .from(classSessions)
-    .where(eq(classSessions.kelasId, kelas.id));
+}): Promise<{ endDate: string | null; preservedAssignmentsCount: number }> {
+  return db.transaction(async (tx) => {
+    const existingRows = await tx
+      .select({
+        sessionId: classSessions.id,
+        sessionNumber: classSessions.sessionNumber,
+        isExamDay: classSessions.isExamDay,
+        examSubjects: classSessions.examSubjects,
+        timeSlotStart: classSessions.timeSlotStart,
+        scheduledDate: classSessions.scheduledDate,
+        plannedInstructorId: sessionAssignments.plannedInstructorId,
+        actualInstructorId: sessionAssignments.actualInstructorId,
+        substitutionReason: sessionAssignments.substitutionReason,
+        availabilityStatus: sessionAssignments.availabilityStatus,
+        availabilityCheckedAt: sessionAssignments.availabilityCheckedAt,
+        availabilityNote: sessionAssignments.availabilityNote,
+      })
+      .from(classSessions)
+      .leftJoin(sessionAssignments, eq(sessionAssignments.sessionId, classSessions.id))
+      .where(eq(classSessions.kelasId, kelas.id));
 
-  if (sessionRows.length > 0) {
-    const sessionIds = sessionRows.map((row) => row.id);
-    await db.delete(sessionAssignments).where(inArray(sessionAssignments.sessionId, sessionIds));
-  }
+    const bySessionNumber = new Map<number, PreservedAssignment>();
+    const byExamKey = new Map<string, PreservedAssignment>();
 
-  await db.delete(classSessions).where(eq(classSessions.kelasId, kelas.id));
+    for (const row of existingRows) {
+      if (!row.plannedInstructorId) continue;
+      const preserved: PreservedAssignment = {
+        oldDate: row.scheduledDate,
+        plannedInstructorId: row.plannedInstructorId,
+        actualInstructorId: row.actualInstructorId,
+        substitutionReason: row.substitutionReason,
+        availabilityStatus: row.availabilityStatus ?? "pending_wa_confirmation",
+        availabilityCheckedAt: row.availabilityCheckedAt,
+        availabilityNote: row.availabilityNote,
+      };
+      if (row.sessionNumber !== null) {
+        bySessionNumber.set(row.sessionNumber, preserved);
+      } else if (row.isExamDay) {
+        const examKey = `${(row.examSubjects ?? []).join("|")}::${row.timeSlotStart}`;
+        byExamKey.set(examKey, preserved);
+      }
+    }
 
-  await generateSchedule({
-    kelasId: kelas.id,
-    programId: kelas.programId,
-    classTypeId: kelas.classTypeId,
-    startDate: kelas.startDate,
+    if (existingRows.length > 0) {
+      const sessionIds = existingRows.map((row) => row.sessionId);
+      await tx.delete(sessionAssignments).where(inArray(sessionAssignments.sessionId, sessionIds));
+    }
+
+    await tx.delete(classSessions).where(eq(classSessions.kelasId, kelas.id));
+
+    const generated = await generateSchedule(
+      {
+        kelasId: kelas.id,
+        programId: kelas.programId,
+        classTypeId: kelas.classTypeId,
+        startDate: kelas.startDate,
+      },
+      tx,
+    );
+
+    const assignmentsToRestore: (typeof sessionAssignments.$inferInsert)[] = [];
+    for (const sessionRow of generated) {
+      let matched: PreservedAssignment | undefined;
+      if (sessionRow.sessionNumber !== null && sessionRow.sessionNumber !== undefined) {
+        matched = bySessionNumber.get(sessionRow.sessionNumber);
+      } else if (sessionRow.isExamDay) {
+        const examKey = `${(sessionRow.examSubjects ?? []).join("|")}::${sessionRow.timeSlotStart}`;
+        matched = byExamKey.get(examKey);
+      }
+      if (!matched || !sessionRow.id) continue;
+
+      const dateUnchanged = matched.oldDate === sessionRow.scheduledDate;
+      assignmentsToRestore.push({
+        id: nanoid(),
+        sessionId: sessionRow.id,
+        plannedInstructorId: matched.plannedInstructorId,
+        actualInstructorId: matched.actualInstructorId,
+        substitutionReason: matched.substitutionReason,
+        availabilityStatus: dateUnchanged
+          ? matched.availabilityStatus
+          : "pending_wa_confirmation",
+        availabilityCheckedAt: dateUnchanged ? matched.availabilityCheckedAt : null,
+        availabilityNote: dateUnchanged ? matched.availabilityNote : null,
+      });
+    }
+
+    if (assignmentsToRestore.length > 0) {
+      await tx.insert(sessionAssignments).values(assignmentsToRestore);
+    }
+
+    const endDate = generated.reduce<string | null>(
+      (maxDate, item) => (!maxDate || item.scheduledDate > maxDate ? item.scheduledDate : maxDate),
+      null,
+    );
+
+    await tx
+      .update(kelasPelatihan)
+      .set({ endDate, updatedAt: new Date() })
+      .where(eq(kelasPelatihan.id, kelas.id));
+
+    return {
+      endDate,
+      preservedAssignmentsCount: assignmentsToRestore.length,
+    };
   });
-
-  const lastSessions = await db
-    .select({ scheduledDate: classSessions.scheduledDate })
-    .from(classSessions)
-    .where(eq(classSessions.kelasId, kelas.id))
-    .orderBy(asc(classSessions.scheduledDate));
-
-  const lastSession = lastSessions[lastSessions.length - 1];
-  await db
-    .update(kelasPelatihan)
-    .set({ endDate: lastSession?.scheduledDate ?? null, updatedAt: new Date() })
-    .where(eq(kelasPelatihan.id, kelas.id));
 }
 
 export async function listKelasOtomatis(
@@ -234,68 +320,77 @@ export async function createKelasOtomatis(data: KelasOtomatisCreateInput) {
 
   const id = nanoid();
 
-  // Insert excluded dates
-  if (parsed.excludedDates.length > 0) {
-    const seen = new Set<string>();
-    for (const entry of parsed.excludedDates) {
-      if (seen.has(entry.date)) continue;
-      seen.add(entry.date);
-      try {
-        await db
+  const row = await db.transaction(async (tx) => {
+    // 1. Insert kelas terlebih dahulu (karena class_excluded_dates memiliki FK ke kelas_pelatihan.id)
+    const rows = await tx
+      .insert(kelasPelatihan)
+      .values({
+        id,
+        namaKelas: parsed.namaKelas,
+        programId: parsed.programId,
+        classTypeId: parsed.classTypeId,
+        mode: parsed.mode ?? "offline",
+        angkatan: parsed.angkatan ?? null,
+        certificateClassCode: parsed.certificateClassCode || null,
+        source: "system",
+        startDate: parsed.startDate,
+        lokasi: parsed.lokasi || null,
+        financeContactNameOverride: parsed.financeContactNameOverride || null,
+        financeWhatsappNumberOverride: parsed.financeWhatsappNumberOverride || null,
+        status: "active",
+      })
+      .returning();
+
+    const createdRow = rows[0];
+    if (!createdRow) throw new Error("Gagal membuat kelas");
+
+    // 2. Insert excluded dates setelah kelas berhasil dibuat
+    if (parsed.excludedDates.length > 0) {
+      const seen = new Set<string>();
+      const excludeValues: Array<{ id: string; kelasId: string; date: string; reason: string }> = [];
+      for (const entry of parsed.excludedDates) {
+        if (seen.has(entry.date)) continue;
+        seen.add(entry.date);
+        excludeValues.push({
+          id: nanoid(),
+          kelasId: id,
+          date: entry.date,
+          reason: entry.reason?.trim() || "Manual",
+        });
+      }
+      if (excludeValues.length > 0) {
+        await tx
           .insert(classExcludedDates)
-          .values({ id: nanoid(), kelasId: id, date: entry.date, reason: entry.reason ?? "Manual" })
+          .values(excludeValues)
           .onConflictDoNothing();
-      } catch {
-        // skip duplicate
       }
     }
-  }
 
-  // Insert kelas
-  const rows = await db
-    .insert(kelasPelatihan)
-    .values({
-      id,
-      namaKelas: parsed.namaKelas,
-      programId: parsed.programId,
-      classTypeId: parsed.classTypeId,
-      mode: parsed.mode ?? "offline",
-      angkatan: parsed.angkatan ?? null,
-      certificateClassCode: parsed.certificateClassCode || null,
-      source: "system",
-      startDate: parsed.startDate,
-      lokasi: parsed.lokasi || null,
-      financeContactNameOverride: parsed.financeContactNameOverride || null,
-      financeWhatsappNumberOverride: parsed.financeWhatsappNumberOverride || null,
-      status: "active",
-    })
-    .returning();
+    // 3. Generate schedule (membaca class_excluded_dates yang sudah tersimpan)
+    const generated = await generateSchedule(
+      {
+        kelasId: id,
+        programId: parsed.programId,
+        classTypeId: parsed.classTypeId,
+        startDate: parsed.startDate,
+      },
+      tx,
+    );
 
-  const row = rows[0];
-  if (!row) throw new Error("Gagal membuat kelas");
+    // 4. Update end date based on last session
+    const lastScheduledDate = generated.reduce<string | null>(
+      (maxDate, item) => (!maxDate || item.scheduledDate > maxDate ? item.scheduledDate : maxDate),
+      null,
+    );
+    if (lastScheduledDate) {
+      await tx
+        .update(kelasPelatihan)
+        .set({ endDate: lastScheduledDate, updatedAt: new Date() })
+        .where(eq(kelasPelatihan.id, id));
+    }
 
-  // Generate schedule
-  await generateSchedule({
-    kelasId: id,
-    programId: parsed.programId,
-    classTypeId: parsed.classTypeId,
-    startDate: parsed.startDate,
+    return createdRow;
   });
-
-  // Update end date based on last session
-  const lastSessions = await db
-    .select()
-    .from(classSessions)
-    .where(eq(classSessions.kelasId, id))
-    .orderBy(asc(classSessions.scheduledDate));
-
-  const lastSession = lastSessions[lastSessions.length - 1];
-  if (lastSession) {
-    await db
-      .update(kelasPelatihan)
-      .set({ endDate: lastSession.scheduledDate, updatedAt: new Date() })
-      .where(eq(kelasPelatihan.id, id));
-  }
 
   await writeAuditLog({
     userId: session.user.id,
@@ -824,32 +919,69 @@ export async function addExcludedDateToKelas(input: KelasOtomatisExcludedDateInp
     };
   }
 
-  try {
-    await db
-      .insert(classExcludedDates)
-      .values({ id: nanoid(), kelasId: parsed.kelasId, date: parsed.date, reason: parsed.reason ?? "Manual" })
-      .onConflictDoNothing();
-  } catch {
-    return { ok: false as const, error: "Tanggal eksklusi sudah ada atau gagal ditambahkan." };
+  const datesToAdd = parsed.endDate
+    ? expandIsoDateRange(parsed.date, parsed.endDate)
+    : [parsed.date];
+
+  if (datesToAdd.length === 0) {
+    return {
+      ok: false as const,
+      error: "Tanggal selesai harus sama atau setelah tanggal mulai.",
+    };
   }
 
-  await regenerateScheduleForKelas({
-    id: kelas.id,
-    programId: kelas.programId,
-    classTypeId: kelas.classTypeId,
-    startDate: kelas.startDate,
-  });
+  try {
+    const existingRows = await db
+      .select({ date: classExcludedDates.date })
+      .from(classExcludedDates)
+      .where(eq(classExcludedDates.kelasId, parsed.kelasId));
+    const existingSet = new Set(existingRows.map((r) => r.date));
+    const newDates = datesToAdd.filter((d) => !existingSet.has(d));
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "ADD_EXCLUDED_DATE_KELAS",
-    entitasType: "kelas_pelatihan",
-    entitasId: parsed.kelasId,
-    detail: { date: parsed.date, reason: parsed.reason ?? "Manual" },
-  });
+    if (newDates.length > 0) {
+      await db
+        .insert(classExcludedDates)
+        .values(
+          newDates.map((date) => ({
+            id: nanoid(),
+            kelasId: parsed.kelasId,
+            date,
+            reason: parsed.reason ?? "Manual",
+          })),
+        )
+        .onConflictDoNothing();
+    }
 
-  revalidateKelas(parsed.kelasId);
-  return { ok: true as const };
+    const regen = await regenerateScheduleForKelas({
+      id: kelas.id,
+      programId: kelas.programId,
+      classTypeId: kelas.classTypeId,
+      startDate: kelas.startDate,
+    });
+
+    await writeAuditLog({
+      userId: session.user.id,
+      aksi: newDates.length > 1 ? "ADD_EXCLUDED_DATE_RANGE_KELAS" : "ADD_EXCLUDED_DATE_KELAS",
+      entitasType: "kelas_pelatihan",
+      entitasId: parsed.kelasId,
+      detail: {
+        startDate: parsed.date,
+        endDate: parsed.endDate ?? parsed.date,
+        addedCount: newDates.length,
+        reason: parsed.reason ?? "Manual",
+      },
+    });
+
+    revalidateKelas(parsed.kelasId);
+    return {
+      ok: true as const,
+      addedCount: newDates.length,
+      endDate: regen.endDate,
+      preservedAssignmentsCount: regen.preservedAssignmentsCount,
+    };
+  } catch {
+    return { ok: false as const, error: "Tanggal eksklusi gagal ditambahkan." };
+  }
 }
 
 export async function removeExcludedDateFromKelas(input: KelasOtomatisRemoveExcludedDateInput) {
@@ -903,7 +1035,7 @@ export async function removeExcludedDateFromKelas(input: KelasOtomatisRemoveExcl
     return { ok: false as const, error: "Tanggal eksklusi tidak ditemukan." };
   }
 
-  await regenerateScheduleForKelas({
+  const regen = await regenerateScheduleForKelas({
     id: kelas.id,
     programId: kelas.programId,
     classTypeId: kelas.classTypeId,
@@ -919,7 +1051,11 @@ export async function removeExcludedDateFromKelas(input: KelasOtomatisRemoveExcl
   });
 
   revalidateKelas(parsed.kelasId);
-  return { ok: true as const };
+  return {
+    ok: true as const,
+    endDate: regen.endDate,
+    preservedAssignmentsCount: regen.preservedAssignmentsCount,
+  };
 }
 
 export async function forceRegenerateSchedule(kelasId: string) {

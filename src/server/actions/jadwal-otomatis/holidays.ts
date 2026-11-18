@@ -1,0 +1,332 @@
+"use server";
+
+import { asc, eq, gte, inArray } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { nanoid } from "nanoid";
+import { z } from "zod";
+import { db } from "@/server/db";
+import {
+  nationalHolidays,
+  classExcludedDates,
+  kelasPelatihan,
+  honorariumItems,
+} from "@/server/db/schema";
+import { requirePermission, requireSession } from "@/server/actions/auth";
+import { writeAuditLog } from "@/server/lib/audit";
+import { expandIsoDateRange } from "@/lib/jadwal-otomatis/scheduleSimulator";
+import { regenerateScheduleForKelas } from "./kelasOtomatis";
+
+export type GlobalHolidayRow = {
+  id: string;
+  date: string;
+  name: string;
+  year: number;
+};
+
+function revalidateHolidayPaths(kelasId?: string) {
+  revalidatePath("/jadwal-otomatis");
+  revalidatePath("/jadwal-otomatis/buat");
+  revalidatePath("/jadwal-otomatis/master-data");
+  if (kelasId) {
+    revalidatePath(`/jadwal-otomatis/${kelasId}`);
+  }
+}
+
+export async function listGlobalHolidays(): Promise<GlobalHolidayRow[]> {
+  await requireSession();
+  return db
+    .select({
+      id: nationalHolidays.id,
+      date: nationalHolidays.date,
+      name: nationalHolidays.name,
+      year: nationalHolidays.year,
+    })
+    .from(nationalHolidays)
+    .orderBy(asc(nationalHolidays.date));
+}
+
+const createGlobalHolidaySchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD"),
+  endDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal selesai harus YYYY-MM-DD")
+    .optional(),
+  name: z.string().trim().min(1, "Keterangan libur wajib diisi").max(200),
+});
+
+export async function createGlobalHoliday(input: unknown) {
+  const session = await requirePermission("jadwalPelatihan", "manage");
+  const parsed = createGlobalHolidaySchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data tidak valid.",
+    };
+  }
+
+  const dates = parsed.data.endDate
+    ? expandIsoDateRange(parsed.data.date, parsed.data.endDate)
+    : [parsed.data.date];
+
+  if (dates.length === 0) {
+    return {
+      ok: false as const,
+      error: "Tanggal selesai harus sama atau setelah tanggal mulai.",
+    };
+  }
+
+  for (const dateStr of dates) {
+    const yr = Number.parseInt(dateStr.slice(0, 4), 10);
+    if (Number.isNaN(yr) || yr < 2000 || yr > 2100) {
+      return { ok: false as const, error: `Tahun tanggal ${dateStr} tidak valid.` };
+    }
+  }
+
+  const existingRows = await db
+    .select({ id: nationalHolidays.id, date: nationalHolidays.date })
+    .from(nationalHolidays)
+    .where(inArray(nationalHolidays.date, dates));
+  const existingMap = new Map(existingRows.map((r) => [r.date, r.id]));
+
+  let addedCount = 0;
+  let updatedCount = 0;
+  const toInsert: Array<{ id: string; date: string; name: string; year: number }> = [];
+
+  for (const dateStr of dates) {
+    const year = Number.parseInt(dateStr.slice(0, 4), 10);
+    const existingId = existingMap.get(dateStr);
+    if (existingId) {
+      await db
+        .update(nationalHolidays)
+        .set({ name: parsed.data.name, year })
+        .where(eq(nationalHolidays.id, existingId));
+      updatedCount++;
+    } else {
+      toInsert.push({
+        id: nanoid(),
+        date: dateStr,
+        name: parsed.data.name,
+        year,
+      });
+      addedCount++;
+    }
+  }
+
+  if (toInsert.length > 0) {
+    await db.insert(nationalHolidays).values(toInsert).onConflictDoNothing();
+  }
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: dates.length > 1 ? "CREATE_GLOBAL_HOLIDAY_RANGE" : "CREATE_GLOBAL_HOLIDAY",
+    entitasType: "national_holiday",
+    entitasId: toInsert[0]?.id ?? existingRows[0]?.id ?? "bulk",
+    detail: {
+      startDate: parsed.data.date,
+      endDate: parsed.data.endDate ?? parsed.data.date,
+      name: parsed.data.name,
+      addedCount,
+      updatedCount,
+    },
+  });
+
+  revalidateHolidayPaths();
+  return {
+    ok: true as const,
+    updated: dates.length === 1 && updatedCount === 1,
+    addedCount,
+    updatedCount,
+  };
+}
+
+export async function deleteGlobalHoliday(id: string) {
+  const session = await requirePermission("jadwalPelatihan", "manage");
+
+  const deleted = await db
+    .delete(nationalHolidays)
+    .where(eq(nationalHolidays.id, id))
+    .returning({
+      id: nationalHolidays.id,
+      date: nationalHolidays.date,
+      name: nationalHolidays.name,
+    });
+
+  if (deleted.length === 0) {
+    return { ok: false as const, error: "Tanggal libur global tidak ditemukan." };
+  }
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "DELETE_GLOBAL_HOLIDAY",
+    entitasType: "national_holiday",
+    entitasId: id,
+    detail: { date: deleted[0]?.date, name: deleted[0]?.name },
+  });
+
+  revalidateHolidayPaths();
+  return { ok: true as const };
+}
+
+/**
+ * Mengimpor seluruh tanggal eksklusi yang sudah pernah diinput pada kelas-kelas aktif
+ * ke dalam daftar Libur Global (national_holidays) agar tidak perlu input ulang satu per satu.
+ */
+export async function importGlobalHolidaysFromExistingClasses() {
+  const session = await requirePermission("jadwalPelatihan", "manage");
+
+  const classExclusions = await db
+    .select({
+      date: classExcludedDates.date,
+      reason: classExcludedDates.reason,
+    })
+    .from(classExcludedDates)
+    .orderBy(asc(classExcludedDates.date));
+
+  if (classExclusions.length === 0) {
+    return {
+      ok: false as const,
+      error: "Belum ada tanggal eksklusi pada kelas manapun untuk diimpor.",
+    };
+  }
+
+  const existingGlobals = await db
+    .select({ date: nationalHolidays.date })
+    .from(nationalHolidays);
+  const existingSet = new Set(existingGlobals.map((g) => g.date));
+
+  const toInsert: Array<{ id: string; date: string; name: string; year: number }> = [];
+  const seen = new Set<string>();
+
+  for (const item of classExclusions) {
+    if (existingSet.has(item.date) || seen.has(item.date)) continue;
+    const year = Number.parseInt(item.date.slice(0, 4), 10);
+    if (Number.isNaN(year)) continue;
+    seen.add(item.date);
+    toInsert.push({
+      id: nanoid(),
+      date: item.date,
+      name: item.reason?.trim() || "Libur Nasional / Eksklusi",
+      year,
+    });
+  }
+
+  if (toInsert.length > 0) {
+    await db.insert(nationalHolidays).values(toInsert).onConflictDoNothing();
+  }
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "IMPORT_GLOBAL_HOLIDAYS_FROM_CLASSES",
+    entitasType: "national_holiday",
+    entitasId: "bulk",
+    detail: { importedCount: toInsert.length },
+  });
+
+  revalidateHolidayPaths();
+  return { ok: true as const, importedCount: toInsert.length };
+}
+
+/**
+ * Menyalin Libur Global (yang >= startDate kelas) ke daftar eksklusi kelas tertentu,
+ * lalu men-generate ulang jadwal kelas tersebut.
+ */
+export async function syncGlobalHolidaysToKelas(kelasId: string) {
+  const session = await requirePermission("jadwalPelatihan", "manage");
+
+  const kelas = await db
+    .select({
+      id: kelasPelatihan.id,
+      programId: kelasPelatihan.programId,
+      classTypeId: kelasPelatihan.classTypeId,
+      startDate: kelasPelatihan.startDate,
+      status: kelasPelatihan.status,
+    })
+    .from(kelasPelatihan)
+    .where(eq(kelasPelatihan.id, kelasId))
+    .then((rows) => rows[0] ?? null);
+
+  if (!kelas) {
+    return { ok: false as const, error: "Kelas tidak ditemukan." };
+  }
+
+  if (kelas.status !== "active") {
+    return { ok: false as const, error: "Hanya kelas aktif yang dapat diubah eksklusinya." };
+  }
+
+  const linkedHonorarium = await db
+    .select({ id: honorariumItems.id })
+    .from(honorariumItems)
+    .where(eq(honorariumItems.kelasId, kelasId))
+    .limit(1);
+
+  if (linkedHonorarium.length > 0) {
+    return {
+      ok: false as const,
+      error: "Kelas sudah masuk perhitungan honorarium. Ubah eksklusi diblokir untuk menjaga konsistensi data keuangan.",
+    };
+  }
+
+  const globalHolidays = await db
+    .select()
+    .from(nationalHolidays)
+    .where(gte(nationalHolidays.date, kelas.startDate))
+    .orderBy(asc(nationalHolidays.date));
+
+  if (globalHolidays.length === 0) {
+    return {
+      ok: false as const,
+      error: "Tidak ada tanggal libur global mulai dari tanggal mulai kelas ini.",
+    };
+  }
+
+  const existingClassExclusions = await db
+    .select({ date: classExcludedDates.date })
+    .from(classExcludedDates)
+    .where(eq(classExcludedDates.kelasId, kelasId));
+
+  const existingDates = new Set(existingClassExclusions.map((e) => e.date));
+  const newEntries = globalHolidays.filter((h) => !existingDates.has(h.date));
+
+  if (newEntries.length === 0) {
+    return {
+      ok: true as const,
+      addedCount: 0,
+    };
+  }
+
+  await db
+    .insert(classExcludedDates)
+    .values(
+      newEntries.map((h) => ({
+        id: nanoid(),
+        kelasId,
+        date: h.date,
+        reason: h.name,
+      })),
+    )
+    .onConflictDoNothing();
+
+  // Regenerate schedule for kelas while preserving instructor assignments
+  const regen = await regenerateScheduleForKelas({
+    id: kelas.id,
+    programId: kelas.programId,
+    classTypeId: kelas.classTypeId,
+    startDate: kelas.startDate,
+  });
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "SYNC_GLOBAL_HOLIDAYS_TO_KELAS",
+    entitasType: "kelas_pelatihan",
+    entitasId: kelasId,
+    detail: { addedCount: newEntries.length },
+  });
+
+  revalidateHolidayPaths(kelasId);
+  return {
+    ok: true as const,
+    addedCount: newEntries.length,
+    endDate: regen.endDate,
+    preservedAssignmentsCount: regen.preservedAssignmentsCount,
+  };
+}

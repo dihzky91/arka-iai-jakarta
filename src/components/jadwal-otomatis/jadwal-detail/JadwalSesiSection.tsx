@@ -3,11 +3,17 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { BookOpen, Download, FileCheck, Search, Trash2 } from "lucide-react";
+import { BookOpen, ChevronDown, Download, FileCheck, Search, Trash2, Users } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -38,6 +44,7 @@ import {
   getDayName,
   toAvailabilityStatus,
 } from "./types";
+import { exportParticipantSchedulePdf } from "@/lib/jadwal-otomatis/exportParticipantPdf";
 
 const availabilityStatusClass: Record<AvailabilityStatus, string> = {
   pending_wa_confirmation:
@@ -339,10 +346,33 @@ export function JadwalSesiSection({
         });
 
         const safeName = kelas.namaKelas.replace(/[\\/:*?"<>|]/g, "-").toLowerCase();
-        doc.save(`jadwal-${safeName}.pdf`);
-        toast.success("Jadwal berhasil diekspor ke PDF.");
+        doc.save(`jadwal-internal-${safeName}.pdf`);
+        toast.success("Jadwal internal berhasil diekspor ke PDF.");
       } catch {
         toast.error("Gagal mengekspor jadwal ke PDF.");
+      }
+    });
+  }
+
+  function handleExportParticipantPdf() {
+    startExport(async () => {
+      if (sortedSessions.length === 0) {
+        toast.info("Belum ada jadwal untuk diekspor.");
+        return;
+      }
+
+      try {
+        await exportParticipantSchedulePdf({
+          kelas,
+          sessions: sortedSessions,
+          assignments,
+          instructors,
+        });
+        toast.success("Jadwal peserta berhasil diekspor ke PDF.");
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Gagal mengekspor jadwal peserta ke PDF.",
+        );
       }
     });
   }
@@ -362,10 +392,25 @@ export function JadwalSesiSection({
                 className="pl-8 h-9 w-[200px]"
               />
             </div>
-            <Button variant="outline" onClick={handleExportPdf} disabled={exportPending} size="sm">
-              <Download className="h-4 w-4 mr-1" />
-              {exportPending ? "Mengekspor..." : "Export PDF"}
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" disabled={exportPending} size="sm">
+                  <Download className="h-4 w-4 mr-1" />
+                  {exportPending ? "Mengekspor..." : "Export PDF"}
+                  <ChevronDown className="h-3.5 w-3.5 ml-1 opacity-70" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={handleExportParticipantPdf}>
+                  <Users className="h-4 w-4 mr-2" />
+                  PDF Peserta (Publikasi)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleExportPdf}>
+                  <Download className="h-4 w-4 mr-2" />
+                  PDF Internal (Admin)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
       </CardHeader>

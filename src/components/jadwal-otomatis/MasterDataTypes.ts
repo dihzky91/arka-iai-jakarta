@@ -41,3 +41,10 @@ export type ExamPointItem = {
   examSubjects: string[];
   hasExam: boolean;
 };
+
+export type GlobalHolidayRow = {
+  id: string;
+  date: string;
+  name: string;
+  year: number;
+};

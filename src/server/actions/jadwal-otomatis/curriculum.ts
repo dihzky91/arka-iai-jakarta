@@ -27,6 +27,34 @@ export async function getCurriculumByProgram(programId: string) {
   return { template, examPoints };
 }
 
+export async function listAllCurriculumForPreview() {
+  await requirePermission("jadwalPelatihan", "view");
+
+  const [templates, examPoints] = await Promise.all([
+    db
+      .select({
+        programId: curriculumTemplate.programId,
+        sessionNumber: curriculumTemplate.sessionNumber,
+        materiName: curriculumTemplate.materiName,
+      })
+      .from(curriculumTemplate)
+      .orderBy(asc(curriculumTemplate.sessionNumber)),
+    db
+      .select({
+        programId: curriculumExamPoints.programId,
+        afterSessionNumber: curriculumExamPoints.afterSessionNumber,
+        isMixedDay: curriculumExamPoints.isMixedDay,
+        examSlotCount: curriculumExamPoints.examSlotCount,
+        examSubjects: curriculumExamPoints.examSubjects,
+        hasExam: curriculumExamPoints.hasExam,
+      })
+      .from(curriculumExamPoints)
+      .orderBy(asc(curriculumExamPoints.afterSessionNumber)),
+  ]);
+
+  return { templates, examPoints };
+}
+
 const upsertCurriculumTemplateSchema = z.object({
   programId: z.string().min(1),
   items: z.array(

@@ -5,7 +5,7 @@ import {
   classSessions,
   makeupSessions,
   kelasPelatihan,
-  nationalHolidays,
+  classExcludedDates,
   classTypes,
   type ClassSession,
   type MakeupSession,
@@ -137,13 +137,18 @@ async function validateMakeupDate(
 ): Promise<{ valid: boolean; conflicts: string[] }> {
   const conflicts: string[] = [];
 
-  // 1. Cek libur nasional
-  const holiday = await db.query.nationalHolidays.findFirst({
-    where: eq(nationalHolidays.date, scheduledDate),
+  // 1. Cek tanggal eksklusi kelas ini
+  const excludedDate = await db.query.classExcludedDates.findFirst({
+    where: and(
+      eq(classExcludedDates.kelasId, kelasId),
+      eq(classExcludedDates.date, scheduledDate),
+    ),
   });
 
-  if (holiday) {
-    conflicts.push(`Tanggal ${scheduledDate} adalah hari libur: ${holiday.name}`);
+  if (excludedDate) {
+    conflicts.push(
+      `Tanggal ${scheduledDate} adalah tanggal eksklusi/libur kelas: ${excludedDate.reason ?? "Libur"}`,
+    );
   }
 
   // 2. Cek active_days dari class_type kelas ini

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
-import { Calendar } from "lucide-react";
+import { Calendar, Download } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,8 @@ import {
   removeExcludedDateFromKelas,
   type KelasOtomatisRow,
 } from "@/server/actions/jadwal-otomatis/kelasOtomatis";
+import { syncGlobalHolidaysToKelas } from "@/server/actions/jadwal-otomatis/holidays";
+import { getDayNameId } from "@/lib/jadwal-otomatis/scheduleSimulator";
 
 interface KelasEditDialogProps {
   kelas: KelasOtomatisRow | null;
@@ -68,7 +70,9 @@ export function KelasEditDialog({ kelas, onClose }: KelasEditDialogProps) {
   const [excludedDates, setExcludedDates] = useState<Array<{ id: string; date: string; reason: string | null }>>([]);
   const [loadingExcludedDates, setLoadingExcludedDates] = useState(true);
   const [newExcludeDate, setNewExcludeDate] = useState("");
+  const [newExcludeEndDate, setNewExcludeEndDate] = useState("");
   const [newExcludeReason, setNewExcludeReason] = useState("");
+  const [currentEndDate, setCurrentEndDate] = useState<string | null>(kelas?.endDate ?? null);
 
   // Load excluded dates on mount
   useState(() => {
@@ -154,20 +158,51 @@ export function KelasEditDialog({ kelas, onClose }: KelasEditDialogProps) {
     });
   }
 
+  function formatRegenToast(
+    actionText: string,
+    endDate: string | null | undefined,
+    preservedCount: number | undefined,
+  ) {
+    const parts = [actionText];
+    if (endDate) {
+      const dayName = getDayNameId(endDate);
+      parts.push(`Selesai: ${endDate}${dayName ? ` (${dayName})` : ""}.`);
+    }
+    if (preservedCount && preservedCount > 0) {
+      parts.push(`${preservedCount} penugasan instruktur dipertahankan.`);
+    }
+    return parts.join(" ");
+  }
+
   function handleAddExcludedDate() {
     if (!kelas || !newExcludeDate) return;
     startExcludedDateTransition(async () => {
       const result = await addExcludedDateToKelas({
         kelasId: kelas.id,
         date: newExcludeDate,
+        endDate: newExcludeEndDate || undefined,
         reason: newExcludeReason.trim() || undefined,
       });
       if (!result.ok) {
         toast.error(result.error ?? "Gagal menambahkan tanggal eksklusi.");
         return;
       }
-      toast.success("Tanggal eksklusi ditambahkan dan jadwal diperbarui.");
+      if ("endDate" in result) {
+        setCurrentEndDate(result.endDate ?? null);
+      }
+      const actionMsg =
+        result.addedCount > 1
+          ? `${result.addedCount} tanggal eksklusi ditambahkan.`
+          : "Tanggal eksklusi ditambahkan.";
+      toast.success(
+        formatRegenToast(
+          actionMsg,
+          result.endDate,
+          result.preservedAssignmentsCount,
+        ),
+      );
       setNewExcludeDate("");
+      setNewExcludeEndDate("");
       setNewExcludeReason("");
       const dates = await listExcludedDatesByKelas(kelas.id);
       setExcludedDates(dates);
@@ -186,8 +221,45 @@ export function KelasEditDialog({ kelas, onClose }: KelasEditDialogProps) {
         toast.error(result.error ?? "Gagal menghapus tanggal eksklusi.");
         return;
       }
-      toast.success("Tanggal eksklusi dihapus dan jadwal diperbarui.");
+      if ("endDate" in result) {
+        setCurrentEndDate(result.endDate ?? null);
+      }
+      toast.success(
+        formatRegenToast(
+          "Tanggal eksklusi dihapus.",
+          result.endDate,
+          result.preservedAssignmentsCount,
+        ),
+      );
       setExcludedDates((prev) => prev.filter((d) => d.date !== date));
+      router.refresh();
+    });
+  }
+
+  function handleSyncGlobalHolidays() {
+    if (!kelas) return;
+    startExcludedDateTransition(async () => {
+      const result = await syncGlobalHolidaysToKelas(kelas.id);
+      if (!result.ok) {
+        toast.error(result.error ?? "Gagal memuat tanggal libur global.");
+        return;
+      }
+      if (result.addedCount === 0) {
+        toast.info("Semua tanggal libur global sudah ada di kelas ini.");
+      } else {
+        if ("endDate" in result) {
+          setCurrentEndDate(result.endDate ?? null);
+        }
+        toast.success(
+          formatRegenToast(
+            `${result.addedCount} tanggal libur global ditambahkan.`,
+            result.endDate,
+            result.preservedAssignmentsCount,
+          ),
+        );
+      }
+      const dates = await listExcludedDatesByKelas(kelas.id);
+      setExcludedDates(dates);
       router.refresh();
     });
   }
@@ -302,33 +374,106 @@ export function KelasEditDialog({ kelas, onClose }: KelasEditDialogProps) {
 
           {/* Excluded Dates Tab */}
           <TabsContent value="eksklusi" className="space-y-3 pt-2">
-            <div className="space-y-1">
-              <label className="text-sm font-medium">Tanggal Eksklusi</label>
-              <p className="text-xs text-muted-foreground">Tanggal yang dilewati saat generate jadwal. Jadwal akan di-generate ulang otomatis.</p>
-            </div>
-            <div className="flex gap-2">
-              <Input type="date" value={newExcludeDate} onChange={(e) => setNewExcludeDate(e.target.value)} disabled={isExcludedDatePending} className="w-44" />
-              <Input
-                type="text"
-                value={newExcludeReason}
-                onChange={(e) => setNewExcludeReason(e.target.value)}
-                placeholder="Keterangan (opsional)"
+            {kelas && (
+              <div className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/25 px-3 py-2 text-xs">
+                <div>
+                  <span className="text-muted-foreground">Mulai: </span>
+                  <span className="font-mono font-medium">{kelas.startDate}</span>
+                  <span className="text-muted-foreground"> ({getDayNameId(kelas.startDate)})</span>
+                </div>
+                <div>
+                  <span className="text-muted-foreground">Selesai: </span>
+                  <span className="font-mono font-semibold text-primary">
+                    {currentEndDate ?? "-"}
+                  </span>
+                  {currentEndDate && (
+                    <span className="text-muted-foreground"> ({getDayNameId(currentEndDate)})</span>
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="flex items-start justify-between gap-2">
+              <div className="space-y-1">
+                <label className="text-sm font-medium">Tanggal Eksklusi</label>
+                <p className="text-xs text-muted-foreground">Jadwal diperbarui otomatis sambil mempertahankan penugasan instruktur.</p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleSyncGlobalHolidays}
                 disabled={isExcludedDatePending}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddExcludedDate(); } }}
-              />
-              <Button type="button" variant="outline" onClick={handleAddExcludedDate} disabled={isExcludedDatePending || !newExcludeDate}>Tambah</Button>
+                className="shrink-0 h-8 text-xs"
+              >
+                <Download className="mr-1.5 h-3.5 w-3.5" />
+                Muat Libur Global
+              </Button>
+            </div>
+            <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground block mb-1">
+                    Tanggal Mulai
+                  </label>
+                  <Input
+                    type="date"
+                    value={newExcludeDate}
+                    onChange={(e) => setNewExcludeDate(e.target.value)}
+                    disabled={isExcludedDatePending}
+                    className="bg-background"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-medium text-muted-foreground block mb-1">
+                    Sampai <span className="font-normal">(opsional)</span>
+                  </label>
+                  <Input
+                    type="date"
+                    value={newExcludeEndDate}
+                    min={newExcludeDate || undefined}
+                    onChange={(e) => setNewExcludeEndDate(e.target.value)}
+                    disabled={isExcludedDatePending}
+                    className="bg-background"
+                  />
+                </div>
+              </div>
+              <div className="flex gap-2">
+                <Input
+                  type="text"
+                  value={newExcludeReason}
+                  onChange={(e) => setNewExcludeReason(e.target.value)}
+                  placeholder="Keterangan (opsional)"
+                  disabled={isExcludedDatePending}
+                  className="bg-background"
+                  onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddExcludedDate(); } }}
+                />
+                <Button type="button" variant="outline" onClick={handleAddExcludedDate} disabled={isExcludedDatePending || !newExcludeDate}>Tambah</Button>
+              </div>
             </div>
             {loadingExcludedDates ? (
               <p className="text-sm text-muted-foreground">Memuat...</p>
             ) : excludedDates.length > 0 ? (
               <div className="flex flex-wrap gap-2">
-                {excludedDates.map(({ date, reason }) => (
-                  <Badge key={date} variant="secondary" className="gap-1">
-                    <Calendar className="h-3 w-3" /> {date}
-                    {reason && <span className="text-muted-foreground">· {reason}</span>}
-                    <button type="button" onClick={() => handleRemoveExcludedDate(date)} disabled={isExcludedDatePending} className="ml-1 hover:text-destructive">&times;</button>
-                  </Badge>
-                ))}
+                {excludedDates.map(({ date, reason }) => {
+                  const dayName = getDayNameId(date);
+                  const outsideRange = Boolean(
+                    kelas && (date < kelas.startDate || (currentEndDate && date > currentEndDate)),
+                  );
+                  return (
+                    <Badge
+                      key={date}
+                      variant={outsideRange ? "outline" : "secondary"}
+                      className={`gap-1 ${outsideRange ? "opacity-60" : ""}`}
+                      title={outsideRange ? "Di luar rentang tanggal mulai–selesai kelas" : undefined}
+                    >
+                      <Calendar className="h-3 w-3" />
+                      <span className="font-mono text-[11px]">{date}</span>
+                      {dayName && <span className="text-[11px] text-muted-foreground">({dayName})</span>}
+                      {reason && <span className="text-muted-foreground">· {reason}</span>}
+                      <button type="button" onClick={() => handleRemoveExcludedDate(date)} disabled={isExcludedDatePending} className="ml-1 hover:text-destructive">&times;</button>
+                    </Badge>
+                  );
+                })}
               </div>
             ) : (
               <EmptyState icon={Calendar} title="Belum ada tanggal eksklusi" description="Tanggal libur atau pengecualian kelas akan tampil setelah ditambahkan." className="min-h-32" />

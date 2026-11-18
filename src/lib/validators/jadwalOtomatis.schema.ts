@@ -75,6 +75,10 @@ export type KelasOtomatisUpdateMetadataInput = z.infer<typeof kelasOtomatisUpdat
 export const kelasOtomatisExcludedDateSchema = z.object({
   kelasId: z.string().min(1, "ID kelas wajib diisi"),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal tidak valid (YYYY-MM-DD)"),
+  endDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal selesai tidak valid (YYYY-MM-DD)")
+    .optional(),
   reason: z.string().trim().max(200).optional(),
 });
 export type KelasOtomatisExcludedDateInput = z.infer<typeof kelasOtomatisExcludedDateSchema>;
