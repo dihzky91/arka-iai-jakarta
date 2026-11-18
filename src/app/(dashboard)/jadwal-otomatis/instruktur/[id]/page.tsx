@@ -12,7 +12,11 @@ import {
   getInstructorAllocationSummary,
 } from "@/server/actions/jadwal-otomatis/assignments";
 import { listPrograms } from "@/server/actions/jadwal-otomatis/programs";
-import { listInstructorRates } from "@/server/actions/jadwal-otomatis/honorarium";
+import {
+  listInstructorBankAccounts,
+  listInstructorRates,
+} from "@/server/actions/jadwal-otomatis/honorarium";
+import { getCurrentUserAccess } from "@/server/actions/auth";
 
 interface Props { params: Promise<{ id: string }> }
 
@@ -25,7 +29,18 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function Page({ params }: Props) {
   const { id } = await params;
-  const [all, expertise, rates, unavailability, history, programs, allocationSummary, programBlocks] = await Promise.all([
+  const [
+    all,
+    expertise,
+    rates,
+    unavailability,
+    history,
+    programs,
+    allocationSummary,
+    programBlocks,
+    bankAccounts,
+    access,
+  ] = await Promise.all([
     listInstructors(),
     listExpertise(id),
     listInstructorRates(id),
@@ -34,10 +49,18 @@ export default async function Page({ params }: Props) {
     listPrograms(),
     getInstructorAllocationSummary(id),
     listProgramMateriBlocks(),
+    listInstructorBankAccounts(id),
+    getCurrentUserAccess(),
   ]);
 
   const instructor = all.find((i) => i.id === id);
   if (!instructor) notFound();
+
+  const capabilities = new Set(access?.capabilities ?? []);
+  const canManageBank =
+    Boolean(access?.isSuperAdmin) ||
+    capabilities.has("honorarium:bank_manage") ||
+    capabilities.has("keuangan:pay");
 
   return (
     <PageWrapper title={instructor.name} description="Detail instruktur, keahlian, dan histori mengajar.">
@@ -58,6 +81,8 @@ export default async function Page({ params }: Props) {
         programs={programs}
         allocationSummary={allocationSummary}
         programBlocks={programBlocks}
+        bankAccounts={bankAccounts}
+        canManageBank={canManageBank}
       />
     </PageWrapper>
   );

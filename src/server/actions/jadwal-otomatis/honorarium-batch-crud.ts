@@ -13,6 +13,8 @@ import {
   honorariumBatches,
   honorariumDeductions,
   honorariumItems,
+  honorariumPayments,
+  instructors,
   programs,
   users,
 } from "@/server/db/schema";
@@ -71,11 +73,18 @@ export type HonorariumBatchDetail = {
     periodEnd: string;
     status: string;
     generatedByName: string | null;
+    submittedByName: string | null;
+    approvedByName: string | null;
     paidByName: string | null;
+    lockedByName: string | null;
+    returnedByName: string | null;
     paidBy: string | null;
     submittedAt: Date | null;
+    approvedAt: Date | null;
     paidAt: Date | null;
     lockedAt: Date | null;
+    returnedAt: Date | null;
+    returnedReason: string | null;
     internalNotes: string | null;
     createdAt: Date;
     updatedAt: Date;
@@ -115,6 +124,15 @@ export type HonorariumBatchDetail = {
     paymentReference: string | null;
     lastPaidLoggedAt: Date | null;
   };
+  payments: Array<{
+    id: string;
+    instructorId: string | null;
+    instructorName: string | null;
+    amount: number;
+    paymentReference: string;
+    paidDate: string;
+    createdAt: Date;
+  }>;
 };
 
 export type HonorariumBatchPeriodSuggestion = {
@@ -173,9 +191,9 @@ export async function listHonorariumBatches(
 export async function listHonorariumBatchesPage(
   filters?: Partial<z.infer<typeof listBatchPageSchema>>,
 ): Promise<HonorariumBatchPage> {
-  await requirePermission("jadwalUjian", "view").catch(() =>
-    requireCapability("keuangan:view"),
-  );
+  await requirePermission("honorarium", "view")
+    .catch(() => requirePermission("jadwalUjian", "view"))
+    .catch(() => requireCapability("keuangan:view"));
   const parsed = listBatchPageSchema.parse(filters ?? {});
 
   if (
@@ -329,9 +347,9 @@ export async function listHonorariumBatchesPage(
 export async function getHonorariumBatchDetail(
   batchId: string,
 ): Promise<HonorariumBatchDetail | null> {
-  await requirePermission("jadwalPelatihan", "view").catch(() =>
-    requireCapability("keuangan:view"),
-  );
+  await requirePermission("honorarium", "view")
+    .catch(() => requirePermission("jadwalPelatihan", "view"))
+    .catch(() => requireCapability("keuangan:view"));
   const parsed = batchIdSchema.parse({ batchId });
 
   const [batchRow] = await db
@@ -342,10 +360,17 @@ export async function getHonorariumBatchDetail(
       periodEnd: honorariumBatches.periodEnd,
       status: honorariumBatches.status,
       generatedByName: users.namaLengkap,
+      submittedBy: honorariumBatches.submittedBy,
+      approvedBy: honorariumBatches.approvedBy,
       paidBy: honorariumBatches.paidBy,
+      lockedBy: honorariumBatches.lockedBy,
+      returnedBy: honorariumBatches.returnedBy,
       submittedAt: honorariumBatches.submittedAt,
+      approvedAt: honorariumBatches.approvedAt,
       paidAt: honorariumBatches.paidAt,
       lockedAt: honorariumBatches.lockedAt,
+      returnedAt: honorariumBatches.returnedAt,
+      returnedReason: honorariumBatches.returnedReason,
       internalNotes: honorariumBatches.internalNotes,
       createdAt: honorariumBatches.createdAt,
       updatedAt: honorariumBatches.updatedAt,
@@ -357,7 +382,7 @@ export async function getHonorariumBatchDetail(
 
   if (!batchRow) return null;
 
-  const [itemRows, recapRows, auditRows, paidByRow, deductionRows] =
+  const [itemRows, recapRows, auditRows, actorRows, deductionRows, paymentRows] =
     await Promise.all([
       db
         .select({
@@ -404,14 +429,20 @@ export async function getHonorariumBatchDetail(
         .leftJoin(users, eq(honorariumAuditLogs.actorId, users.id))
         .where(eq(honorariumAuditLogs.batchId, parsed.batchId))
         .orderBy(desc(honorariumAuditLogs.createdAt)),
-      batchRow.paidBy
-        ? db
-            .select({ name: users.namaLengkap })
-            .from(users)
-            .where(eq(users.id, batchRow.paidBy))
-            .limit(1)
-            .then((rows) => rows[0] ?? null)
-        : Promise.resolve(null),
+      (() => {
+        const actorIds = [
+          batchRow.submittedBy,
+          batchRow.approvedBy,
+          batchRow.paidBy,
+          batchRow.lockedBy,
+          batchRow.returnedBy,
+        ].filter((id): id is string => Boolean(id));
+        if (actorIds.length === 0) return Promise.resolve([]);
+        return db
+          .select({ id: users.id, name: users.namaLengkap })
+          .from(users)
+          .where(inArray(users.id, actorIds));
+      })(),
       db
         .select({
           instructorId: honorariumDeductions.instructorId,
@@ -419,7 +450,28 @@ export async function getHonorariumBatchDetail(
         })
         .from(honorariumDeductions)
         .where(eq(honorariumDeductions.batchId, parsed.batchId)),
+      db
+        .select({
+          id: honorariumPayments.id,
+          instructorId: honorariumPayments.instructorId,
+          instructorName: instructors.name,
+          amount: honorariumPayments.amount,
+          paymentReference: honorariumPayments.paymentReference,
+          paidDate: honorariumPayments.paidDate,
+          createdAt: honorariumPayments.createdAt,
+        })
+        .from(honorariumPayments)
+        .leftJoin(
+          instructors,
+          eq(honorariumPayments.instructorId, instructors.id),
+        )
+        .where(eq(honorariumPayments.batchId, parsed.batchId))
+        .orderBy(asc(honorariumPayments.createdAt)),
     ]);
+
+  const actorNameById = new Map(
+    actorRows.map((row) => [row.id, row.name]),
+  );
 
   const totalAmount = itemRows.reduce(
     (sum, row) => sum + toNumber(row.amount),
@@ -457,10 +509,20 @@ export async function getHonorariumBatchDetail(
       : typeof paymentAmountRaw === "string"
         ? Number.parseFloat(paymentAmountRaw)
         : Number.NaN;
-  const paymentAmount = Number.isFinite(parsedPaymentAmount)
-    ? parsedPaymentAmount
-    : null;
-  const paymentReferenceRaw = paidPayload?.paymentReference;
+
+  const paymentTotal = paymentRows.reduce(
+    (sum, row) => sum + toNumber(row.amount),
+    0,
+  );
+  const latestPayment = paymentRows[paymentRows.length - 1] ?? null;
+  const paymentAmount =
+    paymentRows.length > 0
+      ? paymentTotal
+      : Number.isFinite(parsedPaymentAmount)
+        ? parsedPaymentAmount
+        : null;
+  const paymentReferenceRaw =
+    latestPayment?.paymentReference ?? paidPayload?.paymentReference;
   const paymentReference =
     typeof paymentReferenceRaw === "string" &&
     paymentReferenceRaw.trim().length > 0
@@ -477,11 +539,28 @@ export async function getHonorariumBatchDetail(
       periodEnd: batchRow.periodEnd,
       status: batchRow.status,
       generatedByName: batchRow.generatedByName ?? null,
-      paidByName: paidByRow?.name ?? null,
+      submittedByName: batchRow.submittedBy
+        ? actorNameById.get(batchRow.submittedBy) ?? null
+        : null,
+      approvedByName: batchRow.approvedBy
+        ? actorNameById.get(batchRow.approvedBy) ?? null
+        : null,
+      paidByName: batchRow.paidBy
+        ? actorNameById.get(batchRow.paidBy) ?? null
+        : null,
+      lockedByName: batchRow.lockedBy
+        ? actorNameById.get(batchRow.lockedBy) ?? null
+        : null,
+      returnedByName: batchRow.returnedBy
+        ? actorNameById.get(batchRow.returnedBy) ?? null
+        : null,
       paidBy: batchRow.paidBy,
       submittedAt: batchRow.submittedAt,
+      approvedAt: batchRow.approvedAt,
       paidAt: batchRow.paidAt,
       lockedAt: batchRow.lockedAt,
+      returnedAt: batchRow.returnedAt,
+      returnedReason: batchRow.returnedReason,
       internalNotes: batchRow.internalNotes,
       createdAt: batchRow.createdAt,
       updatedAt: batchRow.updatedAt,
@@ -504,8 +583,12 @@ export async function getHonorariumBatchDetail(
       difference,
       isMatched,
       paymentReference,
-      lastPaidLoggedAt: paidLog?.createdAt ?? null,
+      lastPaidLoggedAt: latestPayment?.createdAt ?? paidLog?.createdAt ?? null,
     },
+    payments: paymentRows.map((row) => ({
+      ...row,
+      amount: toNumber(row.amount),
+    })),
   };
 }
 

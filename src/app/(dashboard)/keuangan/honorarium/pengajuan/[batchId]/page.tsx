@@ -36,12 +36,19 @@ export default async function Page({ params }: PageProps) {
   if (!detail) notFound();
 
   const isSuperAdmin = access?.isSuperAdmin === true;
-  const capabilities = access?.capabilities ?? [];
+  const capabilities = new Set(access?.capabilities ?? []);
   const canManage =
-    isSuperAdmin || capabilities.includes("jadwal_pelatihan:manage");
+    isSuperAdmin ||
+    capabilities.has("honorarium:submit") ||
+    capabilities.has("jadwal_pelatihan:manage");
   const canProcess =
-    isSuperAdmin || capabilities.includes("keuangan:process");
-  const canPay = isSuperAdmin || capabilities.includes("keuangan:pay");
+    isSuperAdmin ||
+    capabilities.has("honorarium:verify") ||
+    capabilities.has("keuangan:process");
+  const canPay =
+    isSuperAdmin ||
+    capabilities.has("honorarium:pay") ||
+    capabilities.has("keuangan:pay");
 
   return (
     <PageWrapper

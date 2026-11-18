@@ -35,10 +35,24 @@ export default async function Page({ params }: PageProps) {
   if (!detail) notFound();
 
   const isSuperAdmin = access?.isSuperAdmin === true;
-  const capabilities = access?.capabilities ?? [];
+  const capabilities = new Set(access?.capabilities ?? []);
 
-  const canProcess = isSuperAdmin || capabilities.includes("keuangan:process");
-  const canPay = isSuperAdmin || capabilities.includes("keuangan:pay");
+  const canProcess =
+    isSuperAdmin ||
+    capabilities.has("honorarium:verify") ||
+    capabilities.has("keuangan:process");
+  const canPay =
+    isSuperAdmin ||
+    capabilities.has("honorarium:pay") ||
+    capabilities.has("keuangan:pay");
+  const canLock =
+    isSuperAdmin ||
+    capabilities.has("honorarium:lock") ||
+    capabilities.has("keuangan:pay");
+  const canReopen =
+    isSuperAdmin ||
+    capabilities.has("honorarium:reopen") ||
+    capabilities.has("keuangan:pay");
 
   return (
     <PageWrapper
@@ -60,6 +74,8 @@ export default async function Page({ params }: PageProps) {
         initialPaymentProofs={paymentProofs}
         canProcess={canProcess}
         canPay={canPay}
+        canLock={canLock}
+        canReopen={canReopen}
         isAdmin={isSuperAdmin}
         systemIdentity={{
           namaSistem: systemSettings.namaSistem,

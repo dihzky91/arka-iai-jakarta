@@ -12,7 +12,10 @@ import {
   lockHonorariumBatch,
   markHonorariumBatchInProcess,
   markHonorariumBatchPaid,
+  recordHonorariumPayment,
+  exportHonorariumTransferInstructions,
   reopenHonorariumBatch,
+  returnHonorariumBatch,
   uploadHonorariumPaymentProof,
 } from "@/server/actions/jadwal-otomatis/honorarium";
 import { BatchHeader } from "./BatchHeader";
@@ -24,6 +27,7 @@ import { BatchSessionItems } from "./BatchSessionItems";
 import { BatchDeductions } from "./BatchDeductions";
 import { BatchAuditTrail } from "./BatchAuditTrail";
 import { BatchActions } from "./BatchActions";
+import { BatchPaymentsCard } from "./BatchPaymentsCard";
 
 export type HonorariumBatchDetailKeuanganProps = {
   initialData: HonorariumBatchDetail;
@@ -31,6 +35,8 @@ export type HonorariumBatchDetailKeuanganProps = {
   initialPaymentProofs: HonorariumPaymentProofRow[];
   canProcess: boolean;
   canPay: boolean;
+  canLock: boolean;
+  canReopen: boolean;
   isAdmin: boolean;
   systemIdentity?: { namaSistem: string; logoUrl: string | null };
 };
@@ -41,6 +47,8 @@ export function HonorariumBatchDetailKeuangan({
   initialPaymentProofs,
   canProcess,
   canPay,
+  canLock,
+  canReopen,
   isAdmin,
   systemIdentity,
 }: HonorariumBatchDetailKeuanganProps) {
@@ -61,6 +69,8 @@ export function HonorariumBatchDetailKeuangan({
     new Date().toISOString().slice(0, 10),
   );
   const [reopenReason, setReopenReason] = useState("");
+  const [returnReason, setReturnReason] = useState("");
+  const [overrideReason, setOverrideReason] = useState("");
   const [isEditingPayment, setIsEditingPayment] = useState(false);
   const [editPaymentReference, setEditPaymentReference] = useState(
     initialData.reconciliation.paymentReference ?? "",
@@ -76,16 +86,19 @@ export function HonorariumBatchDetailKeuangan({
   const currentStatus = initialData.batch.status;
   const canMarkProcess = canProcess && currentStatus === "dikirim_ke_keuangan";
   const canMarkPaid = canPay && currentStatus === "diproses_keuangan";
-  const canLock = canPay && currentStatus === "dibayar";
+  const canLockBatch = canLock && currentStatus === "dibayar";
   const canUploadProof =
     canPay &&
     ["diproses_keuangan", "dibayar", "locked"].includes(currentStatus);
   const canReopenBatch =
-    (isAdmin || canPay) &&
+    canReopen &&
     ["dikirim_ke_keuangan", "diproses_keuangan", "dibayar", "locked"].includes(
       currentStatus,
     );
   const canCorrect = canPay && currentStatus === "dibayar";
+  const canReturn =
+    canProcess &&
+    ["dikirim_ke_keuangan", "diproses_keuangan"].includes(currentStatus);
 
   async function handleMarkInProcess() {
     if (!canMarkProcess) return;
@@ -124,6 +137,7 @@ export function HonorariumBatchDetailKeuangan({
           paymentReference: paymentReference.trim(),
           paymentAmount: parsedAmount,
           paidDate,
+          overrideReason: overrideReason.trim() || undefined,
         });
         toast.success("Batch berhasil ditandai dibayar.");
         router.refresh();
@@ -137,11 +151,39 @@ export function HonorariumBatchDetailKeuangan({
     });
   }
 
-  async function handleLock() {
-    if (!canLock) return;
+  async function handleReturn() {
+    if (!canReturn) return;
+    if (!returnReason.trim()) {
+      toast.error("Alasan pengembalian wajib diisi.");
+      return;
+    }
     startTransition(async () => {
       try {
-        await lockHonorariumBatch(initialData.batch.id);
+        await returnHonorariumBatch({
+          batchId: initialData.batch.id,
+          reason: returnReason.trim(),
+        });
+        toast.success("Batch dikembalikan ke operasional.");
+        setReturnReason("");
+        router.refresh();
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Gagal mengembalikan batch.",
+        );
+      }
+    });
+  }
+
+  async function handleLock() {
+    if (!canLockBatch) return;
+    startTransition(async () => {
+      try {
+        await lockHonorariumBatch(
+          initialData.batch.id,
+          overrideReason.trim() || undefined,
+        );
         toast.success("Batch berhasil di-lock.");
         router.refresh();
       } catch (error) {
@@ -169,6 +211,61 @@ export function HonorariumBatchDetailKeuangan({
       } catch (error) {
         toast.error(
           error instanceof Error ? error.message : "Gagal reopen batch.",
+        );
+      }
+    });
+  }
+
+  async function handleRecordPayment(data: {
+    instructorId?: string;
+    amount: number;
+    paymentReference: string;
+    paidDate: string;
+  }) {
+    startTransition(async () => {
+      try {
+        const result = await recordHonorariumPayment({
+          batchId: initialData.batch.id,
+          ...data,
+          overrideReason: overrideReason.trim() || undefined,
+        });
+        if (result.data.fullyPaid) {
+          toast.success("Pembayaran tercatat. Batch ditandai dibayar.");
+        } else {
+          toast.success("Transfer berhasil dicatat.");
+        }
+        router.refresh();
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Gagal mencatat pembayaran.",
+        );
+      }
+    });
+  }
+
+  async function handleExportInstructions() {
+    startTransition(async () => {
+      try {
+        const result = await exportHonorariumTransferInstructions(
+          initialData.batch.id,
+        );
+        const blob = new Blob([result.data.csv], {
+          type: "text/csv;charset=utf-8",
+        });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = result.data.fileName;
+        anchor.click();
+        URL.revokeObjectURL(url);
+        toast.success("Instruksi transfer berhasil diekspor.");
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Gagal export instruksi transfer.",
         );
       }
     });
@@ -257,11 +354,35 @@ export function HonorariumBatchDetailKeuangan({
           systemIdentity={systemIdentity}
           outstandingAmount={initialData.reconciliation.netAmount}
         />
+        {currentStatus === "dikembalikan" &&
+          initialData.batch.returnedReason && (
+            <Card className="border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/30">
+              <CardContent className="pt-5 text-sm text-amber-900 dark:text-amber-200">
+                <p className="font-medium">Dikembalikan ke operasional</p>
+                <p className="mt-1">{initialData.batch.returnedReason}</p>
+                {initialData.batch.returnedByName && (
+                  <p className="mt-1 text-xs opacity-80">
+                    Oleh {initialData.batch.returnedByName}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
         <BatchStatusStepper currentStatus={currentStatus} />
         <Card>
           <CardContent>
             <BatchReconciliation reconciliation={initialData.reconciliation} />
           </CardContent>
+        </Card>
+        <Card>
+          <BatchPaymentsCard
+            payments={initialData.payments}
+            recaps={initialData.recaps}
+            canPay={canPay}
+            isPending={isPending}
+            onRecordPayment={handleRecordPayment}
+            onExportInstructions={handleExportInstructions}
+          />
         </Card>
         <BatchPaymentProofs
           proofs={paymentProofs}
@@ -281,8 +402,15 @@ export function HonorariumBatchDetailKeuangan({
           canProcess={canMarkProcess}
           canPay={canMarkPaid}
           canReopen={canReopenBatch}
-          canLock={canLock}
+          canLock={canLockBatch}
           canCorrect={canCorrect}
+          canReturn={canReturn}
+          returnReason={returnReason}
+          onReturnReasonChange={setReturnReason}
+          onReturn={handleReturn}
+          isSuperAdmin={isAdmin}
+          overrideReason={overrideReason}
+          onOverrideReasonChange={setOverrideReason}
           isEditingPayment={isEditingPayment}
           paymentReference={paymentReference}
           paymentAmount={paymentAmount}

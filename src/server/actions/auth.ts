@@ -47,7 +47,8 @@ export type PermissionModule =
   | "penilaianKinerja"
   | "pplEvaluasi"
   | "tft"
-  | "mailTemplate";
+  | "mailTemplate"
+  | "honorarium";
 
 export type PermissionAction =
   | "view"
@@ -62,7 +63,14 @@ export type PermissionAction =
   | "assign"
   | "sign"
   | "export"
-  | "sync";
+  | "sync"
+  | "submit"
+  | "verify"
+  | "pay"
+  | "lock"
+  | "reopen"
+  | "rateManage"
+  | "manageBank";
 
 
 const PERMISSION_TO_CAPABILITY: Record<
@@ -274,6 +282,18 @@ const PERMISSION_TO_CAPABILITY: Record<
     delete: "mail_template:manage",
     manage: "mail_template:manage",
   },
+  honorarium: {
+    view: "honorarium:view",
+    submit: "honorarium:submit",
+    verify: "honorarium:verify",
+    pay: "honorarium:pay",
+    lock: "honorarium:lock",
+    reopen: "honorarium:reopen",
+    rateManage: "honorarium:rate_manage",
+    manageBank: "honorarium:bank_manage",
+    export: "honorarium:export",
+    manage: "honorarium:submit",
+  },
 };
 
 function permissionToCapability(
@@ -287,6 +307,26 @@ function permissionToLegacyCapability(
   module: PermissionModule,
   action: PermissionAction,
 ): Capability | null {
+  if (module === "honorarium") {
+    switch (action) {
+      case "view":
+        return "keuangan:view";
+      case "submit":
+      case "rateManage":
+        return "jadwal_pelatihan:manage";
+      case "verify":
+        return "keuangan:process";
+      case "pay":
+      case "lock":
+      case "reopen":
+      case "manageBank":
+        return "keuangan:pay";
+      case "export":
+        return "keuangan:export";
+      default:
+        return null;
+    }
+  }
   if (module !== "jadwalPelatihan") return null;
   return PERMISSION_TO_CAPABILITY.jadwalUjian[action] ?? null;
 }
@@ -484,6 +524,33 @@ export async function requirePermission(
   }
 
   throw new Error("Forbidden");
+}
+
+export async function listUserIdsWithAnyCapability(
+  capabilities: Capability[],
+): Promise<string[]> {
+  if (capabilities.length === 0) return [];
+  await requirePermission("honorarium", "view");
+
+  const rows = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.isActive, true));
+
+  const result: string[] = [];
+  for (const row of rows) {
+    const access = await getUserAccess(row.id);
+    if (!access) continue;
+    if (access.isSuperAdmin || access.role === "admin") {
+      result.push(row.id);
+      continue;
+    }
+    const effective = await getEffectiveUserCapabilities(row.id, access);
+    if (capabilities.some((capability) => effective.has(capability))) {
+      result.push(row.id);
+    }
+  }
+  return result;
 }
 
 export const getCurrentUserAccess = cache(async (): Promise<{

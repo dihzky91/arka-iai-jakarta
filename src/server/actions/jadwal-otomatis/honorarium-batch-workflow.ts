@@ -4,15 +4,17 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import {
-  requireCapability,
+  getCurrentUserAccess,
   requirePermission,
 } from "@/server/actions/auth";
 import { db } from "@/server/db";
+import { getTodayIsoInJakarta } from "@/lib/utils";
 import {
   honorariumAuditLogs,
   honorariumBatches,
   honorariumDeductions,
   honorariumItems,
+  honorariumPayments,
   instructors,
   users,
 } from "@/server/db/schema";
@@ -265,7 +267,14 @@ async function transitionBatchStatus(params: {
   paidAt?: Date | null;
   paidBy?: string | null;
   submittedAt?: Date | null;
+  submittedBy?: string | null;
+  approvedAt?: Date | null;
+  approvedBy?: string | null;
   lockedAt?: Date | null;
+  lockedBy?: string | null;
+  returnedAt?: Date | null;
+  returnedBy?: string | null;
+  returnedReason?: string | null;
 }) {
   let documentNumberForNotification = "";
 
@@ -299,9 +308,22 @@ async function transitionBatchStatus(params: {
 
   if (params.submittedAt !== undefined)
     updatePayload.submittedAt = params.submittedAt;
+  if (params.submittedBy !== undefined)
+    updatePayload.submittedBy = params.submittedBy;
   if (params.paidAt !== undefined) updatePayload.paidAt = params.paidAt;
   if (params.paidBy !== undefined) updatePayload.paidBy = params.paidBy;
+  if (params.approvedAt !== undefined)
+    updatePayload.approvedAt = params.approvedAt;
+  if (params.approvedBy !== undefined)
+    updatePayload.approvedBy = params.approvedBy;
   if (params.lockedAt !== undefined) updatePayload.lockedAt = params.lockedAt;
+  if (params.lockedBy !== undefined) updatePayload.lockedBy = params.lockedBy;
+  if (params.returnedAt !== undefined)
+    updatePayload.returnedAt = params.returnedAt;
+  if (params.returnedBy !== undefined)
+    updatePayload.returnedBy = params.returnedBy;
+  if (params.returnedReason !== undefined)
+    updatePayload.returnedReason = params.returnedReason;
 
   const [updated] = await db
     .update(honorariumBatches)
@@ -348,7 +370,7 @@ async function transitionBatchStatus(params: {
 // ─── EXPORTED WORKFLOW ACTIONS ────────────────────────────────────────────────
 
 export async function submitHonorariumBatchToFinance(batchId: string) {
-  const session = await requirePermission("jadwalPelatihan", "manage");
+  const session = await requirePermission("honorarium", "submit");
   const parsed = batchIdSchema.parse({ batchId });
 
   await transitionBatchStatus({
@@ -358,28 +380,130 @@ export async function submitHonorariumBatchToFinance(batchId: string) {
     actorId: session.user.id,
     action: "submitted_to_finance",
     submittedAt: new Date(),
+    submittedBy: session.user.id,
+    approvedAt: null,
+    approvedBy: null,
+    paidAt: null,
+    paidBy: null,
+    lockedAt: null,
+    lockedBy: null,
+    returnedAt: null,
+    returnedBy: null,
+    returnedReason: null,
   });
 
   return { ok: true as const };
 }
 
 export async function markHonorariumBatchInProcess(batchId: string) {
-  const session = await requireCapability("keuangan:process");
+  const session = await requirePermission("honorarium", "verify");
   const parsed = batchIdSchema.parse({ batchId });
+
+  const [existing] = await db
+    .select({ submittedBy: honorariumBatches.submittedBy })
+    .from(honorariumBatches)
+    .where(eq(honorariumBatches.id, parsed.batchId))
+    .limit(1);
+
+  if (!existing) throw new Error("Batch honorarium tidak ditemukan.");
+  if (existing.submittedBy === session.user.id) {
+    throw new Error(
+      "Maker-checker: pengaju tidak boleh memverifikasi batch yang dia ajukan sendiri.",
+    );
+  }
 
   await transitionBatchStatus({
     batchId: parsed.batchId,
     from: "dikirim_ke_keuangan",
     to: "diproses_keuangan",
     actorId: session.user.id,
-    action: "finance_processing_started",
+    action: "finance_verified",
+    approvedAt: new Date(),
+    approvedBy: session.user.id,
+    returnedAt: null,
+    returnedBy: null,
+    returnedReason: null,
+  });
+
+  return { ok: true as const };
+}
+
+export async function returnHonorariumBatch(data: {
+  batchId: string;
+  reason: string;
+}) {
+  const session = await requirePermission("honorarium", "verify");
+  const parsed = z
+    .object({
+      batchId: z.string().min(1),
+      reason: z.string().trim().min(1).max(500),
+    })
+    .parse(data);
+
+  const [existing] = await db
+    .select({ status: honorariumBatches.status })
+    .from(honorariumBatches)
+    .where(eq(honorariumBatches.id, parsed.batchId))
+    .limit(1);
+
+  if (!existing) throw new Error("Batch honorarium tidak ditemukan.");
+  if (
+    existing.status !== "dikirim_ke_keuangan" &&
+    existing.status !== "diproses_keuangan"
+  ) {
+    throw new Error(
+      "Batch hanya bisa dikembalikan saat status Dikirim atau Diproses Keuangan.",
+    );
+  }
+
+  await transitionBatchStatus({
+    batchId: parsed.batchId,
+    from: existing.status as HonorariumBatchStatus,
+    to: "dikembalikan",
+    actorId: session.user.id,
+    action: "finance_returned",
+    returnedAt: new Date(),
+    returnedBy: session.user.id,
+    returnedReason: parsed.reason,
+    approvedAt: null,
+    approvedBy: null,
+    paidAt: null,
+    paidBy: null,
+    lockedAt: null,
+    lockedBy: null,
+  });
+
+  return { ok: true as const };
+}
+
+export async function reopenReturnedHonorariumBatch(batchId: string) {
+  const session = await requirePermission("honorarium", "submit");
+  const parsed = batchIdSchema.parse({ batchId });
+
+  await transitionBatchStatus({
+    batchId: parsed.batchId,
+    from: "dikembalikan",
+    to: "draft",
+    actorId: session.user.id,
+    action: "revision_started",
+    submittedAt: null,
+    submittedBy: null,
+    approvedAt: null,
+    approvedBy: null,
+    paidAt: null,
+    paidBy: null,
+    lockedAt: null,
+    lockedBy: null,
+    returnedAt: null,
+    returnedBy: null,
+    returnedReason: null,
   });
 
   return { ok: true as const };
 }
 
 export async function bulkMarkHonorariumBatchesInProcess(batchIds: string[]) {
-  const session = await requireCapability("keuangan:process");
+  await requirePermission("honorarium", "verify");
   const parsed = batchIdsSchema.parse({ batchIds });
   const uniqueBatchIds = Array.from(new Set(parsed.batchIds));
   const errors: string[] = [];
@@ -387,14 +511,7 @@ export async function bulkMarkHonorariumBatchesInProcess(batchIds: string[]) {
 
   for (const batchId of uniqueBatchIds) {
     try {
-      await transitionBatchStatus({
-        batchId,
-        from: "dikirim_ke_keuangan",
-        to: "diproses_keuangan",
-        actorId: session.user.id,
-        action: "finance_processing_started",
-        payload: { bulk: true },
-      });
+      await markHonorariumBatchInProcess(batchId);
       processed += 1;
     } catch (error) {
       errors.push(
@@ -416,8 +533,50 @@ export async function bulkMarkHonorariumBatchesInProcess(batchIds: string[]) {
 export async function markHonorariumBatchPaid(
   data: z.infer<typeof markBatchPaidSchema>,
 ) {
-  const session = await requireCapability("keuangan:pay");
+  const session = await requirePermission("honorarium", "pay");
   const parsed = markBatchPaidSchema.parse(data);
+
+  const [existing] = await db
+    .select({
+      submittedBy: honorariumBatches.submittedBy,
+      approvedBy: honorariumBatches.approvedBy,
+      approvedAt: honorariumBatches.approvedAt,
+    })
+    .from(honorariumBatches)
+    .where(eq(honorariumBatches.id, parsed.batchId))
+    .limit(1);
+
+  if (!existing) throw new Error("Batch honorarium tidak ditemukan.");
+  if (!existing.approvedBy || !existing.approvedAt) {
+    throw new Error(
+      "Batch belum diverifikasi/disetujui keuangan. Setujui terlebih dahulu.",
+    );
+  }
+
+  const [existingPayment] = await db
+    .select({ id: honorariumPayments.id })
+    .from(honorariumPayments)
+    .where(eq(honorariumPayments.batchId, parsed.batchId))
+    .limit(1);
+  if (existingPayment) {
+    throw new Error(
+      "Batch sudah memiliki transfer tercatat. Gunakan Catat Transfer untuk pembayaran berikutnya.",
+    );
+  }
+
+  const access = await getCurrentUserAccess();
+  const isSuperAdmin = access?.isSuperAdmin === true;
+  const violatesMakerChecker =
+    existing.approvedBy === session.user.id ||
+    existing.submittedBy === session.user.id;
+
+  if (violatesMakerChecker) {
+    if (!isSuperAdmin || !parsed.overrideReason?.trim()) {
+      throw new Error(
+        "Maker-checker: pengaju/verifikator tidak boleh menjadi pembayar batch yang sama. Super admin wajib mengisi alasan override.",
+      );
+    }
+  }
 
   await transitionBatchStatus({
     batchId: parsed.batchId,
@@ -431,7 +590,18 @@ export async function markHonorariumBatchPaid(
       paymentReference: parsed.paymentReference,
       paidDate: parsed.paidDate || null,
       paymentAmount: parsed.paymentAmount,
+      makerCheckerOverrideReason: parsed.overrideReason ?? null,
     },
+  });
+
+  await db.insert(honorariumPayments).values({
+    id: nanoid(),
+    batchId: parsed.batchId,
+    instructorId: null,
+    amount: parsed.paymentAmount.toFixed(2),
+    paymentReference: parsed.paymentReference,
+    paidDate: parsed.paidDate || getTodayIsoInJakarta(),
+    createdBy: session.user.id,
   });
 
   return { ok: true as const };
@@ -440,7 +610,7 @@ export async function markHonorariumBatchPaid(
 export async function correctHonorariumBatchPayment(
   data: z.infer<typeof correctBatchPaymentSchema>,
 ) {
-  const session = await requireCapability("keuangan:pay");
+  const session = await requirePermission("honorarium", "pay");
   const parsed = correctBatchPaymentSchema.parse(data);
 
   const [batch] = await db
@@ -523,9 +693,30 @@ export async function correctHonorariumBatchPayment(
   return { ok: true as const };
 }
 
-export async function lockHonorariumBatch(batchId: string) {
-  const session = await requireCapability("keuangan:pay");
+export async function lockHonorariumBatch(
+  batchId: string,
+  overrideReason?: string,
+) {
+  const session = await requirePermission("honorarium", "lock");
   const parsed = batchIdSchema.parse({ batchId });
+
+  const [existing] = await db
+    .select({ paidBy: honorariumBatches.paidBy })
+    .from(honorariumBatches)
+    .where(eq(honorariumBatches.id, parsed.batchId))
+    .limit(1);
+
+  if (!existing) throw new Error("Batch honorarium tidak ditemukan.");
+  if (existing.paidBy && existing.paidBy === session.user.id) {
+    const access = await getCurrentUserAccess();
+    const isSuperAdmin = access?.isSuperAdmin === true;
+    if (!isSuperAdmin || !overrideReason?.trim()) {
+      throw new Error(
+        "Maker-checker: pembayar tidak boleh melakukan lock pada batch yang sama. Super admin wajib mengisi alasan override.",
+      );
+    }
+  }
+
   const validation = await validateBatchCompletenessBeforeLock(parsed.batchId);
   if (validation.errors.length > 0) {
     throw new Error(
@@ -540,6 +731,10 @@ export async function lockHonorariumBatch(batchId: string) {
     actorId: session.user.id,
     action: "batch_locked",
     lockedAt: new Date(),
+    lockedBy: session.user.id,
+    payload: {
+      makerCheckerOverrideReason: overrideReason?.trim() || null,
+    },
   });
 
   return { ok: true as const };
@@ -555,7 +750,7 @@ const REOPEN_ALLOWED_FROM: HonorariumBatchStatus[] = [
 export async function reopenHonorariumBatch(
   data: z.infer<typeof reopenBatchSchema>,
 ) {
-  const session = await requireCapability("keuangan:pay");
+  const session = await requirePermission("honorarium", "reopen");
   const parsed = reopenBatchSchema.parse(data);
 
   const [existing] = await db
@@ -585,9 +780,16 @@ export async function reopenHonorariumBatch(
         `[REOPEN] ${parsed.reason}`,
       ),
       submittedAt: null,
+      submittedBy: null,
+      approvedAt: null,
+      approvedBy: null,
       paidAt: null,
-      lockedAt: null,
       paidBy: null,
+      lockedAt: null,
+      lockedBy: null,
+      returnedAt: null,
+      returnedBy: null,
+      returnedReason: null,
       updatedAt: new Date(),
     })
     .where(eq(honorariumBatches.id, parsed.batchId));
@@ -645,7 +847,7 @@ type GenerateBatchInput =
   | { mode: "selection"; assignmentIds: string[]; internalNotes?: string };
 
 async function generateBatchCore(input: GenerateBatchInput) {
-  const session = await requirePermission("jadwalPelatihan", "manage");
+  const session = await requirePermission("honorarium", "submit");
 
   // 1. Resolve eligible rows based on input mode
   let eligibleRows: EligibleRow[];
@@ -856,7 +1058,7 @@ export async function generateHonorariumBatchFromSelection(
 // ─── DELETE BATCH ─────────────────────────────────────────────────────────────
 
 export async function deleteHonorariumBatch(batchId: string) {
-  const session = await requirePermission("jadwalPelatihan", "manage");
+  const session = await requirePermission("honorarium", "submit");
   const parsed = batchIdSchema.parse({ batchId });
 
   const [existing] = await db

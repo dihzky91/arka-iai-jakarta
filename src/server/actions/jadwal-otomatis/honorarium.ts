@@ -70,6 +70,8 @@ export {
   correctHonorariumBatchPayment,
   lockHonorariumBatch,
   reopenHonorariumBatch,
+  returnHonorariumBatch,
+  reopenReturnedHonorariumBatch,
   generateHonorariumBatch,
   generateHonorariumBatchFromSelection,
   deleteHonorariumBatch,
@@ -82,6 +84,22 @@ export {
   removeHonorariumDeduction,
   listHonorariumDeductions,
 } from "./honorarium-deductions";
+
+// ─── Payments (batch / per instruktur) ───────────────────────────────────────
+export type { HonorariumPaymentRow } from "./honorarium-payments";
+export {
+  listHonorariumPayments,
+  recordHonorariumPayment,
+  exportHonorariumTransferInstructions,
+} from "./honorarium-payments";
+
+// ─── Instructor Bank Accounts ────────────────────────────────────────────────
+export type { InstructorBankAccountRow } from "./honorarium-bank-accounts";
+export {
+  listInstructorBankAccounts,
+  upsertInstructorBankAccount,
+  deleteInstructorBankAccount,
+} from "./honorarium-bank-accounts";
 
 // ─── Payment Proofs ───────────────────────────────────────────────────────────
 export type { HonorariumPaymentProofRow } from "./honorarium-payment-proofs";

@@ -66,6 +66,12 @@ function formatCurrency(value: number) {
   return `Rp ${Math.round(value).toLocaleString("id-ID")}`;
 }
 
+function stageLabel(status: string) {
+  if (status === "dikirim_ke_keuangan") return "Antrian Masuk";
+  if (status === "diproses_keuangan") return "Diproses";
+  return status;
+}
+
 export default async function Page() {
   const [access, metrics] = await Promise.all([
     getCurrentUserAccess(),
@@ -77,7 +83,7 @@ export default async function Page() {
   return (
     <PageWrapper
       title="Dashboard Keuangan"
-      description="Pantau pipeline pembayaran honorarium, nominal outstanding, dan batch yang melewati SLA."
+      description="Pantau pipeline pembayaran honorarium, nominal outstanding, dan batch yang paling lama menunggu."
     >
       {hasAgingAlert ? (
         <Card className="border-amber-200 bg-amber-50 shadow-sm">
@@ -88,7 +94,7 @@ export default async function Page() {
               </div>
               <div>
                 <p className="font-medium text-amber-950">
-                  {metrics.agingAlerts.length} batch melewati SLA 7 hari
+                  {metrics.agingAlerts.length} batch menunggu lebih dari 7 hari
                 </p>
                 <p className="mt-1 text-sm text-amber-900">
                   Prioritaskan antrian masuk yang sudah lama menunggu proses.
@@ -182,10 +188,10 @@ export default async function Page() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Prioritas Antrian</CardTitle>
-            <CardDescription>
-              Batch dikirim ke keuangan yang paling lama menunggu.
-            </CardDescription>
+              <CardTitle>Prioritas Antrian</CardTitle>
+              <CardDescription>
+                Batch masuk atau sedang diproses yang paling lama menunggu.
+              </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {metrics.oldestPending ? (
@@ -195,15 +201,20 @@ export default async function Page() {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <Badge
-                      variant={
-                        metrics.oldestPending.waitingDays > 7
-                          ? "destructive"
-                          : "secondary"
-                      }
-                    >
-                      {metrics.oldestPending.waitingDays} hari
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline">
+                        {stageLabel(metrics.oldestPending.status)}
+                      </Badge>
+                      <Badge
+                        variant={
+                          metrics.oldestPending.waitingDays > 7
+                            ? "destructive"
+                            : "secondary"
+                        }
+                      >
+                        {metrics.oldestPending.waitingDays} hari
+                      </Badge>
+                    </div>
                     <p className="mt-2 line-clamp-1 font-medium">
                       {metrics.oldestPending.documentNumber}
                     </p>
@@ -222,7 +233,7 @@ export default async function Page() {
               <EmptyState
                 icon={WalletCards}
                 title="Tidak ada batch menunggu"
-                description="Batch baru yang dikirim ke keuangan akan muncul di prioritas antrian."
+                description="Batch yang dikirim atau sedang diproses akan muncul di prioritas antrian."
                 className="min-h-36"
               />
             )}

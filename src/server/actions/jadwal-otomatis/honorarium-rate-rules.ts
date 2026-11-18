@@ -4,7 +4,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { requirePermission } from "@/server/actions/auth";
+import { requireAnyCapability } from "@/server/actions/auth";
 import { db } from "@/server/db";
 import {
   honorariumRateRules,
@@ -19,7 +19,12 @@ import {
 } from "./honorarium-utils";
 
 export async function listInstructorRates(instructorId: string) {
-  await requirePermission("jadwalPelatihan", "view");
+  await requireAnyCapability([
+    "honorarium:view",
+    "honorarium:rate_manage",
+    "jadwal_pelatihan:view",
+    "keuangan:view",
+  ]);
 
   if (!instructorId) return [];
 
@@ -47,7 +52,11 @@ export async function listInstructorRates(instructorId: string) {
 export async function upsertInstructorRate(
   data: z.infer<typeof upsertRateSchema>,
 ) {
-  await requirePermission("jadwalPelatihan", "manage");
+  await requireAnyCapability([
+    "honorarium:rate_manage",
+    "jadwal_pelatihan:manage",
+    "keuangan:process",
+  ]);
   const parsed = upsertRateSchema.parse(data);
 
   const existing = await db
@@ -87,7 +96,11 @@ export async function upsertInstructorRate(
 }
 
 export async function removeInstructorRate(id: string) {
-  await requirePermission("jadwalPelatihan", "manage");
+  await requireAnyCapability([
+    "honorarium:rate_manage",
+    "jadwal_pelatihan:manage",
+    "keuangan:process",
+  ]);
 
   await db.delete(instructorRates).where(eq(instructorRates.id, id));
 
@@ -96,7 +109,12 @@ export async function removeInstructorRate(id: string) {
 }
 
 export async function listHonorariumRateRules(programId?: string) {
-  await requirePermission("jadwalPelatihan", "view");
+  await requireAnyCapability([
+    "honorarium:view",
+    "honorarium:rate_manage",
+    "jadwal_pelatihan:view",
+    "keuangan:view",
+  ]);
 
   const rows = await db
     .select({
@@ -141,7 +159,11 @@ export async function listHonorariumRateRules(programId?: string) {
 export async function upsertHonorariumRateRule(
   data: z.infer<typeof upsertRateRuleSchema>,
 ) {
-  await requirePermission("jadwalPelatihan", "manage");
+  await requireAnyCapability([
+    "honorarium:rate_manage",
+    "jadwal_pelatihan:manage",
+    "keuangan:process",
+  ]);
   const parsed = upsertRateRuleSchema.parse(data);
 
   if (parsed.effectiveTo && parsed.effectiveTo < parsed.effectiveFrom) {
@@ -186,7 +208,11 @@ export async function upsertHonorariumRateRule(
 }
 
 export async function removeHonorariumRateRule(id: string) {
-  await requirePermission("jadwalPelatihan", "manage");
+  await requireAnyCapability([
+    "honorarium:rate_manage",
+    "jadwal_pelatihan:manage",
+    "keuangan:process",
+  ]);
 
   await db
     .update(honorariumRateRules)

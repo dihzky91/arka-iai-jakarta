@@ -51,6 +51,7 @@ export const listBatchFilterSchema = z.object({
       "diproses_keuangan",
       "dibayar",
       "locked",
+      "dikembalikan",
     ])
     .optional()
     .or(z.literal("")),
@@ -86,6 +87,7 @@ export const batchIdsSchema = z.object({
 export const markBatchPaidSchema = z.object({
   batchId: z.string().min(1),
   paidDate: dateSchema.optional(),
+  overrideReason: z.string().trim().max(500).optional(),
   paymentReference: z
     .string()
     .trim()
@@ -106,7 +108,7 @@ export const addDeductionSchema = z.object({
   instructorId: z.string().min(1),
   deductionType: z.enum(["pph21", "pph23", "other"]),
   description: z.string().trim().min(1).max(200),
-  amount: z.number().finite().min(0),
+  amount: z.number().finite().positive("Nominal potongan harus lebih dari 0."),
 });
 
 export const removeDeductionSchema = z.object({
@@ -169,7 +171,8 @@ export type HonorariumBatchStatus =
   | "dikirim_ke_keuangan"
   | "diproses_keuangan"
   | "dibayar"
-  | "locked";
+  | "locked"
+  | "dikembalikan";
 
 export type ExpertiseLevel = "basic" | "middle" | "senior";
 export type RoleValue = "admin" | "staff" | "pejabat" | "viewer";
@@ -213,6 +216,7 @@ export function batchStatusLabel(status: HonorariumBatchStatus) {
   if (status === "diproses_keuangan") return "Diproses Keuangan";
   if (status === "dibayar") return "Dibayar";
   if (status === "locked") return "Locked";
+  if (status === "dikembalikan") return "Dikembalikan";
   return status;
 }
 
@@ -222,7 +226,8 @@ export function batchStatusLabelLoose(status: string) {
     status === "dikirim_ke_keuangan" ||
     status === "diproses_keuangan" ||
     status === "dibayar" ||
-    status === "locked"
+    status === "locked" ||
+    status === "dikembalikan"
   ) {
     return batchStatusLabel(status);
   }
@@ -412,6 +417,8 @@ export function mapBatchStatusToSessionStatus(batchStatus: string): SessionHonor
     case "dibayar":
     case "locked":
       return "paid";
+    case "dikembalikan":
+      return "outstanding";
     default:
       return "draft";
   }
@@ -465,6 +472,12 @@ export function buildHonorariumTransitionText(
     return {
       title: "Batch Honorarium Final (Locked)",
       actionText: "di-lock sebagai final",
+    };
+  }
+  if (to === "dikembalikan") {
+    return {
+      title: "Batch Honorarium Dikembalikan",
+      actionText: "dikembalikan ke operasional untuk revisi",
     };
   }
   if (to === "draft") {

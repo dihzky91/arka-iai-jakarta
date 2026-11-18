@@ -522,6 +522,7 @@ export interface KeuanganDashboardMetrics {
   oldestPending: {
     id: string;
     documentNumber: string;
+    status: string;
     submittedAt: string | null;
     netAmount: number;
     waitingDays: number;
@@ -529,6 +530,7 @@ export interface KeuanganDashboardMetrics {
   agingAlerts: {
     id: string;
     documentNumber: string;
+    status: string;
     submittedAt: string | null;
     netAmount: number;
     waitingDays: number;
@@ -708,11 +710,14 @@ export async function getKeuanganDashboardMetrics(): Promise<KeuanganDashboardMe
   }
 
   const pendingRows = rows.filter(
-    (row) => row.status === "dikirim_ke_keuangan",
+    (row) =>
+      row.status === "dikirim_ke_keuangan" ||
+      row.status === "diproses_keuangan",
   );
   const toPendingItem = (row: (typeof pendingRows)[number]) => ({
     id: row.id,
     documentNumber: row.documentNumber,
+    status: row.status,
     submittedAt: row.submittedAt?.toISOString() ?? null,
     netAmount: row.netAmount,
     waitingDays: row.waitingDays,

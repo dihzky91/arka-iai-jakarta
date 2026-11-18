@@ -22,6 +22,13 @@ export function BatchActions({
   canReopen,
   canLock,
   canCorrect,
+  canReturn,
+  returnReason,
+  onReturnReasonChange,
+  onReturn,
+  isSuperAdmin,
+  overrideReason,
+  onOverrideReasonChange,
   isEditingPayment,
   paymentReference,
   paymentAmount,
@@ -55,6 +62,13 @@ export function BatchActions({
   canReopen: boolean;
   canLock: boolean;
   canCorrect?: boolean;
+  canReturn?: boolean;
+  returnReason?: string;
+  onReturnReasonChange?: (value: string) => void;
+  onReturn?: () => void;
+  isSuperAdmin?: boolean;
+  overrideReason?: string;
+  onOverrideReasonChange?: (value: string) => void;
   isEditingPayment?: boolean;
   paymentReference: string;
   paymentAmount: string;
@@ -90,6 +104,22 @@ export function BatchActions({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {isSuperAdmin && (
+          <div className="space-y-2 rounded-lg border border-destructive/20 bg-destructive/5 p-3">
+            <p className="text-xs font-medium text-destructive">
+              Override maker-checker (super admin)
+            </p>
+            <Textarea
+              value={overrideReason ?? ""}
+              onChange={(event) =>
+                onOverrideReasonChange?.(event.target.value)
+              }
+              placeholder="Alasan override (wajib jika melanggar maker-checker)"
+              rows={2}
+              disabled={isPending}
+            />
+          </div>
+        )}
         <div className="space-y-3">
           <Button
             className="w-full"
@@ -98,8 +128,33 @@ export function BatchActions({
             onClick={onProcess}
           >
             <CheckCircle2 className="mr-2 h-4 w-4" />
-            Tandai Diproses
+            Setujui &amp; Proses
           </Button>
+          {canReturn && (
+            <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
+              <p className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                Kembalikan ke operasional
+              </p>
+              <Textarea
+                value={returnReason ?? ""}
+                onChange={(event) =>
+                  onReturnReasonChange?.(event.target.value)
+                }
+                placeholder="Alasan pengembalian (wajib)"
+                rows={2}
+                disabled={isPending}
+              />
+              <Button
+                className="w-full"
+                variant="outline"
+                disabled={!returnReason?.trim() || isPending}
+                onClick={onReturn}
+              >
+                <RotateCcw className="mr-2 h-4 w-4" />
+                Kembalikan
+              </Button>
+            </div>
+          )}
           <div className="rounded-lg border border-border bg-muted/20 p-3">
             <p className="mb-3 text-xs font-medium text-muted-foreground">
               Nominal rekonsiliasi: {formatCurrency(expectedAmount)}

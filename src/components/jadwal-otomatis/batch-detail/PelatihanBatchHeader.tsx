@@ -19,6 +19,7 @@ const statusLabels: Record<string, string> = {
   diproses_keuangan: "Diproses Keuangan",
   dibayar: "Dibayar",
   locked: "Locked",
+  dikembalikan: "Dikembalikan",
 };
 
 function formatCurrency(value: number) {

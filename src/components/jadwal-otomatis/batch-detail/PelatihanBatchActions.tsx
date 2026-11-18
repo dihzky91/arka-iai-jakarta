@@ -50,6 +50,7 @@ export function PelatihanBatchActions({
   onMarkPaid,
   onLockBatch,
   onReopen,
+  onReopenReturned,
   onCorrectPayment,
   onOpenEditPayment,
   onCancelEditPayment,
@@ -84,6 +85,7 @@ export function PelatihanBatchActions({
   onMarkPaid: () => void;
   onLockBatch: () => void;
   onReopen: () => void;
+  onReopenReturned?: () => void;
   onCorrectPayment: () => void;
   onOpenEditPayment: () => void;
   onCancelEditPayment: () => void;
@@ -107,7 +109,9 @@ export function PelatihanBatchActions({
       currentStatus,
     );
   const canEditPayment = canPay && currentStatus === "dibayar";
-  const canRemind = canManage && currentStatus === "dikirim_ke_keuangan";
+  const canRemind =
+    canManage &&
+    ["dikirim_ke_keuangan", "diproses_keuangan"].includes(currentStatus);
 
   const [reminderWhatsapp, setReminderWhatsapp] = useState(true);
   const [reminderEmail, setReminderEmail] = useState(true);

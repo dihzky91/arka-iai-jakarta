@@ -11,6 +11,7 @@ import {
   requireCapability,
   requirePermission,
 } from "@/server/actions/auth";
+// requireCapability tetap dipakai untuk fallback pembacaan data keuangan.
 import { db } from "@/server/db";
 import {
   honorariumAuditLogs,
@@ -38,9 +39,9 @@ export type HonorariumPaymentProofRow = {
 export async function listHonorariumPaymentProofs(
   batchId: string,
 ): Promise<HonorariumPaymentProofRow[]> {
-  await requirePermission("jadwalPelatihan", "view").catch(() =>
-    requireCapability("keuangan:view"),
-  );
+  await requirePermission("honorarium", "view")
+    .catch(() => requirePermission("jadwalPelatihan", "view"))
+    .catch(() => requireCapability("keuangan:view"));
 
   const rows = await db
     .select({
@@ -67,7 +68,7 @@ export async function listHonorariumPaymentProofs(
 export async function uploadHonorariumPaymentProof(
   data: z.infer<typeof uploadPaymentProofSchema>,
 ) {
-  const session = await requireCapability("keuangan:pay");
+  const session = await requirePermission("honorarium", "pay");
   enforceUploadRateLimit(session.user.id);
   const parsed = uploadPaymentProofSchema.parse(data);
 

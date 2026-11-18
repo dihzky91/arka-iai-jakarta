@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { revalidatePath } from "next/cache";
 import { db } from "@/server/db";
@@ -13,12 +13,15 @@ import {
 import { createNotification } from "@/server/actions/notifications";
 import { checkNotificationPreference } from "@/server/actions/notificationPreferences";
 import { getSystemSettings } from "@/server/actions/systemSettings";
-import { requirePermission } from "@/server/actions/auth";
+import {
+  listUserIdsWithAnyCapability,
+  requirePermission,
+} from "@/server/actions/auth";
+import type { Capability } from "@/lib/rbac/capabilities";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import {
   type HonorariumBatchStatus,
-  type RoleValue,
   batchStatusLabel,
   buildHonorariumTransitionText,
   reminderBatchSchema,
@@ -27,7 +30,28 @@ import {
 
 // ─── CONSTANTS ────────────────────────────────────────────────────────────────
 
-const HONORARIUM_NOTIFICATION_ROLES: RoleValue[] = ["admin", "staff"];
+function notificationCapabilitiesForStatus(
+  to: HonorariumBatchStatus,
+): Capability[] {
+  if (to === "dikirim_ke_keuangan") {
+    return ["honorarium:verify", "keuangan:process"];
+  }
+  if (to === "diproses_keuangan") {
+    return ["honorarium:pay", "keuangan:pay"];
+  }
+  if (to === "dibayar" || to === "locked") {
+    return [
+      "honorarium:submit",
+      "jadwal_pelatihan:manage",
+      "honorarium:verify",
+      "keuangan:process",
+    ];
+  }
+  if (to === "dikembalikan" || to === "draft") {
+    return ["honorarium:submit", "jadwal_pelatihan:manage"];
+  }
+  return ["honorarium:view", "keuangan:view"];
+}
 
 // ─── NOTIFICATION HELPERS ─────────────────────────────────────────────────────
 
@@ -38,26 +62,18 @@ export async function notifyHonorariumStatusTransition(params: {
   to: HonorariumBatchStatus;
   actorId: string;
 }) {
-  const [actorRows, recipients] = await Promise.all([
+  const [actorRows, recipientIds] = await Promise.all([
     db
       .select({ name: users.namaLengkap })
       .from(users)
       .where(eq(users.id, params.actorId))
       .limit(1),
-    db
-      .select({ id: users.id })
-      .from(users)
-      .where(
-        and(
-          eq(users.isActive, true),
-          inArray(users.role, HONORARIUM_NOTIFICATION_ROLES),
-        ),
-      ),
+    listUserIdsWithAnyCapability(
+      notificationCapabilitiesForStatus(params.to),
+    ),
   ]);
 
-  const targetUserIds = recipients
-    .map((row) => row.id)
-    .filter((id) => id !== params.actorId);
+  const targetUserIds = recipientIds.filter((id) => id !== params.actorId);
 
   if (targetUserIds.length === 0) return;
 
@@ -92,7 +108,7 @@ export async function notifyHonorariumStatusTransition(params: {
 export async function sendHonorariumReminderToFinance(
   input: z.infer<typeof reminderBatchSchema>,
 ) {
-  const session = await requirePermission("jadwalPelatihan", "manage");
+  const session = await requirePermission("honorarium", "submit");
   const parsed = reminderBatchSchema.parse(input);
 
   const [batch] = await db
@@ -108,9 +124,12 @@ export async function sendHonorariumReminderToFinance(
     .limit(1);
 
   if (!batch) throw new Error("Batch tidak ditemukan.");
-  if (batch.status !== "dikirim_ke_keuangan") {
+  if (
+    batch.status !== "dikirim_ke_keuangan" &&
+    batch.status !== "diproses_keuangan"
+  ) {
     throw new Error(
-      "Reminder hanya bisa dikirim untuk batch yang berstatus Dikirim ke Keuangan.",
+      "Reminder hanya bisa dikirim untuk batch berstatus Dikirim atau Diproses Keuangan.",
     );
   }
 
@@ -287,7 +306,7 @@ export async function sendHonorariumReminderToFinance(
 export async function sendHonorariumReminderWhatsappDirect(
   input: z.infer<typeof sendDirectWaReminderSchema>,
 ) {
-  const session = await requirePermission("jadwalPelatihan", "manage");
+  const session = await requirePermission("honorarium", "submit");
   const parsed = sendDirectWaReminderSchema.parse(input);
 
   const { sendWhatsAppMessage } = await import("@/lib/whatsapp/sender");

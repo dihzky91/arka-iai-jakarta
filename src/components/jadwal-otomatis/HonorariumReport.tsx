@@ -25,7 +25,7 @@ type ReportData = Awaited<ReturnType<typeof getHonorariumReport>>;
 type BatchPage = HonorariumBatchPage;
 type PeriodSuggestion = Awaited<ReturnType<typeof getSuggestedHonorariumBatchPeriod>>;
 type GenPreview = Awaited<ReturnType<typeof previewHonorariumBatchGeneration>>;
-type BatchStatusFilter = "" | "draft" | "dikirim_ke_keuangan" | "diproses_keuangan" | "dibayar" | "locked" | "all";
+type BatchStatusFilter = "" | "draft" | "dikirim_ke_keuangan" | "diproses_keuangan" | "dibayar" | "locked" | "dikembalikan" | "all";
 type ViewMode = "table" | "kanban";
 
 interface Props {
@@ -39,12 +39,13 @@ interface Props {
 function fmtCurrency(v: number) { return `Rp ${Math.round(v).toLocaleString("id-ID")}`; }
 function sanitize(v: string) { return v.replace(/[\\/:*?"<>|]/g, "-"); }
 function statusLabel(s: string) {
-  const m: Record<string, string> = { draft: "Draft", dikirim_ke_keuangan: "Dikirim ke Keuangan", diproses_keuangan: "Diproses Keuangan", dibayar: "Dibayar", locked: "Locked" };
+  const m: Record<string, string> = { draft: "Draft", dikirim_ke_keuangan: "Dikirim ke Keuangan", diproses_keuangan: "Diproses Keuangan", dibayar: "Dibayar", locked: "Locked", dikembalikan: "Dikembalikan" };
   return m[s] ?? s;
 }
 function statusVariant(s: string): "default" | "secondary" | "outline" | "destructive" {
   if (s === "dibayar" || s === "locked") return "default";
   if (s === "draft") return "secondary";
+  if (s === "dikembalikan") return "destructive";
   return "outline";
 }
 function slaVariant(d: number): "default" | "secondary" | "destructive" {
@@ -63,7 +64,7 @@ function rateSourceVariant(v: "override_instructor" | "matrix_standard" | "missi
   return "destructive";
 }
 
-const KANBAN_STATUSES = ["draft", "dikirim_ke_keuangan", "diproses_keuangan", "dibayar", "locked"] as const;
+const KANBAN_STATUSES = ["draft", "dikirim_ke_keuangan", "diproses_keuangan", "dibayar", "locked", "dikembalikan"] as const;
 
 export function HonorariumReport({ instructors, programs, initialReport, initialBatches, suggestedBatchPeriod }: Props) {
   const [pending, startTransition] = useTransition();
@@ -218,7 +219,7 @@ export function HonorariumReport({ instructors, programs, initialReport, initial
           <div className="grid gap-3 md:grid-cols-5">
             <div><p className="text-xs text-muted-foreground mb-1">Periode Mulai</p><Input type="date" value={batchStartDate} onChange={(e) => setBatchStartDate(e.target.value)} /></div>
             <div><p className="text-xs text-muted-foreground mb-1">Periode Akhir</p><Input type="date" value={batchEndDate} onChange={(e) => setBatchEndDate(e.target.value)} /></div>
-            <div><p className="text-xs text-muted-foreground mb-1">Status</p><Select value={batchStatus} onValueChange={(v) => setBatchStatus(v as BatchStatusFilter)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Semua</SelectItem><SelectItem value="draft">Draft</SelectItem><SelectItem value="dikirim_ke_keuangan">Dikirim</SelectItem><SelectItem value="diproses_keuangan">Diproses</SelectItem><SelectItem value="dibayar">Dibayar</SelectItem><SelectItem value="locked">Locked</SelectItem></SelectContent></Select></div>
+            <div><p className="text-xs text-muted-foreground mb-1">Status</p><Select value={batchStatus} onValueChange={(v) => setBatchStatus(v as BatchStatusFilter)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Semua</SelectItem><SelectItem value="draft">Draft</SelectItem><SelectItem value="dikirim_ke_keuangan">Dikirim</SelectItem><SelectItem value="diproses_keuangan">Diproses</SelectItem><SelectItem value="dibayar">Dibayar</SelectItem><SelectItem value="locked">Locked</SelectItem><SelectItem value="dikembalikan">Dikembalikan</SelectItem></SelectContent></Select></div>
             <div><p className="text-xs text-muted-foreground mb-1">Mode</p><Select value={batchScope} onValueChange={(v) => setBatchScope(v as "all" | "finance")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Semua batch</SelectItem><SelectItem value="finance">Antrian keuangan</SelectItem></SelectContent></Select></div>
             <div className="flex items-end"><Button onClick={handleApplyBatchFilter} disabled={pending} className="w-full"><Filter className="h-4 w-4 mr-1" />Terapkan</Button></div>
           </div>

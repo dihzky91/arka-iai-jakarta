@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -13,10 +13,12 @@ import {
   honorariumAuditLogs,
   honorariumBatches,
   honorariumDeductions,
+  honorariumItems,
   instructors,
 } from "@/server/db/schema";
 import {
   addDeductionSchema,
+  formatCurrency,
   removeDeductionSchema,
   toNumber,
 } from "./honorarium-utils";
@@ -38,7 +40,7 @@ export type DeductionRow = {
 export async function addHonorariumDeduction(
   data: z.infer<typeof addDeductionSchema>,
 ) {
-  const session = await requirePermission("jadwalPelatihan", "manage");
+  const session = await requirePermission("honorarium", "submit");
   const parsed = addDeductionSchema.parse(data);
 
   const [batch] = await db
@@ -50,6 +52,42 @@ export async function addHonorariumDeduction(
   if (!batch) throw new Error("Batch tidak ditemukan.");
   if (batch.status !== "draft")
     throw new Error("Potongan hanya bisa ditambahkan saat batch status draft.");
+
+  const [grossRow] = await db
+    .select({
+      gross: sql<string>`COALESCE(SUM(${honorariumItems.amount}), 0)::text`,
+    })
+    .from(honorariumItems)
+    .where(
+      and(
+        eq(honorariumItems.batchId, parsed.batchId),
+        eq(honorariumItems.paidInstructorId, parsed.instructorId),
+      ),
+    );
+  const [existingRow] = await db
+    .select({
+      total: sql<string>`COALESCE(SUM(${honorariumDeductions.amount}), 0)::text`,
+    })
+    .from(honorariumDeductions)
+    .where(
+      and(
+        eq(honorariumDeductions.batchId, parsed.batchId),
+        eq(honorariumDeductions.instructorId, parsed.instructorId),
+      ),
+    );
+
+  const gross = toNumber(grossRow?.gross);
+  const existingTotal = toNumber(existingRow?.total);
+  if (gross <= 0) {
+    throw new Error("Instruktur ini tidak memiliki item honorarium pada batch.");
+  }
+  if (existingTotal + parsed.amount > gross) {
+    throw new Error(
+      `Total potongan melebihi honor bruto instruktur (${formatCurrency(
+        gross,
+      )}).`,
+    );
+  }
 
   const id = nanoid();
   await db.insert(honorariumDeductions).values({
@@ -81,7 +119,7 @@ export async function addHonorariumDeduction(
 export async function removeHonorariumDeduction(
   data: z.infer<typeof removeDeductionSchema>,
 ) {
-  const session = await requirePermission("jadwalPelatihan", "manage");
+  const session = await requirePermission("honorarium", "submit");
   const parsed = removeDeductionSchema.parse(data);
 
   const [deduction] = await db
@@ -123,9 +161,9 @@ export async function removeHonorariumDeduction(
 export async function listHonorariumDeductions(
   batchId: string,
 ): Promise<DeductionRow[]> {
-  await requirePermission("jadwalPelatihan", "view").catch(() =>
-    requireCapability("keuangan:view"),
-  );
+  await requirePermission("honorarium", "view")
+    .catch(() => requirePermission("jadwalPelatihan", "view"))
+    .catch(() => requireCapability("keuangan:view"));
 
   const rows = await db
     .select({

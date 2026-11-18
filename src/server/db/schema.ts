@@ -2166,12 +2166,17 @@ export const honorariumBatches = pgTable(
     periodEnd: date("period_end").notNull(),
     status: varchar("status", { length: 40 }).default("draft").notNull(),
     generatedBy: text("generated_by").references(() => users.id),
+    submittedBy: text("submitted_by").references(() => users.id),
     approvedBy: text("approved_by").references(() => users.id),
     paidBy: text("paid_by").references(() => users.id),
+    lockedBy: text("locked_by").references(() => users.id),
+    returnedBy: text("returned_by").references(() => users.id),
     submittedAt: timestamp("submitted_at"),
     approvedAt: timestamp("approved_at"),
     paidAt: timestamp("paid_at"),
     lockedAt: timestamp("locked_at"),
+    returnedAt: timestamp("returned_at"),
+    returnedReason: text("returned_reason"),
     internalNotes: text("internal_notes"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -2303,6 +2308,65 @@ export const honorariumPaymentProofs = pgTable(
   (t) => [
     index("hpp_batch_idx").on(t.batchId),
     index("hpp_uploaded_at_idx").on(t.uploadedAt),
+  ],
+);
+
+// Pembayaran honorarium: per batch atau per instruktur/transfer
+export const honorariumPayments = pgTable(
+  "honorarium_payments",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    batchId: text("batch_id")
+      .notNull()
+      .references(() => honorariumBatches.id, { onDelete: "cascade" }),
+    instructorId: text("instructor_id").references(() => instructors.id, {
+      onDelete: "set null",
+    }),
+    amount: numeric("amount", { precision: 12, scale: 2 }).notNull(),
+    paymentReference: varchar("payment_reference", { length: 200 }).notNull(),
+    paidDate: date("paid_date").notNull(),
+    proofId: text("proof_id").references(() => honorariumPaymentProofs.id, {
+      onDelete: "set null",
+    }),
+    createdBy: text("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("hp_batch_idx").on(t.batchId),
+    index("hp_instructor_idx").on(t.instructorId),
+  ],
+);
+
+// Rekening bank instruktur untuk instruksi transfer
+export const instructorBankAccounts = pgTable(
+  "instructor_bank_accounts",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    instructorId: text("instructor_id")
+      .notNull()
+      .references(() => instructors.id, { onDelete: "cascade" }),
+    bankName: varchar("bank_name", { length: 150 }).notNull(),
+    accountNumber: varchar("account_number", { length: 50 }).notNull(),
+    accountHolder: varchar("account_holder", { length: 200 }).notNull(),
+    isPrimary: boolean("is_primary").default(false).notNull(),
+    notes: text("notes"),
+    updatedBy: text("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("iba_instructor_idx").on(t.instructorId),
+    uniqueIndex("uniq_instructor_primary_bank")
+      .on(t.instructorId)
+      .where(sql`${t.isPrimary} = true`),
   ],
 );
 

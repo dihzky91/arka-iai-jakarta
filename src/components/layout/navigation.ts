@@ -507,6 +507,14 @@ export const navigationSections: NavigationSection[] = [
         active: true,
         requiredCapability: "keuangan:view",
       },
+      {
+        href: "/keuangan/honorarium/pengaturan-tarif",
+        label: "Pengaturan Tarif",
+        icon: Settings,
+        active: true,
+        requiredCapability: "honorarium:rate_manage",
+        fallbackCapabilities: ["jadwal_pelatihan:manage", "keuangan:process"],
+      },
     ],
   },
   {

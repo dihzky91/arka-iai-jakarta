@@ -26,7 +26,9 @@ import { updateInstructor } from "@/server/actions/jadwal-otomatis/instructors";
 import {
   upsertInstructorRate,
   removeInstructorRate,
+  type InstructorBankAccountRow,
 } from "@/server/actions/jadwal-otomatis/honorarium";
+import { InstructorBankAccountsSection } from "./InstructorBankAccountsSection";
 
 const expertiseLevelLabels: Record<string, string> = {
   basic: "Basic",
@@ -63,6 +65,8 @@ interface Props {
   history: any[];
   programs: any[];
   programBlocks: { programId: string; materiBlock: string }[];
+  bankAccounts: InstructorBankAccountRow[];
+  canManageBank: boolean;
   allocationSummary: {
     weeklySessions: number;
     monthlySessions: number;
@@ -90,6 +94,8 @@ export function InstrukturDetail({
   history,
   programs,
   programBlocks,
+  bankAccounts,
+  canManageBank,
   allocationSummary,
 }: Props) {
   const router = useRouter();
@@ -748,6 +754,11 @@ export function InstrukturDetail({
           </div>
         </CardContent>
       </Card>
+      <InstructorBankAccountsSection
+        instructorId={instructor.id}
+        accounts={bankAccounts}
+        canManage={canManageBank}
+      />
     </div>
   );
 }

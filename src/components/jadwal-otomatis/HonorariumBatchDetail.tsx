@@ -2,6 +2,7 @@
 
 import { useState, useTransition, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import {
   lockHonorariumBatch,
@@ -10,6 +11,7 @@ import {
   correctHonorariumBatchPayment,
   submitHonorariumBatchToFinance,
   reopenHonorariumBatch,
+  reopenReturnedHonorariumBatch,
   addHonorariumDeduction,
   removeHonorariumDeduction,
   exportHonorariumBatchExcel,
@@ -635,11 +637,48 @@ export function HonorariumBatchDetail({ initialData, initialDeductions, initialP
 
   const canUploadProof = canPay && ["diproses_keuangan", "dibayar", "locked"].includes(batch.status);
 
+  function handleReviseReturned() {
+    startTransition(async () => {
+      try {
+        await reopenReturnedHonorariumBatch(batch.id);
+        toast.success("Batch dikembalikan ke draft untuk direvisi.");
+        router.refresh();
+      } catch (e) {
+        toast.error(
+          e instanceof Error ? e.message : "Gagal membuka revisi batch.",
+        );
+      }
+    });
+  }
+
   return (
     <>
       <div className="grid gap-6 xl:grid-cols-[1.6fr_0.9fr] min-w-0">
         <div className="space-y-6 min-w-0">
           <PelatihanBatchHeader batch={batch} systemIdentity={systemIdentity} onExportPdf={handleExportPdf} onExportExcel={handleExportExcel} isPending={pending} />
+          {batch.status === "dikembalikan" && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              <p className="font-medium">Dikembalikan oleh keuangan</p>
+              {batch.returnedReason && (
+                <p className="mt-1">{batch.returnedReason}</p>
+              )}
+              <p className="mt-1 text-xs opacity-80">
+                Revisi data batch, lalu ajukan ulang ke keuangan.
+              </p>
+              {canManage && (
+                <Button
+                  className="mt-3"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleReviseReturned}
+                  disabled={pending}
+                >
+                  <RotateCcw className="mr-2 h-4 w-4" />
+                  Revisi ke Draft
+                </Button>
+              )}
+            </div>
+          )}
           <BatchStatusStepper currentStatus={batch.status} />
           <BatchReconciliation reconciliation={initialData.reconciliation} />
           <PelatihanBatchPaymentProofs proofs={paymentProofs} canUpload={canUploadProof} isPending={pending} onUpload={handleUploadPaymentProof} />
