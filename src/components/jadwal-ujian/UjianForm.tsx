@@ -33,6 +33,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
+import {
+  buildHasFutureExamMap,
+  isKelasLewat,
+} from "@/lib/jadwal-ujian/ketersediaan-kelas";
+import { getTodayIsoInJakarta } from "@/lib/utils";
 import { ujianCreateSchema, type UjianCreateInput } from "@/lib/validators/jadwalUjian.schema";
 import { createUjian, updateUjian, checkBatchConflicts, type UjianRow } from "@/server/actions/jadwal-ujian/ujian";
 import { getPenugasanByUjian } from "@/server/actions/jadwal-ujian/penugasan";
@@ -55,7 +60,10 @@ interface UjianFormProps {
   kelasList: Pick<KelasRow, "id" | "namaKelas" | "program" | "jumlahUjian">[];
   pengawasList: Pick<PengawasRow, "id" | "nama" | "jumlahTugas">[];
   materiList: Pick<MateriRow, "id" | "nama" | "program">[];
-  existingUjianList?: Pick<UjianRow, "id" | "kelasId" | "mataPelajaran">[];
+  existingUjianList?: Pick<
+    UjianRow,
+    "id" | "kelasId" | "mataPelajaran" | "tanggalUjian"
+  >[];
 }
 
 export function UjianForm({
@@ -90,6 +98,12 @@ export function UjianForm({
   const filteredMateri = useMemo(
     () => selectedKelasProgram ? materiList.filter((m) => m.program === selectedKelasProgram) : materiList,
     [materiList, selectedKelasProgram],
+  );
+
+  const today = useMemo(() => getTodayIsoInJakarta(), [open]);
+  const hasFutureExamByKelas = useMemo(
+    () => buildHasFutureExamMap(existingUjianList, today),
+    [existingUjianList, today],
   );
 
   useEffect(() => {
@@ -132,15 +146,31 @@ export function UjianForm({
   }, [kelasList, materiList, scheduledMateriByKelas]);
 
   const displayedKelasList = useMemo(() => {
-    if (!onlyUnscheduled) return kelasList;
     return kelasList.filter((k) => {
       if (k.id === selectedKelasId || (mode === "edit" && k.id === initialData?.kelasId)) {
         return true;
       }
+
+      // Kelas yang seluruh jadwal ujiannya sudah lewat tidak boleh muncul lagi.
+      const lewat = isKelasLewat(
+        k.jumlahUjian ?? 0,
+        hasFutureExamByKelas.get(k.id) ?? false,
+      );
+      if (lewat) return false;
+
+      if (!onlyUnscheduled) return true;
       const progress = kelasProgressMap.get(k.id);
       return progress ? !progress.isFullyScheduled : (k.jumlahUjian ?? 0) === 0;
     });
-  }, [kelasList, onlyUnscheduled, selectedKelasId, mode, initialData, kelasProgressMap]);
+  }, [
+    kelasList,
+    onlyUnscheduled,
+    selectedKelasId,
+    mode,
+    initialData,
+    kelasProgressMap,
+    hasFutureExamByKelas,
+  ]);
 
   const alreadyScheduledInSelectedKelas = useMemo(
     () => (selectedKelasId ? (scheduledMateriByKelas.get(selectedKelasId) ?? new Set<string>()) : new Set<string>()),
@@ -347,7 +377,7 @@ export function UjianForm({
                   </Select>
                   {onlyUnscheduled && displayedKelasList.length === 0 && (
                     <p className="text-xs text-muted-foreground">
-                      Semua kelas sudah selesai dijadwalkan. Hilangkan centang filter di atas untuk memilih kelas yang sudah tersetup lengkap.
+                      Tidak ada kelas yang perlu dijadwalkan. Semua kelas sudah lengkap atau waktu ujiannya sudah lewat.
                     </p>
                   )}
                   <FormMessage />

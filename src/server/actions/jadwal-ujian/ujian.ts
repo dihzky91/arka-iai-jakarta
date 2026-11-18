@@ -4,6 +4,7 @@ import { asc, desc, eq, sql, and, gte, lte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { revalidateDashboardTag } from "@/server/actions/statistics";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
+import { getTodayIsoInJakarta } from "@/lib/utils";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
@@ -69,6 +70,28 @@ async function validateUjianMateri(
   }
 
   return { ok: true };
+}
+
+async function validateKelasBelumLewat(
+  kelasId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const exams = await db
+    .select({ tanggalUjian: jadwalUjian.tanggalUjian })
+    .from(jadwalUjian)
+    .where(eq(jadwalUjian.kelasId, kelasId));
+
+  if (exams.length === 0) return { ok: true };
+
+  const latest = exams.reduce(
+    (max, exam) => (exam.tanggalUjian > max ? exam.tanggalUjian : max),
+    exams[0]!.tanggalUjian,
+  );
+  if (latest >= getTodayIsoInJakarta()) return { ok: true };
+
+  return {
+    ok: false,
+    error: `Kelas ini sudah melewati waktu ujian terakhir (${latest}) dan tidak bisa dijadwalkan lagi.`,
+  };
 }
 
 async function buildAdminJagaKonflikMap(
@@ -346,6 +369,9 @@ export async function createUjian(data: UjianCreateInput & { pengawasIds?: strin
   const validasi = await validateUjianMateri(parsed.kelasId, parsed.mataPelajaran);
   if (!validasi.ok) return validasi;
 
+  const validasiKelas = await validateKelasBelumLewat(parsed.kelasId);
+  if (!validasiKelas.ok) return validasiKelas;
+
   const id = nanoid();
   const rows = await db
     .insert(jadwalUjian)
@@ -446,6 +472,17 @@ export async function createUjian(data: UjianCreateInput & { pengawasIds?: strin
 export async function updateUjian(data: UjianUpdateInput & { pengawasIds?: string[]; adminJagaIds?: string[] }) {
   const parsed = ujianUpdateSchema.parse(data);
   const session = await requirePermission("jadwalUjian", "manage");
+
+  const [existing] = await db
+    .select({ kelasId: jadwalUjian.kelasId })
+    .from(jadwalUjian)
+    .where(eq(jadwalUjian.id, parsed.id));
+  if (!existing) return { ok: false as const, error: "Jadwal ujian tidak ditemukan." };
+
+  if (parsed.kelasId !== existing.kelasId) {
+    const validasiKelas = await validateKelasBelumLewat(parsed.kelasId);
+    if (!validasiKelas.ok) return validasiKelas;
+  }
 
   const validasi = await validateUjianMateri(
     parsed.kelasId,
