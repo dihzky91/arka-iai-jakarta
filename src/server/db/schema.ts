@@ -1272,14 +1272,18 @@ export const jadwalUjianConfig = pgTable(
   (t) => [uniqueIndex("uniq_config_jenis_nilai").on(t.jenis, t.nilai)],
 );
 
-export const pengawas = pgTable("pengawas", {
-  id: text("id").primaryKey(),
-  nama: varchar("nama", { length: 200 }).notNull(),
-  catatan: text("catatan"),
-  userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+export const pengawas = pgTable(
+  "pengawas",
+  {
+    id: text("id").primaryKey(),
+    nama: varchar("nama", { length: 200 }).notNull(),
+    catatan: text("catatan"),
+    userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("uniq_pengawas_user").on(t.userId)],
+);
 
 export const kelasUjian = pgTable("kelas_ujian", {
   id: text("id").primaryKey(),

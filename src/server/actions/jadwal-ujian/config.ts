@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import { jadwalUjianConfig, auditLog } from "@/server/db/schema";
-import { requirePermission, requireSession } from "@/server/actions/auth";
+import { requirePermission } from "@/server/actions/auth";
 
 export type ConfigJenis = "program" | "tipe" | "mode";
 
@@ -37,7 +37,7 @@ async function seedDefaults(jenis: ConfigJenis) {
 }
 
 export async function getKonfigByJenis(jenis: ConfigJenis): Promise<string[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
   let rows = await db
     .select({ nilai: jadwalUjianConfig.nilai })
     .from(jadwalUjianConfig)
@@ -56,7 +56,7 @@ export async function getKonfigByJenis(jenis: ConfigJenis): Promise<string[]> {
 }
 
 export async function getAllKonfig(): Promise<Record<ConfigJenis, string[]>> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
 
   for (const jenis of ["program", "tipe", "mode"] as ConfigJenis[]) {
     const count = await db

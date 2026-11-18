@@ -163,7 +163,11 @@ export function KelasManager({ initialData, canManage, programOptions, tipeOptio
   function handleDeleteConfirm() {
     if (!deleteTarget) return;
     startDeleteTransition(async () => {
-      const res = await deleteKelas(deleteTarget.id);
+      const res = await deleteKelas(deleteTarget.id).catch(() => null);
+      if (!res) {
+        toast.error("Gagal menghapus kelas.");
+        return;
+      }
       if (!res.ok) {
         toast.error(res.error);
         return;

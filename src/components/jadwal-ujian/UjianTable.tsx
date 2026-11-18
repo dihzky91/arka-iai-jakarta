@@ -57,6 +57,7 @@ interface UjianTableProps {
   pengawasList: Pick<PengawasRow, "id" | "nama" | "jumlahTugas">[];
   materiList: Pick<MateriRow, "id" | "nama" | "program">[];
   canManage: boolean;
+  canExport: boolean;
   programOptions: string[];
   systemIdentity: {
     namaSistem: string;
@@ -75,6 +76,7 @@ export function UjianTable({
   pengawasList,
   materiList,
   canManage,
+  canExport,
   programOptions,
   systemIdentity,
 }: UjianTableProps) {
@@ -151,13 +153,17 @@ export function UjianTable({
   function handleDeleteConfirm() {
     if (!deleteTarget) return;
     startDeleteTransition(async () => {
-      const res = await deleteUjian(deleteTarget.id);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await deleteUjian(deleteTarget.id);
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        toast.success("Jadwal ujian dihapus.");
+        setDeleteTarget(null);
+      } catch {
+        toast.error("Gagal menghapus jadwal ujian.");
       }
-      toast.success("Jadwal ujian dihapus.");
-      setDeleteTarget(null);
     });
   }
 
@@ -181,12 +187,14 @@ export function UjianTable({
                 <Archive className="h-4 w-4" />
                 {showPastExams ? "Sembunyikan Arsip" : `Lihat Arsip (${archivedCount})`}
               </Button>
-              <UjianExportButton
-                filter={exportFilter}
-                includePastExams={showPastExams}
-                today={today}
-                systemIdentity={systemIdentity}
-              />
+              {canExport && (
+                <UjianExportButton
+                  filter={exportFilter}
+                  includePastExams={showPastExams}
+                  today={today}
+                  systemIdentity={systemIdentity}
+                />
+              )}
               {canManage && (
                 <Button
                   onClick={() => setFormState({ open: true, mode: "create" })}

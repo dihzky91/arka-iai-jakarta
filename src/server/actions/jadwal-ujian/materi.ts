@@ -23,6 +23,7 @@ export type MateriRow = {
   updatedAt: Date;
 };
 
+// Sengaja hanya requireSession: dipakai juga oleh halaman pendaftaran TFT publik.
 export async function listMateri(): Promise<MateriRow[]> {
   await requireSession();
   return db
@@ -87,7 +88,7 @@ export async function updateMateri(data: MateriUpdateInput) {
 }
 
 export async function deleteMateri(id: string) {
-  const session = await requirePermission("jadwalUjian", "configure");
+  const session = await requirePermission("jadwalUjian", "delete");
 
   const rows = await db
     .select({ nama: materiUjian.nama })

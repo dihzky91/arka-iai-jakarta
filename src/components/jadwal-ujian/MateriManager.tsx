@@ -105,7 +105,11 @@ export function MateriManager({ initialData, canManage, programOptions }: Materi
   function handleDeleteConfirm() {
     if (!deleteTarget) return;
     startDeleteTransition(async () => {
-      const res = await deleteMateri(deleteTarget.id);
+      const res = await deleteMateri(deleteTarget.id).catch(() => null);
+      if (!res) {
+        toast.error("Gagal menghapus materi.");
+        return;
+      }
       if (!res.ok) {
         toast.error(res.error);
         return;

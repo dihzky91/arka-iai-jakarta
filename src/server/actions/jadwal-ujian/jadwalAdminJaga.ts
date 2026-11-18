@@ -5,8 +5,12 @@ import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
+import {
+  getEffectivePengawasName,
+  getEffectivePengawasNameMap,
+} from "@/server/lib/pengawas-name";
 import { jadwalAdminJaga, kelasUjian, pengawas, auditLog, users } from "@/server/db/schema";
-import { requirePermission, requireSession } from "@/server/actions/auth";
+import { requirePermission } from "@/server/actions/auth";
 import {
   syncJadwalAdminJagaEvent,
   removeJadwalAdminJagaEvent,
@@ -43,7 +47,7 @@ export type BebanJadwalAdminJagaRow = {
 export async function listJadwalAdminJaga(
   filter: JadwalAdminJagaFilter = {},
 ): Promise<JadwalAdminJagaRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
   const conditions = [];
   if (filter.kelasId) conditions.push(eq(jadwalAdminJaga.kelasId, filter.kelasId));
   if (filter.pengawasId) conditions.push(eq(jadwalAdminJaga.pengawasId, filter.pengawasId));
@@ -80,7 +84,7 @@ export async function listJadwalAdminJaga(
 }
 
 export async function getBebanJadwalAdminJaga(): Promise<BebanJadwalAdminJagaRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
   const rows = await db
     .select({
       pengawasId: jadwalAdminJaga.pengawasId,
@@ -126,16 +130,13 @@ export async function createJadwalAdminJaga(data: JadwalAdminJagaCreateInput) {
   });
 
   // Sync to calendar
-  const [jajNama] = await db
-    .select({ nama: pengawas.nama })
-    .from(pengawas)
-    .where(eq(pengawas.id, parsed.pengawasId));
+  const jajNama = await getEffectivePengawasName(parsed.pengawasId);
   const [jajKelas] = await db
     .select({ namaKelas: kelasUjian.namaKelas })
     .from(kelasUjian)
     .where(eq(kelasUjian.id, parsed.kelasId));
   if (jajNama && jajKelas) {
-    await syncJadwalAdminJagaEvent(id, jajNama.nama, jajKelas.namaKelas, parsed.tanggal, parsed.jamMulai, parsed.jamSelesai, parsed.materi);
+    await syncJadwalAdminJagaEvent(id, jajNama, jajKelas.namaKelas, parsed.tanggal, parsed.jamMulai, parsed.jamSelesai, parsed.materi);
   }
 
   revalidatePath("/jadwal-ujian/admin-jaga");
@@ -182,16 +183,13 @@ export async function updateJadwalAdminJaga(data: JadwalAdminJagaUpdateInput) {
   });
 
   // Sync to calendar
-  const [jajUpdNama] = await db
-    .select({ nama: pengawas.nama })
-    .from(pengawas)
-    .where(eq(pengawas.id, parsed.pengawasId));
+  const jajUpdNama = await getEffectivePengawasName(parsed.pengawasId);
   const [jajUpdKelas] = await db
     .select({ namaKelas: kelasUjian.namaKelas })
     .from(kelasUjian)
     .where(eq(kelasUjian.id, parsed.kelasId));
   if (jajUpdNama && jajUpdKelas) {
-    await syncJadwalAdminJagaEvent(parsed.id, jajUpdNama.nama, jajUpdKelas.namaKelas, parsed.tanggal, parsed.jamMulai, parsed.jamSelesai, parsed.materi);
+    await syncJadwalAdminJagaEvent(parsed.id, jajUpdNama, jajUpdKelas.namaKelas, parsed.tanggal, parsed.jamMulai, parsed.jamSelesai, parsed.materi);
   }
 
   revalidatePath("/jadwal-ujian/admin-jaga");
@@ -292,10 +290,7 @@ export async function importJadwalAdminJaga(rows: ImportJadwalAdminJagaRow[]) {
 
   // Sync all imported records to calendar
   const allPengawasIds = [...new Set(values.map((v) => v.pengawasId))];
-  const allPengawas = allPengawasIds.length > 0
-    ? await db.select({ id: pengawas.id, nama: pengawas.nama }).from(pengawas).where(inArray(pengawas.id, allPengawasIds))
-    : [];
-  const pengawasNamaMap = new Map(allPengawas.map((p) => [p.id, p.nama]));
+  const pengawasNamaMap = await getEffectivePengawasNameMap(allPengawasIds);
 
   const allKelasIds = [...new Set(values.map((v) => v.kelasId))];
   const allKelas = allKelasIds.length > 0

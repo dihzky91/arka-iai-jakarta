@@ -5,7 +5,7 @@ import { ChevronLeft } from "lucide-react";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { Button } from "@/components/ui/button";
 import { PenugasanManager } from "@/components/jadwal-ujian/PenugasanManager";
-import { getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess } from "@/server/actions/auth";
 import { getUjianById, listUjian } from "@/server/actions/jadwal-ujian/ujian";
 import { getPenugasanByUjian } from "@/server/actions/jadwal-ujian/penugasan";
 import { listPengawas } from "@/server/actions/jadwal-ujian/pengawas";
@@ -21,9 +21,9 @@ type PageProps = {
 export default async function Page({ params }: PageProps) {
   const { id } = await params;
 
-  const [session, ujian, penugasanList, pengawasList, ujianList] =
+  const [access, ujian, penugasanList, pengawasList, ujianList] =
     await Promise.all([
-      getSession(),
+      getCurrentUserAccess(),
       getUjianById(id),
       getPenugasanByUjian(id),
       listPengawas(),
@@ -34,8 +34,9 @@ export default async function Page({ params }: PageProps) {
     ujian ?? ujianList.rows.find((row) => row.id === id) ?? null;
   if (!resolvedUjian) notFound();
 
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  const canManage = role === "admin" || role === "staff";
+  const canManage =
+    Boolean(access?.isSuperAdmin) ||
+    Boolean(access?.capabilities.includes("jadwal_ujian:manage"));
 
   return (
     <PageWrapper

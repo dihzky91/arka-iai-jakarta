@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { type ColumnDef } from "@tanstack/react-table";
 import {
   Link2,
@@ -76,44 +76,83 @@ export function PengawasManager({ initialData, canManage }: PengawasManagerProps
   const [isSearching, startSearchTransition] = useTransition();
   const [isLinking, startLinkTransition] = useTransition();
   const [isUnlinking, startUnlinkTransition] = useTransition();
+  const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchRequestRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    };
+  }, []);
+
+  function resetSearch() {
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+    searchRequestRef.current += 1;
+    setSearchQuery("");
+    setSearchResults([]);
+  }
 
   function handleSearch(q: string) {
     setSearchQuery(q);
-    if (q.trim().length < 2) {
+    if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
+
+    const trimmed = q.trim();
+    if (trimmed.length < 2) {
+      searchRequestRef.current += 1;
       setSearchResults([]);
       return;
     }
-    startSearchTransition(async () => {
-      const results = await searchUsersForPengawas(q);
-      setSearchResults(results as UserSearchResult[]);
-    });
+
+    const requestId = ++searchRequestRef.current;
+    searchTimeoutRef.current = setTimeout(() => {
+      startSearchTransition(async () => {
+        try {
+          const results = await searchUsersForPengawas(trimmed);
+          if (requestId === searchRequestRef.current) {
+            setSearchResults(results as UserSearchResult[]);
+          }
+        } catch {
+          if (requestId === searchRequestRef.current) {
+            setSearchResults([]);
+            toast.error("Gagal mencari user.");
+          }
+        }
+      });
+    }, 300);
   }
 
   function handleLinkUser(user: UserSearchResult) {
     if (!linkTarget) return;
     startLinkTransition(async () => {
-      const res = await linkPengawasToUser({ pengawasId: linkTarget.id, userId: user.id });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await linkPengawasToUser({ pengawasId: linkTarget.id, userId: user.id });
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        toast.success(`Pengawas berhasil dihubungkan ke akun ${user.namaLengkap}.`);
+        setLinkTarget(null);
+        resetSearch();
+      } catch {
+        toast.error("Gagal menghubungkan pengawas ke akun.");
       }
-      toast.success(`Pengawas berhasil dihubungkan ke akun ${user.namaLengkap}.`);
-      setLinkTarget(null);
-      setSearchQuery("");
-      setSearchResults([]);
     });
   }
 
   function handleUnlinkConfirm() {
     if (!unlinkTarget) return;
     startUnlinkTransition(async () => {
-      const res = await unlinkPengawasUser(unlinkTarget.id);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await unlinkPengawasUser(unlinkTarget.id);
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        toast.success(`Koneksi akun "${unlinkTarget.nama}" dilepas.`);
+        setUnlinkTarget(null);
+      } catch {
+        toast.error("Gagal melepas koneksi akun.");
       }
-      toast.success(`Koneksi akun "${unlinkTarget.nama}" dilepas.`);
-      setUnlinkTarget(null);
     });
   }
 
@@ -202,8 +241,7 @@ export function PengawasManager({ initialData, canManage }: PengawasManagerProps
                   <DropdownMenuItem
                     onClick={() => {
                       setLinkTarget(row.original);
-                      setSearchQuery("");
-                      setSearchResults([]);
+                      resetSearch();
                     }}
                   >
                     <Link2 className="mr-2 h-4 w-4" />
@@ -231,13 +269,17 @@ export function PengawasManager({ initialData, canManage }: PengawasManagerProps
   function handleDeleteConfirm() {
     if (!deleteTarget) return;
     startDeleteTransition(async () => {
-      const res = await deletePengawas(deleteTarget.id);
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
+      try {
+        const res = await deletePengawas(deleteTarget.id);
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        toast.success(`Pengawas "${deleteTarget.nama}" dihapus.`);
+        setDeleteTarget(null);
+      } catch {
+        toast.error("Gagal menghapus pengawas.");
       }
-      toast.success(`Pengawas "${deleteTarget.nama}" dihapus.`);
-      setDeleteTarget(null);
     });
   }
 
@@ -277,8 +319,7 @@ export function PengawasManager({ initialData, canManage }: PengawasManagerProps
         onOpenChange={(open) => {
           if (!open && !isLinking) {
             setLinkTarget(null);
-            setSearchQuery("");
-            setSearchResults([]);
+            resetSearch();
           }
         }}
       >
@@ -360,7 +401,7 @@ export function PengawasManager({ initialData, canManage }: PengawasManagerProps
           <DialogFooter>
             <Button
               variant="outline"
-              onClick={() => { setLinkTarget(null); setSearchQuery(""); setSearchResults([]); }}
+              onClick={() => { setLinkTarget(null); resetSearch(); }}
               disabled={isLinking}
             >
               Batal

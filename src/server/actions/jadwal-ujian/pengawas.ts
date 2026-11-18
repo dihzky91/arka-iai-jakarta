@@ -5,8 +5,22 @@ import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
-import { pengawas, penugasanPengawas, jadwalUjian, users } from "@/server/db/schema";
-import { requirePermission, requireSession } from "@/server/actions/auth";
+import {
+  adminJaga,
+  jadwalAdminJaga,
+  kelasUjian,
+  pengawas,
+  penugasanPengawas,
+  jadwalUjian,
+  users,
+} from "@/server/db/schema";
+import { requirePermission } from "@/server/actions/auth";
+import {
+  syncAdminJagaEvent,
+  syncJadwalAdminJagaEvent,
+  syncPenugasanPengawasEvent,
+} from "@/server/actions/calendar";
+import { getEffectivePengawasName } from "@/server/lib/pengawas-name";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 import {
   pengawasCreateSchema,
@@ -85,10 +99,17 @@ export async function updatePengawas(data: PengawasUpdateInput) {
   const parsed = pengawasUpdateSchema.parse(data);
   const session = await requirePermission("jadwalUjian", "manage");
 
+  const [current] = await db
+    .select({ userId: pengawas.userId })
+    .from(pengawas)
+    .where(eq(pengawas.id, parsed.id));
+  if (!current) return { ok: false as const, error: "Pengawas tidak ditemukan." };
+
   const rows = await db
     .update(pengawas)
     .set({
-      nama: parsed.nama,
+      // Nama pengawas yang terhubung ke akun mengikuti nama akun.
+      ...(current.userId ? {} : { nama: parsed.nama }),
       catatan: parsed.catatan || null,
       updatedAt: new Date(),
     })
@@ -96,6 +117,8 @@ export async function updatePengawas(data: PengawasUpdateInput) {
     .returning();
   const row = rows[0];
   if (!row) return { ok: false as const, error: "Pengawas tidak ditemukan." };
+
+  await resyncPengawasCalendarEvents(parsed.id);
 
   await writeAuditLog({
     userId: session.user.id,
@@ -110,18 +133,43 @@ export async function updatePengawas(data: PengawasUpdateInput) {
 }
 
 export async function deletePengawas(id: string) {
-  const session = await requirePermission("jadwalUjian", "configure");
+  const session = await requirePermission("jadwalUjian", "delete");
 
-  const countResult = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(penugasanPengawas)
-    .where(eq(penugasanPengawas.pengawasId, id));
+  const [countResult, adminJagaCountResult, jadwalAdminJagaCountResult] =
+    await Promise.all([
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(penugasanPengawas)
+        .where(eq(penugasanPengawas.pengawasId, id)),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(adminJaga)
+        .where(eq(adminJaga.pengawasId, id)),
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(jadwalAdminJaga)
+        .where(eq(jadwalAdminJaga.pengawasId, id)),
+    ]);
   const count = countResult[0]?.count ?? 0;
+  const adminJagaCount = adminJagaCountResult[0]?.count ?? 0;
+  const jadwalAdminJagaCount = jadwalAdminJagaCountResult[0]?.count ?? 0;
 
   if (count > 0) {
     return {
       ok: false as const,
-      error: `Tidak bisa dihapus: pengawas masih memiliki ${count} penugasan aktif.`,
+      error: `Tidak bisa dihapus: pengawas masih memiliki ${count} penugasan ujian aktif.`,
+    };
+  }
+  if (adminJagaCount > 0) {
+    return {
+      ok: false as const,
+      error: `Tidak bisa dihapus: pengawas masih memiliki ${adminJagaCount} penugasan admin jaga.`,
+    };
+  }
+  if (jadwalAdminJagaCount > 0) {
+    return {
+      ok: false as const,
+      error: `Tidak bisa dihapus: pengawas masih memiliki ${jadwalAdminJagaCount} jadwal admin jaga.`,
     };
   }
 
@@ -139,6 +187,89 @@ export async function deletePengawas(id: string) {
   return { ok: true as const };
 }
 
+// ─── SINKRONISASI NAMA KE EVENT KALENDER ────────────────────────────────────
+
+async function resyncPengawasCalendarEvents(pengawasId: string) {
+  const nama = await getEffectivePengawasName(pengawasId);
+  if (!nama) return;
+
+  const penugasanRows = await db
+    .select({
+      id: penugasanPengawas.id,
+      mataPelajaran: jadwalUjian.mataPelajaran,
+      namaKelas: kelasUjian.namaKelas,
+      tanggalUjian: jadwalUjian.tanggalUjian,
+      jamMulai: jadwalUjian.jamMulai,
+      jamSelesai: jadwalUjian.jamSelesai,
+    })
+    .from(penugasanPengawas)
+    .leftJoin(jadwalUjian, eq(penugasanPengawas.ujianId, jadwalUjian.id))
+    .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
+    .where(eq(penugasanPengawas.pengawasId, pengawasId));
+  for (const row of penugasanRows) {
+    if (!row.tanggalUjian) continue;
+    await syncPenugasanPengawasEvent(
+      row.id,
+      nama,
+      row.mataPelajaran ?? [],
+      row.namaKelas ?? "",
+      row.tanggalUjian,
+      row.jamMulai ?? "",
+      row.jamSelesai ?? "",
+    );
+  }
+
+  const adminJagaRows = await db
+    .select({
+      id: adminJaga.id,
+      mataPelajaran: jadwalUjian.mataPelajaran,
+      namaKelas: kelasUjian.namaKelas,
+      tanggalUjian: jadwalUjian.tanggalUjian,
+      jamMulai: jadwalUjian.jamMulai,
+      jamSelesai: jadwalUjian.jamSelesai,
+    })
+    .from(adminJaga)
+    .leftJoin(jadwalUjian, eq(adminJaga.ujianId, jadwalUjian.id))
+    .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
+    .where(eq(adminJaga.pengawasId, pengawasId));
+  for (const row of adminJagaRows) {
+    if (!row.tanggalUjian) continue;
+    await syncAdminJagaEvent(
+      row.id,
+      nama,
+      row.mataPelajaran ?? [],
+      row.namaKelas ?? "",
+      row.tanggalUjian,
+      row.jamMulai ?? "",
+      row.jamSelesai ?? "",
+    );
+  }
+
+  const jadwalRows = await db
+    .select({
+      id: jadwalAdminJaga.id,
+      materi: jadwalAdminJaga.materi,
+      namaKelas: kelasUjian.namaKelas,
+      tanggal: jadwalAdminJaga.tanggal,
+      jamMulai: jadwalAdminJaga.jamMulai,
+      jamSelesai: jadwalAdminJaga.jamSelesai,
+    })
+    .from(jadwalAdminJaga)
+    .leftJoin(kelasUjian, eq(jadwalAdminJaga.kelasId, kelasUjian.id))
+    .where(eq(jadwalAdminJaga.pengawasId, pengawasId));
+  for (const row of jadwalRows) {
+    await syncJadwalAdminJagaEvent(
+      row.id,
+      nama,
+      row.namaKelas ?? "",
+      row.tanggal,
+      row.jamMulai,
+      row.jamSelesai,
+      row.materi,
+    );
+  }
+}
+
 // ─── LINK / UNLINK KE AKUN USER ──────────────────────────────────────────────
 
 export async function linkPengawasToUser(data: PengawasLinkUserInput) {
@@ -147,17 +278,31 @@ export async function linkPengawasToUser(data: PengawasLinkUserInput) {
 
   // Pastikan pengawas ada
   const [existing] = await db
-    .select({ id: pengawas.id, nama: pengawas.nama })
+    .select({ id: pengawas.id, nama: pengawas.nama, userId: pengawas.userId })
     .from(pengawas)
     .where(eq(pengawas.id, parsed.pengawasId));
   if (!existing) return { ok: false as const, error: "Pengawas tidak ditemukan." };
+  if (existing.userId && existing.userId !== parsed.userId) {
+    return {
+      ok: false as const,
+      error: "Pengawas ini sudah terhubung ke akun lain. Lepas koneksi terlebih dahulu.",
+    };
+  }
 
-  // Pastikan user ada dan ambil namanya
+  // Pastikan user ada, aktif, dan ambil namanya
   const [targetUser] = await db
-    .select({ id: users.id, namaLengkap: users.namaLengkap, email: users.email })
+    .select({
+      id: users.id,
+      namaLengkap: users.namaLengkap,
+      email: users.email,
+      isActive: users.isActive,
+    })
     .from(users)
     .where(eq(users.id, parsed.userId));
   if (!targetUser) return { ok: false as const, error: "User tidak ditemukan." };
+  if (!targetUser.isActive) {
+    return { ok: false as const, error: "User tidak aktif sehingga tidak bisa dihubungkan." };
+  }
 
   // Cek apakah user sudah di-link ke pengawas lain
   const [alreadyLinked] = await db
@@ -181,6 +326,8 @@ export async function linkPengawasToUser(data: PengawasLinkUserInput) {
     })
     .where(eq(pengawas.id, parsed.pengawasId));
 
+  await resyncPengawasCalendarEvents(parsed.pengawasId);
+
   await writeAuditLog({
     userId: session.user.id,
     aksi: "LINK_PENGAWAS_USER",
@@ -190,11 +337,15 @@ export async function linkPengawasToUser(data: PengawasLinkUserInput) {
   });
 
   revalidatePath("/jadwal-ujian/pengawas");
+  revalidatePath("/jadwal-ujian");
+  revalidatePath("/jadwal-ujian/admin-jaga");
+  revalidatePath("/kalender");
   return { ok: true as const, userNama: targetUser.namaLengkap };
 }
 
 export async function unlinkPengawasUser(pengawasId: string) {
   const session = await requirePermission("jadwalUjian", "manage");
+  if (!pengawasId) return { ok: false as const, error: "Pengawas tidak valid." };
 
   const [existing] = await db
     .select({ id: pengawas.id, userId: pengawas.userId })
@@ -208,6 +359,8 @@ export async function unlinkPengawasUser(pengawasId: string) {
     .set({ userId: null, updatedAt: new Date() })
     .where(eq(pengawas.id, pengawasId));
 
+  await resyncPengawasCalendarEvents(pengawasId);
+
   await writeAuditLog({
     userId: session.user.id,
     aksi: "UNLINK_PENGAWAS_USER",
@@ -217,6 +370,9 @@ export async function unlinkPengawasUser(pengawasId: string) {
   });
 
   revalidatePath("/jadwal-ujian/pengawas");
+  revalidatePath("/jadwal-ujian");
+  revalidatePath("/jadwal-ujian/admin-jaga");
+  revalidatePath("/kalender");
   return { ok: true as const };
 }
 
@@ -226,7 +382,11 @@ export async function searchUsersForPengawas(query: string) {
   await requirePermission("jadwalUjian", "manage");
   if (!query || query.trim().length < 2) return [];
 
-  const q = `%${query.trim().toLowerCase()}%`;
+  const escaped = query
+    .trim()
+    .toLowerCase()
+    .replace(/[\\%_]/g, (char) => `\\${char}`);
+  const q = `%${escaped}%`;
   const rows = await db
     .select({
       id: users.id,
