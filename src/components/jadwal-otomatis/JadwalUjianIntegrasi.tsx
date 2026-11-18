@@ -8,6 +8,7 @@ import { CalendarPlus, ExternalLink, Loader2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +30,7 @@ interface JadwalUjianIntegrasiProps {
   canManage: boolean;
   linkedKelasUjian: KelasUjianLinked | null;
   hasExamSessions: boolean;
+  unscheduledExamSessions?: number;
 }
 
 function formatDate(dateStr: string) {
@@ -47,6 +49,7 @@ export function JadwalUjianIntegrasi({
   canManage,
   linkedKelasUjian,
   hasExamSessions,
+  unscheduledExamSessions = 0,
 }: JadwalUjianIntegrasiProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -54,6 +57,9 @@ export function JadwalUjianIntegrasi({
   const [preview, setPreview] = useState<PreviewData | null>(null);
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [selectedSessionIds, setSelectedSessionIds] = useState<Set<string>>(
+    new Set(),
+  );
 
   function handleBuatJadwal() {
     setLoadingPreview(true);
@@ -62,6 +68,13 @@ export function JadwalUjianIntegrasi({
     previewKelasUjianFromPelatihan(kelasId)
       .then((data) => {
         setPreview(data);
+        setSelectedSessionIds(
+          new Set(
+            data.jadwalList
+              .filter((jadwal) => !jadwal.alreadyScheduled)
+              .map((jadwal) => jadwal.sessionId),
+          ),
+        );
       })
       .catch((err) => {
         toast.error(err instanceof Error ? err.message : "Gagal memuat data preview.");
@@ -72,13 +85,25 @@ export function JadwalUjianIntegrasi({
       });
   }
 
+  function toggleSession(sessionId: string) {
+    setSelectedSessionIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(sessionId)) next.delete(sessionId);
+      else next.add(sessionId);
+      return next;
+    });
+  }
+
   function handleConfirm() {
-    if (!preview) return;
+    if (!preview || selectedSessionIds.size === 0) return;
 
     setCreating(true);
 
     startTransition(async () => {
-      const result = await createKelasUjianFromPelatihan(kelasId);
+      const result = await createKelasUjianFromPelatihan(
+        kelasId,
+        Array.from(selectedSessionIds),
+      );
       setCreating(false);
 
       if (!result.ok) {
@@ -87,10 +112,11 @@ export function JadwalUjianIntegrasi({
       }
 
       toast.success(
-        `Kelas ujian berhasil dibuat dengan ${result.data.jadwalUjianCount} jadwal ujian.`,
+        `${result.data.jadwalUjianCount} jadwal ujian berhasil dibuat.`,
       );
       setDialogOpen(false);
       setPreview(null);
+      setSelectedSessionIds(new Set());
       router.refresh();
     });
   }
@@ -121,14 +147,22 @@ export function JadwalUjianIntegrasi({
                   <p className="font-medium">{linkedKelasUjian.jumlahUjian} terdaftar</p>
                 </div>
               </div>
-              <Button variant="outline" asChild>
-                <Link
-                  href={`/jadwal-ujian?kelas=${encodeURIComponent(linkedKelasUjian.namaKelas)}`}
-                >
-                  <ExternalLink className="h-4 w-4 mr-1" />
-                  Lihat Jadwal Ujian
-                </Link>
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" asChild>
+                  <Link
+                    href={`/jadwal-ujian?kelas=${encodeURIComponent(linkedKelasUjian.namaKelas)}`}
+                  >
+                    <ExternalLink className="h-4 w-4 mr-1" />
+                    Lihat Jadwal Ujian
+                  </Link>
+                </Button>
+                {canManage && unscheduledExamSessions > 0 && (
+                  <Button onClick={handleBuatJadwal} disabled={isPending}>
+                    <CalendarPlus className="h-4 w-4 mr-1" />
+                    Tambah {unscheduledExamSessions} Sesi Ujian
+                  </Button>
+                )}
+              </div>
             </div>
           ) : (
             <div className="space-y-4">
@@ -148,7 +182,7 @@ export function JadwalUjianIntegrasi({
         </CardContent>
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open && !creating) { setDialogOpen(false); setPreview(null); } }}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open && !creating) { setDialogOpen(false); setPreview(null); setSelectedSessionIds(new Set()); } }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>Buat Jadwal Ujian</DialogTitle>
@@ -189,17 +223,40 @@ export function JadwalUjianIntegrasi({
 
               <div>
                 <p className="text-sm text-muted-foreground mb-2">
-                  Jadwal Ujian ({preview.jadwalList.length} sesi):
+                  Pilih sesi ujian ({selectedSessionIds.size} dipilih):
                 </p>
-                <ul className="space-y-1.5">
-                  {preview.jadwalList.map((jadwal, i) => (
-                    <li key={i} className="text-sm">
-                      ✦ {formatDate(jadwal.tanggalUjian)} —{" "}
-                      {jadwal.mataPelajaran.join(", ")} —{" "}
-                      {jadwal.jamMulai}–{jadwal.jamSelesai}
-                    </li>
-                  ))}
-                </ul>
+                <div className="max-h-60 space-y-1.5 overflow-y-auto rounded-md border p-2">
+                  {preview.jadwalList.map((jadwal) => {
+                    const checked = selectedSessionIds.has(jadwal.sessionId);
+                    return (
+                      <label
+                        key={jadwal.sessionId}
+                        className={`flex items-start gap-2 rounded-md px-2 py-1.5 text-sm ${
+                          jadwal.alreadyScheduled
+                            ? "cursor-not-allowed text-muted-foreground"
+                            : "cursor-pointer hover:bg-muted/50"
+                        }`}
+                      >
+                        <Checkbox
+                          checked={checked}
+                          disabled={jadwal.alreadyScheduled}
+                          onCheckedChange={() => toggleSession(jadwal.sessionId)}
+                          className="mt-0.5"
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block">
+                            {formatDate(jadwal.tanggalUjian)} ·{" "}
+                            {jadwal.jamMulai}–{jadwal.jamSelesai}
+                          </span>
+                          <span className="block text-xs text-muted-foreground">
+                            {jadwal.mataPelajaran.join(", ")}
+                            {jadwal.alreadyScheduled && " · sudah punya jadwal"}
+                          </span>
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
 
               <p className="text-xs text-muted-foreground">
@@ -211,14 +268,16 @@ export function JadwalUjianIntegrasi({
           <DialogFooter>
             <Button
               variant="outline"
-              onClick={() => { setDialogOpen(false); setPreview(null); }}
+              onClick={() => { setDialogOpen(false); setPreview(null); setSelectedSessionIds(new Set()); }}
               disabled={creating}
             >
               Batal
             </Button>
             <Button
               onClick={handleConfirm}
-              disabled={!preview || creating}
+              disabled={
+                !preview || creating || selectedSessionIds.size === 0
+              }
             >
               {creating ? "Membuat..." : "Buat Jadwal Ujian"}
             </Button>

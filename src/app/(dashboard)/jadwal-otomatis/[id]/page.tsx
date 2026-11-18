@@ -6,8 +6,11 @@ import { PageWrapper } from "@/components/layout/PageWrapper";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { JadwalDetail } from "@/components/jadwal-otomatis/JadwalDetail";
-import { JadwalUjianIntegrasi } from "@/components/jadwal-otomatis/JadwalUjianIntegrasi";
 import { PesertaDanNilaiTab } from "@/components/jadwal-otomatis/PesertaDanNilaiTab";
+import { KelasUjianTab } from "@/components/jadwal-otomatis/KelasUjianTab";
+import { KelasHonorariumTab } from "@/components/jadwal-otomatis/KelasHonorariumTab";
+import { KelasTimelineTab } from "@/components/jadwal-otomatis/KelasTimelineTab";
+import { KelasLogTab } from "@/components/jadwal-otomatis/KelasLogTab";
 import {
   getKelasOtomatisDetail,
   getLatestHonorariumWhatsappSnapshotByKelas,
@@ -16,13 +19,16 @@ import {
 import { getAssignmentsByKelas } from "@/server/actions/jadwal-otomatis/assignments";
 import { listInstructors } from "@/server/actions/jadwal-otomatis/instructors";
 import { getMateriBlocksByProgram } from "@/server/actions/jadwal-otomatis/expertise";
-import { getKelasUjianByPelatihan } from "@/server/actions/jadwal-otomatis/integrasi";
+import {
+  getKelasUjianByPelatihan,
+  getUjianByKelasPelatihan,
+} from "@/server/actions/jadwal-otomatis/integrasi";
 import {
   listWhatsappMessageLogsByKelas,
   listWhatsappTemplatesForClassActions,
 } from "@/server/actions/jadwal-otomatis/whatsapp";
 import { getSessionHonorariumStatuses } from "@/server/actions/jadwal-otomatis/honorarium";
-import { getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess } from "@/server/actions/auth";
 import { getSystemSettings } from "@/server/actions/systemSettings";
 
 interface Props {
@@ -34,7 +40,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const kelas = await getKelasOtomatisDetail(id);
   if (!kelas) return { title: "Kelas Tidak Ditemukan" };
   return {
-    title: `${kelas.namaKelas} | Jadwal Kelas | ARKA`,
+    title: `${kelas.namaKelas} | Kelas & Sesi | ARKA`,
   };
 }
 
@@ -43,6 +49,14 @@ export default async function Page({ params }: Props) {
   const kelas = await getKelasOtomatisDetail(id);
 
   if (!kelas) notFound();
+
+  const access = await getCurrentUserAccess();
+  const isSuperAdmin = Boolean(access?.isSuperAdmin);
+  const capabilities = new Set(access?.capabilities ?? []);
+  const canManage =
+    isSuperAdmin || capabilities.has("jadwal_pelatihan:manage");
+  const canViewUjian =
+    isSuperAdmin || capabilities.has("jadwal_ujian:view");
 
   const [
     sessions,
@@ -53,7 +67,6 @@ export default async function Page({ params }: Props) {
     honorariumSnapshot,
     whatsappTemplates,
     whatsappLogs,
-    session,
     systemSettings,
   ] = await Promise.all([
     getSessionsByKelas(id),
@@ -64,14 +77,20 @@ export default async function Page({ params }: Props) {
     getLatestHonorariumWhatsappSnapshotByKelas(id),
     listWhatsappTemplatesForClassActions(),
     listWhatsappMessageLogsByKelas(id, 30),
-    getSession(),
     getSystemSettings(),
   ]);
 
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  const canManage = role === "admin" || role === "staff";
+  const examData = canViewUjian
+    ? await getUjianByKelasPelatihan(id)
+    : { kelasUjianId: null, rows: [] };
+
   const whatsappBotEnabled = systemSettings.whatsappBotEnabled;
-  const hasExamSessions = sessions.some((s) => s.isExamDay);
+  const examSessionCount = sessions.filter((s) => s.isExamDay).length;
+  const hasExamSessions = examSessionCount > 0;
+  const unscheduledExamSessions = Math.max(
+    0,
+    examSessionCount - examData.rows.length,
+  );
 
   const sessionHonorariumStatuses = await getSessionHonorariumStatuses(
     sessions.map((s) => s.id),
@@ -88,7 +107,7 @@ export default async function Page({ params }: Props) {
   return (
     <PageWrapper
       title={kelas.namaKelas}
-      description="Detail lengkap kelas pelatihan."
+      description="Detail lengkap kelas pelatihan, ujian, peserta, dan honorarium."
     >
       <div className="mb-5">
         <Button asChild variant="outline" size="sm">
@@ -98,16 +117,19 @@ export default async function Page({ params }: Props) {
           </Link>
         </Button>
       </div>
-      <Tabs defaultValue="informasi" className="w-full">
-        <TabsList className="mb-4">
-          <TabsTrigger value="informasi">Informasi Kelas</TabsTrigger>
-          <TabsTrigger value="jadwal">Jadwal Sesi</TabsTrigger>
+      <Tabs defaultValue="ringkasan" className="w-full">
+        <TabsList className="mb-4 h-auto w-full flex-wrap justify-start">
+          <TabsTrigger value="ringkasan">Ringkasan</TabsTrigger>
+          <TabsTrigger value="sesi">Sesi</TabsTrigger>
           <TabsTrigger value="instruktur">Instruktur</TabsTrigger>
           <TabsTrigger value="peserta">Peserta &amp; Nilai</TabsTrigger>
-          <TabsTrigger value="ujian">Jadwal Ujian</TabsTrigger>
+          <TabsTrigger value="ujian">Ujian &amp; Kesiapan</TabsTrigger>
+          <TabsTrigger value="honorarium">Honorarium</TabsTrigger>
+          <TabsTrigger value="timeline">Timeline</TabsTrigger>
+          <TabsTrigger value="log">Log</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="informasi">
+        <TabsContent value="ringkasan">
           <JadwalDetail
             kelas={kelasProp}
             sessions={sessions}
@@ -123,7 +145,7 @@ export default async function Page({ params }: Props) {
           />
         </TabsContent>
 
-        <TabsContent value="jadwal">
+        <TabsContent value="sesi">
           <JadwalDetail
             kelas={kelasProp}
             sessions={sessions}
@@ -161,12 +183,30 @@ export default async function Page({ params }: Props) {
         </TabsContent>
 
         <TabsContent value="ujian">
-          <JadwalUjianIntegrasi
+          <KelasUjianTab
             kelasId={id}
             canManage={canManage}
+            canViewUjian={canViewUjian}
             linkedKelasUjian={linkedKelasUjian}
             hasExamSessions={hasExamSessions}
+            unscheduledExamSessions={unscheduledExamSessions}
+            examRows={examData.rows}
           />
+        </TabsContent>
+
+        <TabsContent value="honorarium">
+          <KelasHonorariumTab
+            snapshot={honorariumSnapshot}
+            sessionStatuses={sessionHonorariumStatuses}
+          />
+        </TabsContent>
+
+        <TabsContent value="timeline">
+          <KelasTimelineTab sessions={sessions} examRows={examData.rows} />
+        </TabsContent>
+
+        <TabsContent value="log">
+          <KelasLogTab logs={whatsappLogs} />
         </TabsContent>
       </Tabs>
     </PageWrapper>

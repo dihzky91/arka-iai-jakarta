@@ -1310,19 +1310,29 @@ export const materiUjian = pgTable("materi_ujian", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-export const jadwalUjian = pgTable("jadwal_ujian", {
-  id: text("id").primaryKey(),
-  kelasId: text("kelas_id")
-    .notNull()
-    .references(() => kelasUjian.id, { onDelete: "cascade" }),
-  mataPelajaran: text("mata_pelajaran").array().notNull(),
-  tanggalUjian: date("tanggal_ujian").notNull(),
-  jamMulai: varchar("jam_mulai", { length: 5 }).notNull(),
-  jamSelesai: varchar("jam_selesai", { length: 5 }).notNull(),
-  catatan: text("catatan"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+export const jadwalUjian = pgTable(
+  "jadwal_ujian",
+  {
+    id: text("id").primaryKey(),
+    kelasId: text("kelas_id")
+      .notNull()
+      .references(() => kelasUjian.id, { onDelete: "cascade" }),
+    classSessionId: text("class_session_id").references(
+      () => classSessions.id,
+      { onDelete: "set null" },
+    ),
+    mataPelajaran: text("mata_pelajaran").array().notNull(),
+    tanggalUjian: date("tanggal_ujian").notNull(),
+    jamMulai: varchar("jam_mulai", { length: 5 }).notNull(),
+    jamSelesai: varchar("jam_selesai", { length: 5 }).notNull(),
+    catatan: text("catatan"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("uniq_jadwal_ujian_class_session").on(t.classSessionId),
+  ],
+);
 
 export const penugasanPengawas = pgTable(
   "penugasan_pengawas",
