@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { KelasManager } from "@/components/jadwal-ujian/KelasManager";
-import { getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess } from "@/server/actions/auth";
 import { listKelas } from "@/server/actions/jadwal-ujian/kelas";
 import { getAllKonfig } from "@/server/actions/jadwal-ujian/config";
 
@@ -10,13 +10,14 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const [session, data, konfig] = await Promise.all([
-    getSession(),
+  const [access, data, konfig] = await Promise.all([
+    getCurrentUserAccess(),
     listKelas(),
     getAllKonfig(),
   ]);
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  const canManage = role === "admin" || role === "staff";
+  const canManage =
+    Boolean(access?.isSuperAdmin) ||
+    Boolean(access?.capabilities.includes("jadwal_ujian:manage"));
 
   return (
     <PageWrapper

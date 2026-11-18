@@ -5,8 +5,9 @@ import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
+import { getEffectivePengawasName } from "@/server/lib/pengawas-name";
 import { adminJaga, jadwalUjian, kelasUjian, pengawas, auditLog, users } from "@/server/db/schema";
-import { requirePermission, requireSession } from "@/server/actions/auth";
+import { requirePermission } from "@/server/actions/auth";
 import {
   syncAdminJagaEvent,
   removeAdminJagaEvent,
@@ -41,7 +42,7 @@ export type BebanAdminJagaRow = {
 };
 
 export async function listAdminJagaByUjian(ujianId: string): Promise<AdminJagaRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
   const rows = await db
     .select({
       id: adminJaga.id,
@@ -69,7 +70,7 @@ export async function listAdminJagaByUjian(ujianId: string): Promise<AdminJagaRo
 }
 
 export async function listAllAdminJaga(filter: AdminJagaFilter = {}): Promise<AdminJagaRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
   const conditions = [];
   if (filter.pengawasId) conditions.push(eq(adminJaga.pengawasId, filter.pengawasId));
   if (filter.tanggalMulai) conditions.push(gte(jadwalUjian.tanggalUjian, filter.tanggalMulai));
@@ -106,7 +107,7 @@ export async function listAllAdminJaga(filter: AdminJagaFilter = {}): Promise<Ad
 }
 
 export async function getBebanAdminJaga(): Promise<BebanAdminJagaRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
   const rows = await db
     .select({
       pengawasId: adminJaga.pengawasId,
@@ -176,12 +177,9 @@ export async function assignAdminJaga(
     .from(jadwalUjian)
     .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
     .where(eq(jadwalUjian.id, parsed.ujianId));
-  const [ajNama] = await db
-    .select({ nama: pengawas.nama })
-    .from(pengawas)
-    .where(eq(pengawas.id, parsed.pengawasId));
+  const ajNama = await getEffectivePengawasName(parsed.pengawasId);
   if (ajUjian && ajNama) {
-    await syncAdminJagaEvent(id, ajNama.nama, ajUjian.mataPelajaran, ajUjian.namaKelas ?? "", data.tanggalUjian, data.jamMulai, data.jamSelesai);
+    await syncAdminJagaEvent(id, ajNama, ajUjian.mataPelajaran, ajUjian.namaKelas ?? "", data.tanggalUjian, data.jamMulai, data.jamSelesai);
   }
 
   revalidatePath("/jadwal-ujian");

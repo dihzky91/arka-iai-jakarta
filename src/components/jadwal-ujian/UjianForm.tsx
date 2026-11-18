@@ -150,11 +150,11 @@ export function UjianForm({
   const prevKelasId = useMemo(() => initialData?.kelasId, [initialData]);
   useEffect(() => {
     if (!open) return;
-    if (selectedKelasId && selectedKelasId !== prevKelasId && mode === "create") {
+    if (selectedKelasId && selectedKelasId !== prevKelasId) {
       setSelectedMateri([]);
       form.setValue("mataPelajaran", [], { shouldValidate: false });
     }
-  }, [selectedKelasId, prevKelasId, mode, open, form]);
+  }, [selectedKelasId, prevKelasId, open, form]);
 
   useEffect(() => {
     if (!open) return;

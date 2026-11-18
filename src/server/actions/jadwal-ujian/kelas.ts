@@ -6,7 +6,7 @@ import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import { kelasUjian, jadwalUjian, auditLog } from "@/server/db/schema";
-import { requirePermission, requireSession } from "@/server/actions/auth";
+import { requirePermission } from "@/server/actions/auth";
 import {
   kelasCreateSchema,
   kelasUpdateSchema,
@@ -35,7 +35,7 @@ export type KelasFilter = {
 };
 
 export async function listKelas(filter: KelasFilter = {}): Promise<KelasRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
 
   const conditions = [];
   if (filter.program) conditions.push(eq(kelasUjian.program, filter.program));
@@ -130,7 +130,7 @@ export async function updateKelas(data: KelasUpdateInput) {
 }
 
 export async function deleteKelas(id: string) {
-  const session = await requirePermission("jadwalUjian", "configure");
+  const session = await requirePermission("jadwalUjian", "delete");
 
   const countResult = await db
     .select({ count: sql<number>`count(*)::int` })

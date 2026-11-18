@@ -7,15 +7,69 @@ import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
+import { getEffectivePengawasNameMap } from "@/server/lib/pengawas-name";
 import {
   jadwalUjian,
   kelasUjian,
+  materiUjian,
   penugasanPengawas,
   pengawas,
   adminJaga,
   auditLog,
   users,
 } from "@/server/db/schema";
+
+async function validateUjianMateri(
+  kelasId: string,
+  mataPelajaran: string[],
+  excludeUjianId?: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [kelas] = await db
+    .select({ program: kelasUjian.program })
+    .from(kelasUjian)
+    .where(eq(kelasUjian.id, kelasId));
+  if (!kelas) return { ok: false, error: "Kelas tidak ditemukan." };
+
+  const materiRows = await db
+    .select({ nama: materiUjian.nama })
+    .from(materiUjian)
+    .where(
+      and(
+        eq(materiUjian.program, kelas.program),
+        inArray(materiUjian.nama, mataPelajaran),
+      ),
+    );
+  const validNames = new Set(materiRows.map((m) => m.nama));
+  const invalid = mataPelajaran.filter((m) => !validNames.has(m));
+  if (invalid.length > 0) {
+    return {
+      ok: false,
+      error: `Materi ujian tidak terdaftar untuk program ${kelas.program}: ${invalid.join(", ")}.`,
+    };
+  }
+
+  const existing = await db
+    .select({ id: jadwalUjian.id, mataPelajaran: jadwalUjian.mataPelajaran })
+    .from(jadwalUjian)
+    .where(eq(jadwalUjian.kelasId, kelasId));
+
+  const conflict = existing.find(
+    (row) =>
+      row.id !== excludeUjianId &&
+      row.mataPelajaran.some((mp) => mataPelajaran.includes(mp)),
+  );
+  if (conflict) {
+    const overlap = conflict.mataPelajaran.filter((mp) =>
+      mataPelajaran.includes(mp),
+    );
+    return {
+      ok: false,
+      error: `Materi sudah dijadwalkan pada kelas ini: ${overlap.join(", ")}.`,
+    };
+  }
+
+  return { ok: true };
+}
 
 async function buildAdminJagaKonflikMap(
   pengawasIds: string[],
@@ -70,7 +124,7 @@ async function buildKonflikMap(
   }
   return result;
 }
-import { requirePermission, requireSession } from "@/server/actions/auth";
+import { requirePermission } from "@/server/actions/auth";
 import {
   syncUjianEvent,
   removeUjianEvent,
@@ -134,7 +188,7 @@ export type UjianListResult = {
 };
 
 export async function listUjian(filter: UjianFilter = {}): Promise<UjianListResult> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
 
   const page = Math.max(1, filter.page ?? 1);
   const pageSize = filter.pageSize;
@@ -213,7 +267,7 @@ export async function listUjian(filter: UjianFilter = {}): Promise<UjianListResu
 }
 
 export async function getUjianById(id: string): Promise<UjianDetail | null> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
 
   const ujianRows = await db
     .select({
@@ -289,6 +343,9 @@ export async function createUjian(data: UjianCreateInput & { pengawasIds?: strin
   const adminJagaIds = [...new Set(data.adminJagaIds ?? [])];
   const session = await requirePermission("jadwalUjian", "manage");
 
+  const validasi = await validateUjianMateri(parsed.kelasId, parsed.mataPelajaran);
+  if (!validasi.ok) return validasi;
+
   const id = nanoid();
   const rows = await db
     .insert(jadwalUjian)
@@ -355,17 +412,11 @@ export async function createUjian(data: UjianCreateInput & { pengawasIds?: strin
     .where(eq(kelasUjian.id, parsed.kelasId));
   const namaKelas = kelas?.namaKelas ?? "";
 
-  const pengawasList = pengawasIds.length > 0
-    ? await db.select({ id: pengawas.id, nama: pengawas.nama }).from(pengawas).where(inArray(pengawas.id, pengawasIds))
-    : [];
-  const pengawasNama = pengawasList.map((p) => p.nama);
-  const pengawasMap = new Map(pengawasList.map((p) => [p.id, p.nama]));
+  const pengawasMap = await getEffectivePengawasNameMap(pengawasIds);
+  const pengawasNama = pengawasIds.map((id) => pengawasMap.get(id) ?? "");
 
-  const adminJagaLookup = adminJagaIds.length > 0
-    ? await db.select({ id: pengawas.id, nama: pengawas.nama }).from(pengawas).where(inArray(pengawas.id, adminJagaIds))
-    : [];
-  const adminJagaNama = adminJagaLookup.map((p) => p.nama);
-  const adminJagaMap = new Map(adminJagaLookup.map((p) => [p.id, p.nama]));
+  const adminJagaMap = await getEffectivePengawasNameMap(adminJagaIds);
+  const adminJagaNama = adminJagaIds.map((id) => adminJagaMap.get(id) ?? "");
 
   await syncUjianEvent(id, parsed.mataPelajaran, namaKelas, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai, parsed.catatan ?? null, pengawasNama, adminJagaNama);
 
@@ -395,6 +446,13 @@ export async function createUjian(data: UjianCreateInput & { pengawasIds?: strin
 export async function updateUjian(data: UjianUpdateInput & { pengawasIds?: string[]; adminJagaIds?: string[] }) {
   const parsed = ujianUpdateSchema.parse(data);
   const session = await requirePermission("jadwalUjian", "manage");
+
+  const validasi = await validateUjianMateri(
+    parsed.kelasId,
+    parsed.mataPelajaran,
+    parsed.id,
+  );
+  if (!validasi.ok) return validasi;
 
   const rows = await db
     .update(jadwalUjian)
@@ -472,22 +530,16 @@ export async function updateUjian(data: UjianUpdateInput & { pengawasIds?: strin
     .from(penugasanPengawas)
     .where(eq(penugasanPengawas.ujianId, parsed.id));
   const ppIds = currentPenugasan.map((p) => p.pengawasId);
-  const ppList = ppIds.length > 0
-    ? await db.select({ id: pengawas.id, nama: pengawas.nama }).from(pengawas).where(inArray(pengawas.id, ppIds))
-    : [];
-  const ppMap = new Map(ppList.map((p) => [p.id, p.nama]));
-  const ppNama = ppList.map((p) => p.nama);
+  const ppMap = await getEffectivePengawasNameMap(ppIds);
+  const ppNama = ppIds.map((id) => ppMap.get(id) ?? "");
 
   const currentAdminJaga = await db
     .select({ id: adminJaga.id, pengawasId: adminJaga.pengawasId })
     .from(adminJaga)
     .where(eq(adminJaga.ujianId, parsed.id));
   const ajIds = currentAdminJaga.map((a) => a.pengawasId);
-  const ajList = ajIds.length > 0
-    ? await db.select({ id: pengawas.id, nama: pengawas.nama }).from(pengawas).where(inArray(pengawas.id, ajIds))
-    : [];
-  const ajMap = new Map(ajList.map((a) => [a.id, a.nama]));
-  const ajNama = ajList.map((a) => a.nama);
+  const ajMap = await getEffectivePengawasNameMap(ajIds);
+  const ajNama = ajIds.map((id) => ajMap.get(id) ?? "");
 
   await syncUjianEvent(parsed.id, parsed.mataPelajaran, namaKelas, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai, parsed.catatan ?? null, ppNama, ajNama);
 
@@ -524,7 +576,7 @@ export async function checkBatchConflicts(params: {
   jamSelesai: string;
   excludeUjianId?: string;
 }): Promise<BatchConflictResult[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
   const { pengawasIds, tanggalUjian, jamMulai, jamSelesai, excludeUjianId } = params;
   if (pengawasIds.length === 0) return [];
 
@@ -542,7 +594,7 @@ export async function checkBatchConflicts(params: {
 }
 
 export async function deleteUjian(id: string) {
-  const session = await requirePermission("jadwalUjian", "configure");
+  const session = await requirePermission("jadwalUjian", "delete");
 
   const ujianRows = await db
     .select({ mataPelajaran: jadwalUjian.mataPelajaran })
@@ -600,7 +652,7 @@ export type UjianExportRow = {
 };
 
 export async function getUjianForExport(filter: UjianFilter = {}): Promise<UjianExportRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "export");
 
   const conditions = [];
   if (filter.tanggalMulai) conditions.push(gte(jadwalUjian.tanggalUjian, filter.tanggalMulai));

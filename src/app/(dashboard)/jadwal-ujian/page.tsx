@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { UjianTable } from "@/components/jadwal-ujian/UjianTable";
-import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess } from "@/server/actions/auth";
 import { listUjian } from "@/server/actions/jadwal-ujian/ujian";
 import { listKelas } from "@/server/actions/jadwal-ujian/kelas";
 import { listPengawas } from "@/server/actions/jadwal-ujian/pengawas";
@@ -17,7 +17,6 @@ export default async function Page() {
   // getSession() and getSystemSettings() use React cache() so they
   // deduplicate with the layout calls within the same request.
   const [
-    session,
     access,
     ujianResult,
     kelasList,
@@ -26,7 +25,6 @@ export default async function Page() {
     konfig,
     systemSettings,
   ] = await Promise.all([
-    getSession(),
     getCurrentUserAccess(),
     listUjian(),
     listKelas(),
@@ -36,12 +34,12 @@ export default async function Page() {
     getSystemSettings(),
   ]);
 
-  const role = access?.role ?? (session?.user as { role?: string } | undefined)?.role;
   const canManage =
     Boolean(access?.isSuperAdmin) ||
-    role === "admin" ||
-    role === "staff" ||
     Boolean(access?.capabilities.includes("jadwal_ujian:manage"));
+  const canExport =
+    Boolean(access?.isSuperAdmin) ||
+    Boolean(access?.capabilities.includes("jadwal_ujian:export"));
 
   return (
     <PageWrapper
@@ -67,6 +65,7 @@ export default async function Page() {
           program: m.program,
         }))}
         canManage={canManage}
+        canExport={canExport}
         programOptions={konfig.program}
         systemIdentity={{
           namaSistem: systemSettings.namaSistem,

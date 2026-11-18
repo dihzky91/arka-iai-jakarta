@@ -5,8 +5,9 @@ import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
+import { getEffectivePengawasName } from "@/server/lib/pengawas-name";
 import { penugasanPengawas, jadwalUjian, pengawas, kelasUjian, auditLog, users } from "@/server/db/schema";
-import { requirePermission, requireSession } from "@/server/actions/auth";
+import { requirePermission } from "@/server/actions/auth";
 import {
   syncPenugasanPengawasEvent,
   removePenugasanPengawasEvent,
@@ -124,7 +125,7 @@ async function getConflictingSchedules(
 // â”€â”€â”€ QUERIES â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export async function getPenugasanByUjian(ujianId: string): Promise<PenugasanRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
 
   const rows = await db
     .select({
@@ -177,7 +178,7 @@ export type JadwalPengawasFilter = {
 export async function getPenugasanByPengawas(
   filter: JadwalPengawasFilter = {},
 ): Promise<JadwalPengawasRow[]> {
-  await requireSession();
+  await requirePermission("jadwalUjian", "view");
 
   const conditions = [];
   if (filter.pengawasId) conditions.push(eq(penugasanPengawas.pengawasId, filter.pengawasId));
@@ -297,12 +298,9 @@ export async function assignPengawas(data: AssignPengawasInput) {
       .from(kelasUjian)
       .innerJoin(jadwalUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
       .where(eq(jadwalUjian.id, parsed.ujianId));
-    const [ppNama] = await db
-      .select({ nama: pengawas.nama })
-      .from(pengawas)
-      .where(eq(pengawas.id, parsed.pengawasId));
+    const ppNama = await getEffectivePengawasName(parsed.pengawasId);
     if (ppKelas && ppNama) {
-      await syncPenugasanPengawasEvent(id, ppNama.nama, ujian.mataPelajaran, ppKelas.namaKelas, ujian.tanggalUjian, ujian.jamMulai, ujian.jamSelesai);
+      await syncPenugasanPengawasEvent(id, ppNama, ujian.mataPelajaran, ppKelas.namaKelas, ujian.tanggalUjian, ujian.jamMulai, ujian.jamSelesai);
     }
 
     revalidatePath("/jadwal-ujian");

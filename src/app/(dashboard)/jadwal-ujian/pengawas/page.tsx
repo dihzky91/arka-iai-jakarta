@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { PengawasManager } from "@/components/jadwal-ujian/PengawasManager";
-import { getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess } from "@/server/actions/auth";
 import { listPengawas } from "@/server/actions/jadwal-ujian/pengawas";
 
 export const metadata: Metadata = {
@@ -9,9 +9,10 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const [session, data] = await Promise.all([getSession(), listPengawas()]);
-  const role = (session?.user as { role?: string } | undefined)?.role;
-  const canManage = role === "admin" || role === "staff";
+  const [access, data] = await Promise.all([getCurrentUserAccess(), listPengawas()]);
+  const canManage =
+    Boolean(access?.isSuperAdmin) ||
+    Boolean(access?.capabilities.includes("jadwal_ujian:manage"));
 
   return (
     <PageWrapper

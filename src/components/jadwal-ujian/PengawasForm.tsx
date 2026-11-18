@@ -38,6 +38,7 @@ interface PengawasFormProps {
 
 export function PengawasForm({ open, onOpenChange, mode, initialData }: PengawasFormProps) {
   const [isPending, startTransition] = useTransition();
+  const isLinked = mode === "edit" && Boolean(initialData?.userId);
 
   const form = useForm<PengawasCreateInput>({
     resolver: zodResolver(pengawasCreateSchema),
@@ -89,8 +90,19 @@ export function PengawasForm({ open, onOpenChange, mode, initialData }: Pengawas
                 <FormItem>
                   <FormLabel>Nama Pengawas</FormLabel>
                   <FormControl>
-                    <Input placeholder="mis. Budi Santoso" autoFocus {...field} />
+                    <Input
+                      placeholder="mis. Budi Santoso"
+                      autoFocus
+                      disabled={isLinked}
+                      {...field}
+                    />
                   </FormControl>
+                  {isLinked && (
+                    <p className="text-xs text-muted-foreground">
+                      Nama mengikuti akun yang terhubung. Lepas koneksi akun untuk
+                      mengubah nama secara manual.
+                    </p>
+                  )}
                   <FormMessage />
                 </FormItem>
               )}
