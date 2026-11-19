@@ -13,6 +13,7 @@ import {
   honorariumBatches,
   honorariumDeductions,
   honorariumItems,
+  honorariumPaymentProofs,
   honorariumPayments,
   instructors,
   programs,
@@ -131,6 +132,9 @@ export type HonorariumBatchDetail = {
     amount: number;
     paymentReference: string;
     paidDate: string;
+    proofId: string | null;
+    proofFileName: string | null;
+    proofUrl: string | null;
     createdAt: Date;
   }>;
 };
@@ -458,12 +462,19 @@ export async function getHonorariumBatchDetail(
           amount: honorariumPayments.amount,
           paymentReference: honorariumPayments.paymentReference,
           paidDate: honorariumPayments.paidDate,
+          proofId: honorariumPayments.proofId,
+          proofFileName: honorariumPaymentProofs.fileName,
+          proofUrl: honorariumPaymentProofs.fileUrl,
           createdAt: honorariumPayments.createdAt,
         })
         .from(honorariumPayments)
         .leftJoin(
           instructors,
           eq(honorariumPayments.instructorId, instructors.id),
+        )
+        .leftJoin(
+          honorariumPaymentProofs,
+          eq(honorariumPayments.proofId, honorariumPaymentProofs.id),
         )
         .where(eq(honorariumPayments.batchId, parsed.batchId))
         .orderBy(asc(honorariumPayments.createdAt)),

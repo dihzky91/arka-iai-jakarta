@@ -5,6 +5,7 @@ import { PageWrapper } from "@/components/layout/PageWrapper";
 import { Button } from "@/components/ui/button";
 import { HonorariumReport } from "@/components/jadwal-otomatis/HonorariumReport";
 import { OutstandingHonorariumSection } from "@/components/jadwal-otomatis/OutstandingHonorariumSection";
+import { HonorariumHubTabs } from "@/components/keuangan/HonorariumHubTabs";
 import {
   getHonorariumReport,
   getOutstandingHonorariumSessions,
@@ -40,6 +41,7 @@ export default async function Page() {
       title="Pengajuan Honorarium Instruktur"
       description="Susun dan kirim pengajuan honorarium instruktur ke antrian pembayaran keuangan."
     >
+      <HonorariumHubTabs />
       <div className="mb-5 flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm">
           <Link href="/keuangan">

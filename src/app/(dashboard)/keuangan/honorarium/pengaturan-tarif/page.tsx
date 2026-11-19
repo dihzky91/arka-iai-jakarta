@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { HonorariumRateRulesManager } from "@/components/keuangan/HonorariumRateRulesManager";
+import { HonorariumHubTabs } from "@/components/keuangan/HonorariumHubTabs";
 import { getCurrentUserAccess } from "@/server/actions/auth";
 import { listHonorariumRateRules } from "@/server/actions/jadwal-otomatis/honorarium";
 import { listPrograms } from "@/server/actions/jadwal-otomatis/programs";
@@ -29,6 +30,7 @@ export default async function Page() {
       title="Pengaturan Tarif Honorarium"
       description="Kelola tarif standar per program, level, mode, dan periode berlaku."
     >
+      <HonorariumHubTabs />
       <HonorariumRateRulesManager
         initialRules={rules}
         programs={programs.map((program) => ({

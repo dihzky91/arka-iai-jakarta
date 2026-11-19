@@ -376,6 +376,7 @@ export function HonorariumBatchDetailKeuangan({
         </Card>
         <Card>
           <BatchPaymentsCard
+            batchId={initialData.batch.id}
             payments={initialData.payments}
             recaps={initialData.recaps}
             canPay={canPay}

@@ -4,6 +4,7 @@ import { ChevronLeft } from "lucide-react";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { Button } from "@/components/ui/button";
 import { FinanceBatchList } from "@/components/keuangan/FinanceBatchList";
+import { HonorariumHubTabs } from "@/components/keuangan/HonorariumHubTabs";
 import { listHonorariumBatchesPage } from "@/server/actions/jadwal-otomatis/honorarium";
 
 export const metadata: Metadata = {
@@ -49,6 +50,7 @@ export default async function Page({
       title="Antrian Pembayaran Honorarium"
       description="Daftar batch honorarium yang dikirim ke keuangan."
     >
+      <HonorariumHubTabs />
       <div className="mb-5">
         <Button asChild variant="outline" size="sm">
           <Link href="/keuangan">

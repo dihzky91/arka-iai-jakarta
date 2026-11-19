@@ -15,6 +15,7 @@ import {
   honorariumBatches,
   honorariumDeductions,
   honorariumItems,
+  honorariumPaymentProofs,
   honorariumPayments,
   instructorBankAccounts,
   instructors,
@@ -31,6 +32,8 @@ export type HonorariumPaymentRow = {
   paymentReference: string;
   paidDate: string;
   proofId: string | null;
+  proofFileName: string | null;
+  proofUrl: string | null;
   createdBy: string | null;
   createdByName: string | null;
   createdAt: Date;
@@ -63,12 +66,18 @@ export async function listHonorariumPayments(
       paymentReference: honorariumPayments.paymentReference,
       paidDate: honorariumPayments.paidDate,
       proofId: honorariumPayments.proofId,
+      proofFileName: honorariumPaymentProofs.fileName,
+      proofUrl: honorariumPaymentProofs.fileUrl,
       createdBy: honorariumPayments.createdBy,
       createdByName: users.namaLengkap,
       createdAt: honorariumPayments.createdAt,
     })
     .from(honorariumPayments)
     .leftJoin(instructors, eq(honorariumPayments.instructorId, instructors.id))
+    .leftJoin(
+      honorariumPaymentProofs,
+      eq(honorariumPayments.proofId, honorariumPaymentProofs.id),
+    )
     .leftJoin(users, eq(honorariumPayments.createdBy, users.id))
     .where(eq(honorariumPayments.batchId, batchId))
     .orderBy(asc(honorariumPayments.createdAt));

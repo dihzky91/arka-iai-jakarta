@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { Banknote, Download, Plus } from "lucide-react";
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Banknote, Download, ExternalLink, Plus, Upload } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -13,7 +15,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { HonorariumBatchDetail } from "@/server/actions/jadwal-otomatis/honorarium";
+import {
+  uploadHonorariumPaymentProof,
+  type HonorariumBatchDetail,
+} from "@/server/actions/jadwal-otomatis/honorarium";
 import { formatTanggalPendek } from "@/lib/utils";
 
 function formatCurrency(value: number) {
@@ -21,6 +26,7 @@ function formatCurrency(value: number) {
 }
 
 interface BatchPaymentsCardProps {
+  batchId: string;
   payments: HonorariumBatchDetail["payments"];
   recaps: HonorariumBatchDetail["recaps"];
   canPay: boolean;
@@ -35,6 +41,7 @@ interface BatchPaymentsCardProps {
 }
 
 export function BatchPaymentsCard({
+  batchId,
   payments,
   recaps,
   canPay,
@@ -42,6 +49,8 @@ export function BatchPaymentsCard({
   onRecordPayment,
   onExportInstructions,
 }: BatchPaymentsCardProps) {
+  const router = useRouter();
+  const [proofPending, startProofTransition] = useTransition();
   const [instructorId, setInstructorId] = useState("__batch__");
   const [amount, setAmount] = useState("");
   const [reference, setReference] = useState("");
@@ -50,6 +59,37 @@ export function BatchPaymentsCard({
   );
 
   const totalPaid = payments.reduce((sum, item) => sum + item.amount, 0);
+
+  function handleProofUpload(paymentId: string, file: File) {
+    startProofTransition(async () => {
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () =>
+            typeof reader.result === "string"
+              ? resolve(reader.result)
+              : reject(new Error("Gagal membaca file."));
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(file);
+        });
+        await uploadHonorariumPaymentProof({
+          batchId,
+          paymentId,
+          fileName: file.name,
+          contentType: file.type || "application/octet-stream",
+          dataUrl,
+        });
+        toast.success("Bukti pembayaran diunggah.");
+        router.refresh();
+      } catch (error) {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Gagal upload bukti pembayaran.",
+        );
+      }
+    });
+  }
 
   function handleSubmit() {
     const parsedAmount = Number(amount);
@@ -109,6 +149,43 @@ export function BatchPaymentsCard({
                     {payment.paymentReference} ·{" "}
                     {formatTanggalPendek(payment.paidDate)}
                   </p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    {payment.proofUrl ? (
+                      <a
+                        href={payment.proofUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                      >
+                        <ExternalLink className="h-3 w-3" />
+                        {payment.proofFileName ?? "Lihat bukti"}
+                      </a>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        Belum ada bukti
+                      </span>
+                    )}
+                    {canPay && (
+                      <label
+                        className={`inline-flex cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:text-foreground ${
+                          proofPending ? "pointer-events-none opacity-50" : ""
+                        }`}
+                      >
+                        <Upload className="h-3 w-3" />
+                        Upload bukti
+                        <input
+                          type="file"
+                          className="hidden"
+                          accept="image/*,application/pdf"
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            if (file) handleProofUpload(payment.id, file);
+                            event.target.value = "";
+                          }}
+                        />
+                      </label>
+                    )}
+                  </div>
                 </div>
                 <Badge variant="secondary">
                   {formatCurrency(payment.amount)}

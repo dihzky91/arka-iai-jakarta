@@ -15,7 +15,11 @@ export default async function Page() {
   ]);
 
   return (
-    <PageWrapper title="Tambah Instruktur" description="Data diri instruktur baru.">
+    <PageWrapper
+      title="Tambah Instruktur"
+      description="Lengkapi profil, keahlian mengajar, serta informasi tarif dan rekening instruktur baru."
+      backHref="/jadwal-otomatis/instruktur"
+    >
       <FormBuatInstruktur programs={programs} programBlocks={programBlocks} />
     </PageWrapper>
   );

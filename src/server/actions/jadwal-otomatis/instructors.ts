@@ -8,9 +8,12 @@ import { db } from "@/server/db";
 import {
   instructors,
   instructorExpertise,
+  instructorRates,
+  instructorBankAccounts,
   classSessions,
   sessionAssignments,
   kelasPelatihan,
+  programs,
 } from "@/server/db/schema";
 import { requirePermission } from "@/server/actions/auth";
 import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
@@ -23,13 +26,31 @@ const instructorExpertiseInputSchema = z.object({
   level: expertiseLevelSchema.default("middle"),
 });
 
+const instructorRateInputSchema = z.object({
+  programId: z.string().min(1),
+  materiBlock: z.string().trim().min(1).max(100),
+  mode: z.enum(["online", "offline"]),
+  rateAmount: z.number().finite().min(0),
+});
+
+const instructorBankAccountInputSchema = z.object({
+  bankName: z.string().trim().min(1).max(150),
+  accountNumber: z.string().trim().min(1).max(50),
+  accountHolder: z.string().trim().min(1).max(200),
+  isPrimary: z.boolean().default(false),
+  notes: z.string().trim().max(500).optional().or(z.literal("")),
+});
+
 const instructorCreateSchema = z.object({
   name: z.string().trim().min(2, "Nama minimal 2 karakter").max(200),
   email: z.string().email("Email tidak valid").optional().or(z.literal("")),
   phone: z.string().trim().max(30).optional().or(z.literal("")),
+  isActive: z.boolean().default(true),
   expertise: z
     .array(instructorExpertiseInputSchema)
     .min(1, "Minimal satu keahlian harus diisi"),
+  rates: z.array(instructorRateInputSchema).optional().default([]),
+  bankAccount: instructorBankAccountInputSchema.optional(),
 });
 
 const instructorUpdateSchema = z
@@ -79,10 +100,17 @@ export async function listInstructors() {
   const weekEndStr = addDaysToIsoDate(todayStr, 6);
   const monthEndStr = addDaysToIsoDate(todayStr, 29);
 
-  const [expertiseRows, upcomingRows] = await Promise.all([
+  const [expertiseRows, upcomingRows, rateRows, bankRows] = await Promise.all([
     db
-      .select({ instructorId: instructorExpertise.instructorId })
+      .select({
+        instructorId: instructorExpertise.instructorId,
+        programId: instructorExpertise.programId,
+        programName: programs.name,
+        materiBlock: instructorExpertise.materiBlock,
+        level: instructorExpertise.level,
+      })
       .from(instructorExpertise)
+      .leftJoin(programs, eq(instructorExpertise.programId, programs.id))
       .where(inArray(instructorExpertise.instructorId, instructorIds)),
     db
       .select({
@@ -100,24 +128,72 @@ export async function listInstructors() {
           eq(kelasPelatihan.status, "active"),
         ),
       ),
+    db
+      .select({
+        instructorId: instructorRates.instructorId,
+        programId: instructorRates.programId,
+        materiBlock: instructorRates.materiBlock,
+        mode: instructorRates.mode,
+        rateAmount: instructorRates.rateAmount,
+      })
+      .from(instructorRates)
+      .where(inArray(instructorRates.instructorId, instructorIds)),
+    db
+      .select({
+        instructorId: instructorBankAccounts.instructorId,
+        total: sql<number>`count(*)::int`,
+      })
+      .from(instructorBankAccounts)
+      .where(inArray(instructorBankAccounts.instructorId, instructorIds))
+      .groupBy(instructorBankAccounts.instructorId),
   ]);
 
-  const expertiseCountByInstructor = new Map<string, number>();
+  const expertiseByInstructor = new Map<
+    string,
+    Array<{
+      programId: string;
+      programName: string | null;
+      materiBlock: string;
+      level: string;
+    }>
+  >();
   for (const row of expertiseRows) {
-    expertiseCountByInstructor.set(
+    const list = expertiseByInstructor.get(row.instructorId) ?? [];
+    list.push({
+      programId: row.programId,
+      programName: row.programName ?? null,
+      materiBlock: row.materiBlock,
+      level: row.level,
+    });
+    expertiseByInstructor.set(row.instructorId, list);
+  }
+
+  const rateCountByInstructor = new Map<string, number>();
+  for (const row of rateRows) {
+    rateCountByInstructor.set(
       row.instructorId,
-      (expertiseCountByInstructor.get(row.instructorId) ?? 0) + 1,
+      (rateCountByInstructor.get(row.instructorId) ?? 0) + 1,
     );
   }
+
+  const bankCountByInstructor = new Map<string, number>(
+    bankRows.map((row) => [row.instructorId, row.total]),
+  );
 
   const weeklySessionsByInstructor = new Map<string, number>();
   const monthlySessionsByInstructor = new Map<string, number>();
   const activeClassByInstructor = new Map<string, Set<string>>();
+  const nextSessionByInstructor = new Map<string, string>();
 
   for (const row of upcomingRows) {
     const activeClasses = activeClassByInstructor.get(row.instructorId) ?? new Set<string>();
     activeClasses.add(row.kelasId);
     activeClassByInstructor.set(row.instructorId, activeClasses);
+
+    const currentNext = nextSessionByInstructor.get(row.instructorId);
+    if (!currentNext || row.scheduledDate < currentNext) {
+      nextSessionByInstructor.set(row.instructorId, row.scheduledDate);
+    }
 
     if (row.scheduledDate <= weekEndStr) {
       weeklySessionsByInstructor.set(
@@ -134,13 +210,25 @@ export async function listInstructors() {
     }
   }
 
-  return rows.map((row) => ({
-    ...row,
-    expertiseCount: expertiseCountByInstructor.get(row.id) ?? 0,
-    weeklySessions: weeklySessionsByInstructor.get(row.id) ?? 0,
-    monthlySessions: monthlySessionsByInstructor.get(row.id) ?? 0,
-    activeClassCount: activeClassByInstructor.get(row.id)?.size ?? 0,
-  }));
+  return rows.map((row) => {
+    const expertise = expertiseByInstructor.get(row.id) ?? [];
+    const rateCount = rateCountByInstructor.get(row.id) ?? 0;
+    const bankAccountCount = bankCountByInstructor.get(row.id) ?? 0;
+    return {
+      ...row,
+      expertiseCount: expertise.length,
+      expertiseSummary: expertise,
+      primaryProgram: expertise[0]?.programName ?? null,
+      rateCount,
+      hasRate: rateCount > 0,
+      bankAccountCount,
+      hasBankAccount: bankAccountCount > 0,
+      weeklySessions: weeklySessionsByInstructor.get(row.id) ?? 0,
+      monthlySessions: monthlySessionsByInstructor.get(row.id) ?? 0,
+      activeClassCount: activeClassByInstructor.get(row.id)?.size ?? 0,
+      nextSessionDate: nextSessionByInstructor.get(row.id) ?? null,
+    };
+  });
 }
 
 export async function createInstructor(data: z.infer<typeof instructorCreateSchema>) {
@@ -162,16 +250,31 @@ export async function createInstructor(data: z.infer<typeof instructorCreateSche
     }
   }
 
-  await db.insert(instructors).values({
-    id,
-    name: parsed.name,
-    email: parsed.email || null,
-    phone: parsed.phone || null,
-  });
+  const uniqueRates = new Map<string, z.infer<typeof instructorRateInputSchema>>();
+  for (const item of parsed.rates ?? []) {
+    const materiBlock = item.materiBlock.trim();
+    const dedupeKey = `${item.programId}::${materiBlock.toLowerCase()}::${item.mode}`;
+    if (!uniqueRates.has(dedupeKey)) {
+      uniqueRates.set(dedupeKey, {
+        programId: item.programId,
+        materiBlock,
+        mode: item.mode,
+        rateAmount: item.rateAmount,
+      });
+    }
+  }
 
-  try {
+  await db.transaction(async (tx) => {
+    await tx.insert(instructors).values({
+      id,
+      name: parsed.name,
+      email: parsed.email || null,
+      phone: parsed.phone || null,
+      isActive: parsed.isActive,
+    });
+
     if (uniqueExpertise.size > 0) {
-      await db.insert(instructorExpertise).values(
+      await tx.insert(instructorExpertise).values(
         Array.from(uniqueExpertise.values()).map((item) => ({
           id: nanoid(),
           instructorId: id,
@@ -181,12 +284,35 @@ export async function createInstructor(data: z.infer<typeof instructorCreateSche
         })),
       );
     }
-  } catch (error) {
-    await db.delete(instructors).where(eq(instructors.id, id));
-    throw error;
-  }
+
+    if (uniqueRates.size > 0) {
+      await tx.insert(instructorRates).values(
+        Array.from(uniqueRates.values()).map((item) => ({
+          id: nanoid(),
+          instructorId: id,
+          programId: item.programId,
+          materiBlock: item.materiBlock,
+          mode: item.mode,
+          rateAmount: item.rateAmount.toFixed(2),
+        })),
+      );
+    }
+
+    if (parsed.bankAccount) {
+      await tx.insert(instructorBankAccounts).values({
+        id: nanoid(),
+        instructorId: id,
+        bankName: parsed.bankAccount.bankName,
+        accountNumber: parsed.bankAccount.accountNumber,
+        accountHolder: parsed.bankAccount.accountHolder,
+        isPrimary: parsed.bankAccount.isPrimary,
+        notes: parsed.bankAccount.notes || null,
+      });
+    }
+  });
 
   revalidatePath("/jadwal-otomatis/instruktur");
+  revalidatePath(`/jadwal-otomatis/instruktur/${id}`);
   return { ok: true as const, id };
 }
 

@@ -127,6 +127,7 @@ export const exportPdfAuditSchema = z.object({
 
 export const uploadPaymentProofSchema = z.object({
   batchId: z.string().min(1),
+  paymentId: z.string().min(1).optional(),
   fileName: z.string().trim().min(1).max(500),
   contentType: z.string().trim().min(1).max(255),
   dataUrl: z.string().trim().min(1),

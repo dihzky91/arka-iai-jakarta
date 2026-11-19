@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -168,6 +168,42 @@ export async function upsertHonorariumRateRule(
 
   if (parsed.effectiveTo && parsed.effectiveTo < parsed.effectiveFrom) {
     throw new Error("effective_to harus >= effective_from.");
+  }
+
+  if (parsed.isActive) {
+    const existingRules = await db
+      .select({
+        id: honorariumRateRules.id,
+        effectiveFrom: honorariumRateRules.effectiveFrom,
+        effectiveTo: honorariumRateRules.effectiveTo,
+      })
+      .from(honorariumRateRules)
+      .where(
+        and(
+          eq(honorariumRateRules.programId, parsed.programId),
+          eq(honorariumRateRules.level, parsed.level),
+          eq(honorariumRateRules.mode, parsed.mode),
+          eq(honorariumRateRules.locationScope, parsed.locationScope || ""),
+          eq(honorariumRateRules.isActive, true),
+          parsed.id ? ne(honorariumRateRules.id, parsed.id) : undefined,
+        ),
+      );
+
+    const newEnd = parsed.effectiveTo || "9999-12-31";
+    const conflict = existingRules.find((rule) => {
+      const existingEnd = rule.effectiveTo || "9999-12-31";
+      return (
+        rule.effectiveFrom <= newEnd && parsed.effectiveFrom <= existingEnd
+      );
+    });
+
+    if (conflict) {
+      throw new Error(
+        `Periode tarif overlap dengan aturan ${conflict.effectiveFrom} s.d. ${
+          conflict.effectiveTo ?? "seterusnya"
+        } untuk program/level/mode/lokasi yang sama.`,
+      );
+    }
   }
 
   if (parsed.id) {

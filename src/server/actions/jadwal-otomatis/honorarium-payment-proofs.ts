@@ -17,6 +17,7 @@ import {
   honorariumAuditLogs,
   honorariumBatches,
   honorariumPaymentProofs,
+  honorariumPayments,
   users,
 } from "@/server/db/schema";
 import { uploadPaymentProofSchema } from "./honorarium-utils";
@@ -88,6 +89,20 @@ export async function uploadHonorariumPaymentProof(
     );
   }
 
+  if (parsed.paymentId) {
+    const [payment] = await db
+      .select({
+        id: honorariumPayments.id,
+        batchId: honorariumPayments.batchId,
+      })
+      .from(honorariumPayments)
+      .where(eq(honorariumPayments.id, parsed.paymentId))
+      .limit(1);
+    if (!payment || payment.batchId !== parsed.batchId) {
+      throw new Error("Transfer tidak ditemukan pada batch ini.");
+    }
+  }
+
   const prepared = prepareUploadPayload({
     fileName: parsed.fileName,
     contentType: parsed.contentType,
@@ -114,6 +129,13 @@ export async function uploadHonorariumPaymentProof(
     uploadedBy: session.user.id,
   });
 
+  if (parsed.paymentId) {
+    await db
+      .update(honorariumPayments)
+      .set({ proofId: id })
+      .where(eq(honorariumPayments.id, parsed.paymentId));
+  }
+
   await db.insert(honorariumAuditLogs).values({
     id: nanoid(),
     batchId: parsed.batchId,
@@ -121,6 +143,7 @@ export async function uploadHonorariumPaymentProof(
     action: "payment_proof_uploaded",
     payload: {
       paymentProofId: id,
+      paymentId: parsed.paymentId ?? null,
       fileName: uploaded.fileName || prepared.fileName,
       fileUrl: uploaded.url,
     },
