@@ -19,6 +19,7 @@ import { parseDataUrl, sanitizeFileName } from "@/lib/storage/utils";
 import { getStorageProvider } from "@/lib/storage";
 import { env } from "@/lib/env";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
+import { PROJECT_FILE_CATEGORIES } from "@/lib/project-constants";
 import {
   uuidSchema,
   logProjectActivity,
@@ -73,6 +74,7 @@ export type ProjectFileRow = {
   fileUrl: string;
   fileSize: number;
   mimeType: string;
+  category: string;
   uploadedAt: Date;
   uploaderId: string;
   uploaderName: string | null;
@@ -99,7 +101,17 @@ const uploadSchema = z.object({
   contentType: z.string().min(1),
   dataUrl: z.string().min(1),
   commentId: uuidSchema.optional().nullable(),
+  category: z.enum(PROJECT_FILE_CATEGORIES).optional().default("lainnya"),
 });
+
+const updateFileSchema = z
+  .object({
+    fileName: z.string().trim().min(1, "Nama file wajib diisi.").max(255).optional(),
+    category: z.enum(PROJECT_FILE_CATEGORIES).optional(),
+  })
+  .refine((v) => v.fileName !== undefined || v.category !== undefined, {
+    message: "Minimal satu perubahan diperlukan.",
+  });
 
 const projectMimeTypes = new Set([
   "application/pdf",
@@ -318,6 +330,7 @@ export async function listProjectFiles(projectId: string): Promise<ProjectFileRo
       fileUrl: projectFiles.fileUrl,
       fileSize: projectFiles.fileSize,
       mimeType: projectFiles.mimeType,
+      category: projectFiles.category,
       uploadedAt: projectFiles.uploadedAt,
       uploaderId: projectFiles.userId,
       uploaderName: users.namaLengkap,
@@ -375,6 +388,7 @@ export async function uploadProjectFile(projectId: string, data: unknown) {
         storageKey: uploaded.key,
         fileSize: uploaded.size ?? payload.body.byteLength,
         mimeType: contentType,
+        category: parsed.category,
       })
       .returning({ id: projectFiles.id, fileName: projectFiles.fileName, fileUrl: projectFiles.fileUrl });
 
@@ -415,6 +429,59 @@ export async function deleteProjectFile(fileId: string) {
   await logProjectActivity(file.projectId, session.user.id, "file_deleted", `Deleted ${file.fileName}.`);
   revalidatePath(`/projects/${file.projectId}`);
   return { ok: true as const };
+}
+
+export async function updateProjectFile(fileId: string, data: unknown) {
+  const parsedData = updateFileSchema.safeParse(data);
+  if (!parsedData.success) {
+    return { ok: false as const, error: parsedData.error.issues[0]?.message ?? "Data tidak valid." };
+  }
+
+  try {
+    const parsedFileId = uuidSchema.parse(fileId);
+    const session = await requireSession();
+    const [file] = await db
+      .select({
+        id: projectFiles.id,
+        projectId: projectFiles.projectId,
+        userId: projectFiles.userId,
+        fileName: projectFiles.fileName,
+        category: projectFiles.category,
+      })
+      .from(projectFiles)
+      .where(eq(projectFiles.id, parsedFileId))
+      .limit(1);
+    if (!file) return { ok: false as const, error: "File tidak ditemukan." };
+
+    const role = await getProjectRole(file.projectId, session.user.id);
+    const canEdit =
+      file.userId === session.user.id ||
+      isAdminSession(session) ||
+      role === "owner" ||
+      role === "manager";
+    if (!canEdit) return { ok: false as const, error: "Tidak boleh mengubah file ini." };
+
+    const nextFileName = parsedData.data.fileName ? sanitizeFileName(parsedData.data.fileName) : file.fileName;
+    const nextCategory = parsedData.data.category ?? file.category;
+
+    await db
+      .update(projectFiles)
+      .set({ fileName: nextFileName, category: nextCategory })
+      .where(eq(projectFiles.id, parsedFileId));
+
+    await logProjectActivity(
+      file.projectId,
+      session.user.id,
+      "file_updated",
+      `Updated ${file.fileName}${nextFileName !== file.fileName ? ` -> ${nextFileName}` : ""}.`,
+    );
+    revalidatePath(`/projects/${file.projectId}`);
+    return { ok: true as const };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message === "Forbidden") return { ok: false as const, error: "Anda tidak memiliki izin mengubah file." };
+    return { ok: false as const, error: "Gagal memperbarui file." };
+  }
 }
 
 export async function listProjectActivity(projectId: string): Promise<ProjectActivityRow[]> {

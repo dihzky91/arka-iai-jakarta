@@ -39,6 +39,24 @@ export const PROJECT_TYPE_LABELS: Record<string, string> = {
   bfa: "BFA",
 };
 
+export const PROJECT_FILE_CATEGORIES = [
+  "materi",
+  "administrasi",
+  "keuangan",
+  "dokumentasi",
+  "lainnya",
+] as const;
+
+export type ProjectFileCategory = (typeof PROJECT_FILE_CATEGORIES)[number];
+
+export const PROJECT_FILE_CATEGORY_LABELS: Record<ProjectFileCategory, string> = {
+  materi: "Materi",
+  administrasi: "Administrasi / TOR",
+  keuangan: "Keuangan / Bukti Bayar",
+  dokumentasi: "Dokumentasi",
+  lainnya: "Lainnya",
+};
+
 export type ProjectType = (typeof PROJECT_TYPES)[number];
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 export type ProjectMemberRole = (typeof PROJECT_MEMBER_ROLES)[number];

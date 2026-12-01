@@ -1003,6 +1003,7 @@ export const projectFiles = pgTable(
     storageKey: varchar("storage_key", { length: 1000 }),
     fileSize: integer("file_size").notNull(),
     mimeType: varchar("mime_type", { length: 255 }).notNull(),
+    category: varchar("category", { length: 50 }).default("lainnya").notNull(),
     uploadedAt: timestamp("uploaded_at").defaultNow().notNull(),
   },
   (t) => ({
