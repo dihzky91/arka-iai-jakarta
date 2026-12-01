@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PageWrapper } from "@/components/layout/PageWrapper";
 import { ProjectDetail } from "@/components/projects/ProjectDetail";
 import { requireSession } from "@/server/actions/auth";
 import {
@@ -82,30 +81,28 @@ export default async function Page({
   ]);
 
   return (
-    <PageWrapper title="Detail Project" description={project.title}>
-      <ProjectDetail
-        project={project}
-        currentUserId={session.user.id}
-        initialMembers={members}
-        initialComments={comments}
-        initialFiles={files}
-        initialActivity={activity}
-        initialTasks={tasks}
-        initialMilestones={milestones}
-        initialNotes={notes}
-        initialSpeakers={speakers}
-        initialBudgetItems={budgetItems}
-        initialExpenses={expenses}
-        initialFinancialSummary={financialSummary}
-        initialTimesheets={timesheets}
-        initialTimesheetSummary={timesheetSummary}
-        initialBrevetSummary={brevetSummary}
-        initialHonorariumSummary={honorariumSummary}
-        initialInvoiceKuitansiSummary={invoiceKuitansiSummary}
-        initialCertificateInfo={certificateInfo}
-        initialPplSummary={pplSummary}
-        defaultTab={tab ?? "overview"}
-      />
-    </PageWrapper>
+    <ProjectDetail
+      project={project}
+      currentUserId={session.user.id}
+      initialMembers={members}
+      initialComments={comments}
+      initialFiles={files}
+      initialActivity={activity}
+      initialTasks={tasks}
+      initialMilestones={milestones}
+      initialNotes={notes}
+      initialSpeakers={speakers}
+      initialBudgetItems={budgetItems}
+      initialExpenses={expenses}
+      initialFinancialSummary={financialSummary}
+      initialTimesheets={timesheets}
+      initialTimesheetSummary={timesheetSummary}
+      initialBrevetSummary={brevetSummary}
+      initialHonorariumSummary={honorariumSummary}
+      initialInvoiceKuitansiSummary={invoiceKuitansiSummary}
+      initialCertificateInfo={certificateInfo}
+      initialPplSummary={pplSummary}
+      defaultTab={tab ?? "overview"}
+    />
   );
 }

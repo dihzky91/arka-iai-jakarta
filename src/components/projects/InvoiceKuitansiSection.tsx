@@ -1,37 +1,53 @@
 "use client";
 
-import { useState, useTransition } from "react";
 import { ExternalLink, FileText, Receipt } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  getInvoicesByProject,
-  type InvoiceKuitansiSummary,
-} from "@/server/actions/projects";
-import { EmptyText } from "./shared-ui";
-
+import { type InvoiceKuitansiSummary } from "@/server/actions/projects";
 
 function rupiah(value: string | null | undefined) {
   return `Rp ${Number(value ?? 0).toLocaleString("id-ID")}`;
 }
 
 export function InvoiceKuitansiSection({
-  projectId,
   initialSummary,
 }: {
   projectId: string;
   initialSummary?: InvoiceKuitansiSummary;
 }) {
-  const [summary, setSummary] = useState<InvoiceKuitansiSummary>(
-    initialSummary ?? { invoices: [], kuitansi: [] },
-  );
-  const [isPending, startTransition] = useTransition();
+  const summary = initialSummary ?? { invoices: [], kuitansi: [] };
 
-  function refresh() {
-    startTransition(async () => {
-      const result = await getInvoicesByProject(projectId);
-      setSummary(result);
-    });
+  const isEmpty = summary.invoices.length === 0 && summary.kuitansi.length === 0;
+
+  // Compact card when no billing documents exist yet
+  if (isEmpty) {
+    return (
+      <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+            <Receipt className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold leading-tight">Invoice & Kuitansi</h3>
+            <p className="text-xs text-muted-foreground">Belum ada dokumen tagihan</p>
+          </div>
+        </div>
+        <div className="mt-3 flex gap-2">
+          <Button asChild variant="outline" size="sm" className="h-8 flex-1 text-xs">
+            <a href="/keuangan/invoice" target="_blank" rel="noreferrer">
+              <ExternalLink className="h-3 w-3" />
+              Invoice
+            </a>
+          </Button>
+          <Button asChild variant="outline" size="sm" className="h-8 flex-1 text-xs">
+            <a href="/keuangan/kuitansi" target="_blank" rel="noreferrer">
+              <ExternalLink className="h-3 w-3" />
+              Kuitansi
+            </a>
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -130,32 +146,15 @@ export function InvoiceKuitansiSection({
         </div>
       ) : null}
 
-      {summary.invoices.length === 0 && summary.kuitansi.length === 0 ? (
-        <EmptyText
-          icon={Receipt}
-          title="Belum ada dokumen tagihan"
-          text="Invoice dan kuitansi project akan diringkas di sini setelah dibuat dari modul keuangan."
-          className="mt-3 min-h-28 px-4 py-6"
-        />
-      ) : null}
-
       <div className="mt-3 flex gap-2">
         <Button asChild variant="outline" size="sm" className="flex-1 text-xs">
-          <a
-            href="/keuangan/invoice"
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a href="/keuangan/invoice" target="_blank" rel="noreferrer">
             <ExternalLink className="h-3 w-3" />
             Invoice
           </a>
         </Button>
         <Button asChild variant="outline" size="sm" className="flex-1 text-xs">
-          <a
-            href="/keuangan/kuitansi"
-            target="_blank"
-            rel="noreferrer"
-          >
+          <a href="/keuangan/kuitansi" target="_blank" rel="noreferrer">
             <ExternalLink className="h-3 w-3" />
             Kuitansi
           </a>
