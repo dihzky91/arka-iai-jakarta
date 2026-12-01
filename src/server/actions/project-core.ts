@@ -44,12 +44,20 @@ import {
   type ProjectListRow,
 } from "./_project-shared";
 
+export type ProjectSortBy =
+  | "updated_desc"
+  | "date_asc"
+  | "date_desc"
+  | "progress_desc"
+  | "title_asc";
+
 export type ProjectListResult = {
   rows: ProjectListRow[];
   total: number;
   page: number;
   pageSize: number;
   totalPages: number;
+  statusCounts: Record<ProjectStatus | "all", number>;
 };
 
 export type ProjectDetailRow = ProjectListRow & {
@@ -87,6 +95,7 @@ export async function listProjects(
     type?: ProjectType | "all";
     status?: ProjectStatus | "all";
     labelId?: string | "all";
+    sortBy?: ProjectSortBy;
     page?: number;
     pageSize?: number;
   } = {},
@@ -96,19 +105,16 @@ export async function listProjects(
   const page = Math.max(1, filters.page ?? 1);
   const pageSize = [10, 25, 50].includes(filters.pageSize ?? 25) ? (filters.pageSize ?? 25) : 25;
   const offset = (page - 1) * pageSize;
-  const conditions: SQL[] = [];
+  const baseConditions: SQL[] = [];
 
   if (filters.search?.trim()) {
-    conditions.push(ilike(projects.title, `%${filters.search.trim()}%`));
+    baseConditions.push(ilike(projects.title, `%${filters.search.trim()}%`));
   }
   if (filters.type && filters.type !== "all") {
-    conditions.push(eq(projects.type, filters.type));
-  }
-  if (filters.status && filters.status !== "all") {
-    conditions.push(eq(projects.status, filters.status));
+    baseConditions.push(eq(projects.type, filters.type));
   }
   if (filters.labelId && filters.labelId !== "all") {
-    conditions.push(
+    baseConditions.push(
       sql`exists (
         select 1 from project_to_labels ptl
         where ptl.project_id = ${projects.id}
@@ -117,7 +123,7 @@ export async function listProjects(
     );
   }
   if (!access.isAdmin) {
-    conditions.push(
+    baseConditions.push(
       sql`exists (
         select 1 from project_members pm
         where pm.project_id = ${projects.id}
@@ -126,9 +132,36 @@ export async function listProjects(
     );
   }
 
+  const conditions: SQL[] = [...baseConditions];
+  if (filters.status && filters.status !== "all") {
+    conditions.push(eq(projects.status, filters.status));
+  }
+
+  const orderByClauses: SQL[] = (() => {
+    switch (filters.sortBy) {
+      case "date_asc":
+        return [sql`${projects.startDate} asc nulls last`, asc(projects.title)];
+      case "date_desc":
+        return [sql`${projects.startDate} desc nulls last`, desc(projects.createdAt)];
+      case "progress_desc":
+        return [desc(projects.progress), desc(projects.updatedAt)];
+      case "title_asc":
+        return [asc(projects.title)];
+      case "updated_desc":
+      default:
+        return [desc(projects.updatedAt), desc(projects.createdAt)];
+    }
+  })();
+
+  const baseWhere = baseConditions.length > 0 ? and(...baseConditions) : undefined;
   const where = conditions.length > 0 ? and(...conditions) : undefined;
-  const [totalRow, rows] = await Promise.all([
+  const [totalRow, statusGroupRows, rows] = await Promise.all([
     db.select({ total: count() }).from(projects).where(where),
+    db
+      .select({ status: projects.status, total: count() })
+      .from(projects)
+      .where(baseWhere)
+      .groupBy(projects.status),
     db
       .select({
         id: projects.id,
@@ -161,10 +194,26 @@ export async function listProjects(
       .from(projects)
       .leftJoin(users, eq(projects.createdBy, users.id))
       .where(where)
-      .orderBy(desc(projects.updatedAt), desc(projects.createdAt))
+      .orderBy(...orderByClauses)
       .limit(pageSize)
       .offset(offset),
   ]);
+
+  const statusCounts: Record<ProjectStatus | "all", number> = {
+    all: 0,
+    not_started: 0,
+    in_progress: 0,
+    on_hold: 0,
+    completed: 0,
+    cancelled: 0,
+  };
+  for (const row of statusGroupRows) {
+    const qty = Number(row.total ?? 0);
+    if (row.status in statusCounts) {
+      statusCounts[row.status as ProjectStatus] = qty;
+    }
+    statusCounts.all += qty;
+  }
 
   const hydrated = await attachProjectMeta(rows.map(mapProjectBase));
   const total = Number(totalRow[0]?.total ?? 0);
@@ -174,6 +223,7 @@ export async function listProjects(
     page,
     pageSize,
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    statusCounts,
   };
 }
 

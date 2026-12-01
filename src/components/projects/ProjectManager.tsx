@@ -1,18 +1,32 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
+  ArrowUpDown,
+  Award,
   CalendarDays,
+  CheckCircle2,
+  Clock,
   Copy,
   Eye,
+  FolderKanban,
   FolderOpen,
+  LayoutGrid,
+  List,
   Loader2,
+  MoreVertical,
   Pencil,
+  PlayCircle,
   Plus,
+  RotateCcw,
   Search,
+  Tag,
   Trash2,
+  Users,
+  X,
 } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -26,6 +40,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { HtmlEditor } from "@/components/ui/html-editor";
 import { LabelManager } from "@/components/projects/LabelManager";
 import { EmptyText } from "@/components/projects/shared-ui";
@@ -47,7 +68,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatSKP } from "@/lib/skp-calculator";
-import { formatTanggal } from "@/lib/utils";
+import { cn, formatTanggal } from "@/lib/utils";
 import {
   PROJECT_STATUSES,
   PROJECT_TYPES,
@@ -61,12 +82,14 @@ import {
   createProjectFromTemplate,
   deleteProject,
   duplicateProject,
+  listLabels,
   listProjectTemplates,
   listProjects,
   updateProject,
   type ProjectLabelRow,
   type ProjectListResult,
   type ProjectListRow,
+  type ProjectSortBy,
   type ProjectTemplateRow,
 } from "@/server/actions/projects";
 
@@ -109,6 +132,7 @@ type Filters = {
   type: ProjectType | "all";
   status: ProjectStatus | "all";
   labelId: string | "all";
+  sortBy: ProjectSortBy;
 };
 
 const defaultFilters: Filters = {
@@ -116,7 +140,53 @@ const defaultFilters: Filters = {
   type: "all",
   status: "all",
   labelId: "all",
+  sortBy: "updated_desc",
 };
+
+const SORT_OPTIONS: Array<{ value: ProjectSortBy; label: string }> = [
+  { value: "updated_desc", label: "Terbaru diubah" },
+  { value: "date_asc", label: "Tanggal terdekat" },
+  { value: "date_desc", label: "Tanggal terjauh" },
+  { value: "progress_desc", label: "Progress tertinggi" },
+  { value: "title_asc", label: "Judul (A–Z)" },
+];
+
+function formatShortDate(iso: string) {
+  return new Intl.DateTimeFormat("id-ID", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Jakarta",
+  }).format(new Date(iso));
+}
+
+function formatProjectDateRange(startDate?: string | null, endDate?: string | null) {
+  if (!startDate && !endDate) return "Belum dijadwalkan";
+  if (startDate && (!endDate || startDate === endDate)) {
+    return formatShortDate(startDate);
+  }
+  if (!startDate && endDate) {
+    return formatShortDate(endDate);
+  }
+  const s = new Date(startDate!);
+  const e = new Date(endDate!);
+  if (s.getFullYear() === e.getFullYear() && s.getMonth() === e.getMonth()) {
+    const startDay = new Intl.DateTimeFormat("id-ID", {
+      day: "2-digit",
+      timeZone: "Asia/Jakarta",
+    }).format(s);
+    return `${startDay}–${formatShortDate(endDate!)}`;
+  }
+  if (s.getFullYear() === e.getFullYear()) {
+    const startMonthDay = new Intl.DateTimeFormat("id-ID", {
+      day: "2-digit",
+      month: "short",
+      timeZone: "Asia/Jakarta",
+    }).format(s);
+    return `${startMonthDay} – ${formatShortDate(endDate!)}`;
+  }
+  return `${formatShortDate(startDate!)} – ${formatShortDate(endDate!)}`;
+}
 
 function statusLabel(status: ProjectStatus) {
   const labels: Record<ProjectStatus, string> = {
@@ -173,10 +243,14 @@ export function ProjectManager({
   labels: ProjectLabelRow[];
   eventOptions: EventOption[];
 }) {
+  const router = useRouter();
   const [filters, setFilters] = useState<Filters>(defaultFilters);
+  const [viewMode, setViewMode] = useState<"table" | "grid">("table");
   const [data, setData] = useState(initialProjectList);
+  const [labelList, setLabelList] = useState<ProjectLabelRow[]>(labels);
   const [editingProject, setEditingProject] = useState<ProjectListRow | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [labelManagerOpen, setLabelManagerOpen] = useState(false);
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [templates, setTemplates] = useState<ProjectTemplateRow[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
@@ -184,11 +258,18 @@ export function ProjectManager({
   const [templateStartDate, setTemplateStartDate] = useState("");
   const [templateEndDate, setTemplateEndDate] = useState("");
   const [isPending, startTransition] = useTransition();
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: toFormValues(),
   });
   const labelIds = form.watch("labelIds");
+
+  useEffect(() => {
+    return () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    };
+  }, []);
 
   function fetchProjects(overrides: Partial<Filters & { page?: number }> = {}) {
     startTransition(async () => {
@@ -198,10 +279,40 @@ export function ProjectManager({
         type: next.type !== "all" ? next.type : undefined,
         status: next.status !== "all" ? next.status : undefined,
         labelId: next.labelId !== "all" ? next.labelId : undefined,
+        sortBy: next.sortBy,
         page: overrides.page ?? 1,
       });
       setData(result);
       setFilters(next);
+    });
+  }
+
+  function handleSearchChange(value: string) {
+    setFilters((prev) => ({ ...prev, search: value }));
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDebounceRef.current = setTimeout(() => {
+      fetchProjects({ search: value, page: 1 });
+    }, 300);
+  }
+
+  function resetFilters() {
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    fetchProjects({ ...defaultFilters, page: 1 });
+  }
+
+  const hasActiveFilters =
+    filters.search.trim() !== "" ||
+    filters.type !== "all" ||
+    filters.status !== "all" ||
+    filters.labelId !== "all" ||
+    filters.sortBy !== "updated_desc";
+
+  function refreshLabels() {
+    startTransition(async () => {
+      const updated = await listLabels();
+      setLabelList(updated);
+      fetchProjects();
+      router.refresh();
     });
   }
 
@@ -327,28 +438,241 @@ export function ProjectManager({
     [labelIds],
   );
 
+  const counts = data.statusCounts;
+  const kpiCards: Array<{
+    key: ProjectStatus | "all";
+    label: string;
+    value: number;
+    icon: typeof FolderKanban;
+    tone: string;
+  }> = [
+    {
+      key: "all",
+      label: "Total Project",
+      value: counts.all,
+      icon: FolderKanban,
+      tone: "text-primary bg-primary/10",
+    },
+    {
+      key: "in_progress",
+      label: "Sedang Berjalan",
+      value: counts.in_progress,
+      icon: PlayCircle,
+      tone: "text-blue-600 bg-blue-500/10 dark:text-blue-400",
+    },
+    {
+      key: "not_started",
+      label: "Belum Mulai",
+      value: counts.not_started,
+      icon: Clock,
+      tone: "text-slate-600 bg-slate-500/10 dark:text-slate-300",
+    },
+    {
+      key: "completed",
+      label: "Selesai",
+      value: counts.completed,
+      icon: CheckCircle2,
+      tone: "text-emerald-600 bg-emerald-500/10 dark:text-emerald-400",
+    },
+  ];
+
+  const statusTabs: Array<{ value: ProjectStatus | "all"; label: string; count: number }> = [
+    { value: "all", label: "Semua", count: counts.all },
+    ...PROJECT_STATUSES.map((status) => ({
+      value: status,
+      label: statusLabel(status),
+      count: counts[status],
+    })),
+  ];
+
+  function renderActionMenu(project: ProjectListRow) {
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Aksi untuk ${project.title}`}
+          >
+            <MoreVertical className="h-4 w-4" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem asChild>
+            <Link href={`/projects/${project.id}`} className="flex items-center gap-2">
+              <Eye className="h-4 w-4" />
+              Buka Detail
+            </Link>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => openEdit(project)} className="gap-2">
+            <Pencil className="h-4 w-4" />
+            Edit Project
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => dup(project)} className="gap-2">
+            <Copy className="h-4 w-4" />
+            Duplikat
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onClick={() => remove(project)}
+            className="gap-2"
+          >
+            <Trash2 className="h-4 w-4" />
+            Hapus
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
   return (
-    <div className="space-y-5">
-      <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-        <div className="grid gap-3 sm:grid-cols-[1.4fr_repeat(3,minmax(0,220px))_auto] lg:grid-cols-[1.4fr_repeat(3,minmax(0,220px))_auto]">
+    <div className="space-y-4">
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {kpiCards.map((card) => {
+          const Icon = card.icon;
+          const isActive = filters.status === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              onClick={() => fetchProjects({ status: card.key, page: 1 })}
+              className={cn(
+                "flex items-center justify-between rounded-xl border bg-card p-3.5 text-left shadow-sm transition-all hover:border-primary/40 hover:bg-accent/30",
+                isActive ? "border-primary ring-1 ring-primary/30" : "border-border/60",
+              )}
+            >
+              <div>
+                <p className="text-xs font-medium text-muted-foreground">{card.label}</p>
+                <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
+                  {card.value}
+                </p>
+              </div>
+              <div className={cn("flex h-10 w-10 items-center justify-center rounded-lg", card.tone)}>
+                <Icon className="h-5 w-5" />
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Status Tabs + Primary Actions */}
+      <div className="flex flex-col gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {statusTabs.map((tab) => {
+              const active = filters.status === tab.value;
+              return (
+                <button
+                  key={tab.value}
+                  type="button"
+                  onClick={() => fetchProjects({ status: tab.value, page: 1 })}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                    active
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.5 text-[10px] leading-none",
+                      active
+                        ? "bg-primary-foreground/20 text-primary-foreground"
+                        : "bg-background text-muted-foreground",
+                    )}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center rounded-lg border border-border/60 bg-muted/40 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode("table")}
+                title="Tampilan Tabel"
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                  viewMode === "table"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Tabel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode("grid")}
+                title="Tampilan Kartu"
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                  viewMode === "grid"
+                    ? "bg-background text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Kartu</span>
+              </button>
+            </div>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setLabelManagerOpen(true)}
+            >
+              <Tag className="h-4 w-4" />
+              Kelola Label
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={openFromTemplate}>
+              <Copy className="h-4 w-4" />
+              From Template
+            </Button>
+            <Button type="button" size="sm" onClick={openCreate}>
+              <Plus className="h-4 w-4" />
+              New Project
+            </Button>
+          </div>
+        </div>
+
+        {/* Search, Filter & Sort Row */}
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_180px_180px_190px_auto]">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
-              className="pl-9"
-              placeholder="Cari project"
+              className="pl-9 pr-8"
+              placeholder="Cari judul project..."
               value={filters.search}
-              onChange={(event) =>
-                setFilters((prev) => ({ ...prev, search: event.target.value }))
-              }
-              onKeyDown={(event) => event.key === "Enter" && fetchProjects()}
+              onChange={(event) => handleSearchChange(event.target.value)}
+              onKeyDown={(event) => event.key === "Enter" && fetchProjects({ page: 1 })}
             />
+            {filters.search ? (
+              <button
+                type="button"
+                onClick={() => handleSearchChange("")}
+                aria-label="Hapus pencarian"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
           </div>
+
           <Select
             value={filters.type}
-            onValueChange={(value) => fetchProjects({ type: value as Filters["type"] })}
+            onValueChange={(value) => fetchProjects({ type: value as Filters["type"], page: 1 })}
           >
             <SelectTrigger className="w-full">
-              <SelectValue placeholder="Tipe" />
+              <SelectValue placeholder="Semua tipe" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Semua tipe</SelectItem>
@@ -359,170 +683,322 @@ export function ProjectManager({
               ))}
             </SelectContent>
           </Select>
-          <Select
-            value={filters.status}
-            onValueChange={(value) =>
-              fetchProjects({ status: value as Filters["status"] })
-            }
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Semua status</SelectItem>
-              {PROJECT_STATUSES.map((status) => (
-                <SelectItem key={status} value={status}>
-                  {statusLabel(status)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+
           <Select
             value={filters.labelId}
-            onValueChange={(value) => fetchProjects({ labelId: value })}
+            onValueChange={(value) => fetchProjects({ labelId: value, page: 1 })}
           >
             <SelectTrigger className="w-full">
-              <SelectValue placeholder="Label" />
+              <SelectValue placeholder="Semua label" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Semua label</SelectItem>
-              {labels.map((label) => (
+              {labelList.map((label) => (
                 <SelectItem key={label.id} value={label.id}>
                   {label.name}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <Button type="button" onClick={openCreate}>
-            <Plus className="h-4 w-4" />
-            New Project
-          </Button>
-          {templates.length > 0 || true ? (
-            <Button type="button" variant="outline" onClick={openFromTemplate}>
-              <Copy className="h-4 w-4" />
-              From Template
+
+          <Select
+            value={filters.sortBy}
+            onValueChange={(value) => fetchProjects({ sortBy: value as ProjectSortBy, page: 1 })}
+          >
+            <SelectTrigger className="w-full">
+              <div className="flex items-center gap-1.5 truncate">
+                <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <SelectValue placeholder="Urutkan" />
+              </div>
+            </SelectTrigger>
+            <SelectContent>
+              {SORT_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+
+          {hasActiveFilters ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={resetFilters}
+              className="h-9 text-muted-foreground hover:text-foreground"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reset
             </Button>
           ) : null}
         </div>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Project</TableHead>
-              <TableHead>Tipe</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Progress</TableHead>
-              <TableHead>Tanggal</TableHead>
-              <TableHead>SKP</TableHead>
-              <TableHead>Tim</TableHead>
-              <TableHead className="text-right">Aksi</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {data.rows.map((project) => (
-              <TableRow key={project.id} className="transition-colors hover:bg-muted/30">
-                <TableCell className="min-w-[260px]">
-                  <div>
-                    <Link
-                      href={`/projects/${project.id}`}
-                      className="font-medium text-foreground hover:underline"
-                    >
-                      {project.title}
-                    </Link>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {project.labels.map((label) => (
-                        <Badge
-                          key={label.id}
-                          variant="outline"
-                          style={{ borderColor: label.color, color: label.color }}
-                        >
-                          {label.name}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                </TableCell>
-                <TableCell>{PROJECT_TYPE_LABELS[project.type]}</TableCell>
-                <TableCell>
-                  <Badge variant="outline" className={statusClass(project.status)}>
-                    {statusLabel(project.status)}
-                  </Badge>
-                </TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
-                    <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-primary"
-                        style={{ width: `${project.progress}%` }}
-                      />
-                    </div>
-                    <span className="text-xs text-muted-foreground">{project.progress}%</span>
-                  </div>
-                </TableCell>
-                <TableCell>
-                  <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                    <CalendarDays className="h-4 w-4" />
-                    {formatTanggal(project.startDate)} - {formatTanggal(project.endDate)}
-                  </span>
-                </TableCell>
-                <TableCell>{formatSKP(project.skp)}</TableCell>
-                <TableCell>{project.memberCount} anggota</TableCell>
-                <TableCell>
-                  <div className="flex justify-end gap-2">
-                    <Button asChild variant="outline" size="icon-sm">
-                      <Link href={`/projects/${project.id}`}>
-                        <Eye className="h-4 w-4" />
-                      </Link>
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => openEdit(project)}
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon-sm"
-                      onClick={() => dup(project)}
-                      title="Duplikat project"
-                    >
-                      <Copy className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      size="icon-sm"
-                      onClick={() => remove(project)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </TableCell>
+      {/* Content Area */}
+      {viewMode === "table" ? (
+        <div
+          className={cn(
+            "overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm transition-opacity",
+            isPending && "opacity-70",
+          )}
+        >
+          <Table>
+            <TableHeader>
+              <TableRow className="bg-muted/30 hover:bg-muted/30">
+                <TableHead className="w-[44%]">Project</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Jadwal</TableHead>
+                <TableHead>Progress</TableHead>
+                <TableHead className="text-center">Tim</TableHead>
+                <TableHead className="text-right">Aksi</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-        {!hasProjects ? (
-          <div className="p-4">
-            <EmptyText
-              icon={FolderOpen}
-              title="Tidak ada project"
-              text="Belum ada project yang cocok dengan filter saat ini. Ubah filter atau buat project baru untuk mulai mengelola pekerjaan."
-              action={
-                <Button type="button" size="sm" onClick={openCreate}>
-                  <Plus className="h-4 w-4" />
-                  New Project
-                </Button>
-              }
-            />
-          </div>
-        ) : null}
-      </div>
+            </TableHeader>
+            <TableBody>
+              {data.rows.map((project) => {
+                const visibleLabels = project.labels.slice(0, 3);
+                const extraLabels = project.labels.length - visibleLabels.length;
+                return (
+                  <TableRow
+                    key={project.id}
+                    className="group transition-colors hover:bg-muted/30"
+                  >
+                    <TableCell className="whitespace-normal py-3.5">
+                      <div className="space-y-1.5">
+                        <Link
+                          href={`/projects/${project.id}`}
+                          className="block font-medium leading-snug text-foreground transition-colors hover:text-primary hover:underline"
+                        >
+                          {project.title}
+                        </Link>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant="secondary"
+                            className="h-5 px-1.5 text-[11px] font-normal"
+                          >
+                            {PROJECT_TYPE_LABELS[project.type]}
+                          </Badge>
+                          {project.skp ? (
+                            <Badge
+                              variant="outline"
+                              className="h-5 gap-1 px-1.5 text-[11px] font-normal text-muted-foreground"
+                            >
+                              <Award className="h-3 w-3 text-amber-500" />
+                              {formatSKP(project.skp)}
+                            </Badge>
+                          ) : null}
+                          {project.tipePelaksanaan ? (
+                            <Badge
+                              variant="outline"
+                              className="h-5 px-1.5 text-[11px] font-normal capitalize text-muted-foreground"
+                            >
+                              {project.tipePelaksanaan}
+                            </Badge>
+                          ) : null}
+                          {visibleLabels.map((label) => (
+                            <Badge
+                              key={label.id}
+                              variant="outline"
+                              className="h-5 px-1.5 text-[11px]"
+                              style={{ borderColor: label.color, color: label.color }}
+                            >
+                              {label.name}
+                            </Badge>
+                          ))}
+                          {extraLabels > 0 ? (
+                            <span className="text-[11px] text-muted-foreground">
+                              +{extraLabels}
+                            </span>
+                          ) : null}
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="outline" className={statusClass(project.status)}>
+                        {statusLabel(project.status)}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                        <span>{formatProjectDateRange(project.startDate, project.endDate)}</span>
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+                          <div
+                            className={cn(
+                              "h-full rounded-full transition-all",
+                              project.progress >= 100
+                                ? "bg-emerald-500"
+                                : project.progress > 0
+                                  ? "bg-primary"
+                                  : "bg-muted-foreground/30",
+                            )}
+                            style={{ width: `${project.progress}%` }}
+                          />
+                        </div>
+                        <span className="w-8 text-xs tabular-nums text-muted-foreground">
+                          {project.progress}%
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-center">
+                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                        <Users className="h-3.5 w-3.5" />
+                        {project.memberCount}
+                      </span>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          asChild
+                          variant="ghost"
+                          size="icon-sm"
+                          title="Buka Detail"
+                        >
+                          <Link href={`/projects/${project.id}`}>
+                            <Eye className="h-4 w-4" />
+                          </Link>
+                        </Button>
+                        {renderActionMenu(project)}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+            </TableBody>
+          </Table>
+          {!hasProjects ? (
+            <div className="p-4">
+              <EmptyText
+                icon={FolderOpen}
+                title="Tidak ada project"
+                text="Belum ada project yang cocok dengan filter saat ini. Ubah filter atau buat project baru untuk mulai mengelola pekerjaan."
+                action={
+                  <div className="flex gap-2">
+                    {hasActiveFilters ? (
+                      <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                        <RotateCcw className="h-4 w-4" />
+                        Reset Filter
+                      </Button>
+                    ) : null}
+                    <Button type="button" size="sm" onClick={openCreate}>
+                      <Plus className="h-4 w-4" />
+                      New Project
+                    </Button>
+                  </div>
+                }
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : (
+        <div className={cn("transition-opacity", isPending && "opacity-70")}>
+          {hasProjects ? (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {data.rows.map((project) => (
+                <div
+                  key={project.id}
+                  className="flex flex-col justify-between rounded-xl border border-border/60 bg-card p-4 shadow-sm transition-all hover:border-primary/40 hover:shadow-md"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="secondary" className="text-[11px] font-normal">
+                          {PROJECT_TYPE_LABELS[project.type]}
+                        </Badge>
+                        <Badge variant="outline" className={statusClass(project.status)}>
+                          {statusLabel(project.status)}
+                        </Badge>
+                      </div>
+                      {renderActionMenu(project)}
+                    </div>
+
+                    <div>
+                      <Link
+                        href={`/projects/${project.id}`}
+                        className="line-clamp-2 font-semibold leading-snug text-foreground hover:text-primary hover:underline"
+                      >
+                        {project.title}
+                      </Link>
+                      {project.labels.length > 0 ? (
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {project.labels.slice(0, 3).map((label) => (
+                            <Badge
+                              key={label.id}
+                              variant="outline"
+                              className="h-5 px-1.5 text-[11px]"
+                              style={{ borderColor: label.color, color: label.color }}
+                            >
+                              {label.name}
+                            </Badge>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="mt-4 space-y-3 border-t border-border/50 pt-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CalendarDays className="h-3.5 w-3.5" />
+                        {formatProjectDateRange(project.startDate, project.endDate)}
+                      </span>
+                      <div className="flex items-center gap-3">
+                        {project.skp ? (
+                          <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                            <Award className="h-3.5 w-3.5 text-amber-500" />
+                            {formatSKP(project.skp)}
+                          </span>
+                        ) : null}
+                        <span className="inline-flex items-center gap-1">
+                          <Users className="h-3.5 w-3.5" />
+                          {project.memberCount}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            project.progress >= 100
+                              ? "bg-emerald-500"
+                              : project.progress > 0
+                                ? "bg-primary"
+                                : "bg-muted-foreground/30",
+                          )}
+                          style={{ width: `${project.progress}%` }}
+                        />
+                      </div>
+                      <span className="text-xs font-medium tabular-nums text-muted-foreground">
+                        {project.progress}%
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-border/60 bg-card p-6 shadow-sm">
+              <EmptyText
+                icon={FolderOpen}
+                title="Tidak ada project"
+                text="Belum ada project yang cocok dengan filter saat ini. Ubah filter atau buat project baru untuk mulai mengelola pekerjaan."
+                action={
+                  <Button type="button" size="sm" onClick={openCreate}>
+                    <Plus className="h-4 w-4" />
+                    New Project
+                  </Button>
+                }
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {data.totalPages > 1 ? (
         <div className="flex items-center justify-between text-sm">
@@ -758,7 +1234,7 @@ export function ProjectManager({
             <div className="space-y-2">
               <Label>Label</Label>
               <div className="flex flex-wrap gap-2">
-                {labels.map((label) => {
+                {labelList.map((label) => {
                   const selected = selectedLabels.has(label.id);
                   return (
                     <button
@@ -782,13 +1258,13 @@ export function ProjectManager({
                     </button>
                   );
                 })}
-                {labels.length === 0 ? (
+                {labelList.length === 0 ? (
                   <span className="text-sm text-muted-foreground">
                     Belum ada label.
                   </span>
                 ) : null}
               </div>
-              <LabelManager labels={labels} onRefresh={fetchProjects} />
+              <LabelManager labels={labelList} onRefresh={refreshLabels} />
             </div>
             <DialogFooter>
               <Button
@@ -877,6 +1353,15 @@ export function ProjectManager({
               Buat Project
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={labelManagerOpen} onOpenChange={setLabelManagerOpen}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Kelola Label Project</DialogTitle>
+          </DialogHeader>
+          <LabelManager labels={labelList} onRefresh={refreshLabels} />
         </DialogContent>
       </Dialog>
     </div>
