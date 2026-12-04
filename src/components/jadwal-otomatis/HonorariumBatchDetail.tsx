@@ -24,6 +24,7 @@ import {
   type HonorariumPaymentProofRow,
 } from "@/server/actions/jadwal-otomatis/honorarium";
 import { formatTanggalWaktuJakarta, getTodayIsoInJakarta } from "@/lib/utils";
+import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 import { PelatihanBatchHeader } from "./batch-detail/PelatihanBatchHeader";
 import { PelatihanBatchActions } from "./batch-detail/PelatihanBatchActions";
 import { PelatihanBatchDeductions } from "./batch-detail/PelatihanBatchDeductions";
@@ -624,8 +625,27 @@ export function HonorariumBatchDetail({ initialData, initialDeductions, initialP
   function handleUploadPaymentProof(file: File) {
     startTransition(async () => {
       try {
-        const dataUrl = await fileToDataUrl(file);
-        const result = await uploadHonorariumPaymentProof({ batchId: batch.id, fileName: file.name, contentType: file.type || "application/octet-stream", dataUrl });
+        const direct = await tryDirectHostedUpload({
+          file,
+          folder: `honorarium/payment-proofs/${batch.id}`,
+        });
+        const result = direct
+          ? await uploadHonorariumPaymentProof({
+              batchId: batch.id,
+              fileName: direct.fileName,
+              contentType: direct.contentType,
+              preUploaded: {
+                key: direct.key,
+                url: direct.url,
+                size: direct.size,
+              },
+            })
+          : await uploadHonorariumPaymentProof({
+              batchId: batch.id,
+              fileName: file.name,
+              contentType: file.type || "application/octet-stream",
+              dataUrl: await fileToDataUrl(file),
+            });
         if (result.ok) {
           setPaymentProofs((prev) => [{ id: result.data.id, fileName: result.data.fileName, fileUrl: result.data.fileUrl, fileSize: result.data.fileSize, mimeType: result.data.mimeType, uploadedBy: "current-user", uploaderName: "Anda", uploadedAt: new Date() }, ...prev]);
           toast.success("Bukti pembayaran berhasil diunggah.");

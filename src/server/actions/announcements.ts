@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { cache } from "react";
 import { and, asc, count, desc, eq, gte, lte, sql } from "drizzle-orm";
@@ -15,6 +15,7 @@ import {
   type AnnouncementAudience,
 } from "@/server/db/schema";
 import { getStorageProvider } from "@/lib/storage";
+import { safeDeleteStorageByUrls } from "@/lib/storage/cleanup";
 import { prepareUploadPayload } from "@/lib/storage/utils";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
 import {
@@ -321,6 +322,13 @@ export async function updateAnnouncement(data: unknown) {
   const session = await requirePermission("announcement", "update");
   const parsed = announcementUpdateSchema.parse(data);
   const audience = normalizeAudience(parsed.audience);
+  const nextAttachments = normalizeAttachments(parsed.attachments);
+
+  const [existing] = await db
+    .select({ attachments: announcements.attachments })
+    .from(announcements)
+    .where(eq(announcements.id, parsed.id))
+    .limit(1);
 
   const [row] = await db
     .update(announcements)
@@ -330,7 +338,7 @@ export async function updateAnnouncement(data: unknown) {
       startDate: parsed.startDate,
       endDate: parsed.endDate,
       audience,
-      attachments: normalizeAttachments(parsed.attachments),
+      attachments: nextAttachments,
       isPinned: parsed.isPinned,
       requiresAck: parsed.requiresAck,
       status: parsed.status,
@@ -340,6 +348,14 @@ export async function updateAnnouncement(data: unknown) {
     .returning();
 
   if (!row) return { ok: false as const, error: "Pengumuman tidak ditemukan." };
+
+  const nextUrlSet = new Set(nextAttachments.map((item) => item.url));
+  const removedUrls = (existing?.attachments ?? [])
+    .map((item) => item.url)
+    .filter((url) => !nextUrlSet.has(url));
+  if (removedUrls.length > 0) {
+    await safeDeleteStorageByUrls(removedUrls);
+  }
 
   await writeAuditLog({
     userId: session.user.id,
@@ -359,7 +375,11 @@ export async function deleteAnnouncement(input: unknown) {
   const parsed = announcementDeleteSchema.parse(input);
 
   const [existing] = await db
-    .select({ id: announcements.id, title: announcements.title })
+    .select({
+      id: announcements.id,
+      title: announcements.title,
+      attachments: announcements.attachments,
+    })
     .from(announcements)
     .where(eq(announcements.id, parsed.id))
     .limit(1);
@@ -367,6 +387,7 @@ export async function deleteAnnouncement(input: unknown) {
   if (!existing) return { ok: false as const, error: "Pengumuman tidak ditemukan." };
 
   await db.delete(announcements).where(eq(announcements.id, parsed.id));
+  await safeDeleteStorageByUrls((existing.attachments ?? []).map((item) => item.url));
 
   await writeAuditLog({
     userId: session.user.id,

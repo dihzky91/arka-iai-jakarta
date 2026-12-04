@@ -2,7 +2,8 @@
 
 import React, { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Download, UserPlus, Check, X, AlertTriangle, Pencil, FileDown, ChevronDown, ChevronRight, Lock, Unlock, Trash2 } from "lucide-react";
+import { Copy, Download, Eye, UserPlus, Check, X, AlertTriangle, Pencil, FileDown, ChevronDown, ChevronRight, Lock, Unlock, Trash2 } from "lucide-react";
+import { buildFileAccessUrl } from "@/lib/storage/file-url";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -887,15 +888,29 @@ export function TftDetailView({
                           </TableCell>
                           <TableCell>
                             {p.cvStorageKey ? (
-                              <Button variant="ghost" size="icon-sm" asChild title={p.cvOriginalName ?? "Download CV"}>
-                                <a
-                                  href={fileUrlFromStorageKey(p.cvStorageKey)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                >
-                                  <Download className="h-4 w-4" />
-                                </a>
-                              </Button>
+                              <div className="flex items-center gap-1">
+                                <Button variant="ghost" size="icon-sm" asChild title={`Preview ${p.cvOriginalName ?? "CV"}`}>
+                                  <a
+                                    href={buildFileAccessUrl(fileUrlFromStorageKey(p.cvStorageKey), {
+                                      fileName: p.cvOriginalName ?? undefined,
+                                    })}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    <Eye className="h-4 w-4" />
+                                  </a>
+                                </Button>
+                                <Button variant="ghost" size="icon-sm" asChild title={`Unduh ${p.cvOriginalName ?? "CV"}`}>
+                                  <a
+                                    href={buildFileAccessUrl(fileUrlFromStorageKey(p.cvStorageKey), {
+                                      download: true,
+                                      fileName: p.cvOriginalName ?? undefined,
+                                    })}
+                                  >
+                                    <Download className="h-4 w-4" />
+                                  </a>
+                                </Button>
+                              </div>
                             ) : (
                               <span className="text-sm text-muted-foreground">-</span>
                             )}

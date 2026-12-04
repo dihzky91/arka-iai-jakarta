@@ -5,7 +5,7 @@ import { nanoid } from "nanoid";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getStorageProvider } from "@/lib/storage";
-import { prepareUploadPayload } from "@/lib/storage/utils";
+import { prepareUploadPayload, sanitizeFileName } from "@/lib/storage/utils";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
 import {
   requireCapability,
@@ -103,29 +103,52 @@ export async function uploadHonorariumPaymentProof(
     }
   }
 
-  const prepared = prepareUploadPayload({
-    fileName: parsed.fileName,
-    contentType: parsed.contentType,
-    dataUrl: parsed.dataUrl,
-  });
+  let uploadedFileName: string;
+  let uploadedUrl: string;
+  let uploadedKey: string | null;
+  let uploadedSize: number;
+  let uploadedMimeType: string;
 
-  const storage = getStorageProvider();
-  const uploaded = await storage.upload({
-    body: prepared.body,
-    fileName: prepared.fileName,
-    contentType: prepared.contentType,
-    folder: `honorarium/payment-proofs/${parsed.batchId}`,
-  });
+  if (parsed.preUploaded) {
+    if (!parsed.preUploaded.url.includes(`/honorarium/payment-proofs/${parsed.batchId}/`)) {
+      throw new Error("Path bukti pembayaran tidak valid.");
+    }
+    uploadedFileName = sanitizeFileName(parsed.fileName);
+    uploadedUrl = parsed.preUploaded.url;
+    uploadedKey = parsed.preUploaded.key;
+    uploadedSize = parsed.preUploaded.size;
+    uploadedMimeType = parsed.contentType;
+  } else {
+    const prepared = prepareUploadPayload({
+      fileName: parsed.fileName,
+      contentType: parsed.contentType,
+      dataUrl: parsed.dataUrl!,
+    });
+
+    const storage = getStorageProvider();
+    const uploaded = await storage.upload({
+      body: prepared.body,
+      fileName: prepared.fileName,
+      contentType: prepared.contentType,
+      folder: `honorarium/payment-proofs/${parsed.batchId}`,
+    });
+
+    uploadedFileName = uploaded.fileName || prepared.fileName;
+    uploadedUrl = uploaded.url;
+    uploadedKey = uploaded.key ?? null;
+    uploadedSize = uploaded.size ?? prepared.size;
+    uploadedMimeType = uploaded.contentType || prepared.contentType;
+  }
 
   const id = nanoid();
   await db.insert(honorariumPaymentProofs).values({
     id,
     batchId: parsed.batchId,
-    fileName: uploaded.fileName || prepared.fileName,
-    fileUrl: uploaded.url,
-    storageKey: uploaded.key ?? null,
-    fileSize: uploaded.size ?? prepared.size,
-    mimeType: uploaded.contentType || prepared.contentType,
+    fileName: uploadedFileName,
+    fileUrl: uploadedUrl,
+    storageKey: uploadedKey,
+    fileSize: uploadedSize,
+    mimeType: uploadedMimeType,
     uploadedBy: session.user.id,
   });
 
@@ -144,8 +167,8 @@ export async function uploadHonorariumPaymentProof(
     payload: {
       paymentProofId: id,
       paymentId: parsed.paymentId ?? null,
-      fileName: uploaded.fileName || prepared.fileName,
-      fileUrl: uploaded.url,
+      fileName: uploadedFileName,
+      fileUrl: uploadedUrl,
     },
   });
 
@@ -156,10 +179,10 @@ export async function uploadHonorariumPaymentProof(
     ok: true as const,
     data: {
       id,
-      fileName: uploaded.fileName || prepared.fileName,
-      fileUrl: uploaded.url,
-      fileSize: uploaded.size ?? prepared.size,
-      mimeType: uploaded.contentType || prepared.contentType,
+      fileName: uploadedFileName,
+      fileUrl: uploadedUrl,
+      fileSize: uploadedSize,
+      mimeType: uploadedMimeType,
     },
   };
 }

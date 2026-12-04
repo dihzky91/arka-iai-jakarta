@@ -41,6 +41,7 @@ import {
 } from "@/server/actions/suratKeluar";
 import type { SuratKeluarRow, PejabatOption, DivisiOption } from "@/server/actions/suratKeluar";
 import { optionalFileUrlSchema } from "@/lib/validators/fileUrl";
+import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -219,35 +220,53 @@ export function SuratKeluarForm({
         let uploadedLampiranUrl = values.lampiranUrl || undefined;
 
         if (selectedFile) {
-          const dataUrl = await fileToDataUrl(selectedFile);
-          const uploadResult = await uploadSuratKeluarDraft({
-            fileName: selectedFile.name,
-            contentType: selectedFile.type || "application/octet-stream",
-            dataUrl,
+          const direct = await tryDirectHostedUpload({
+            file: selectedFile,
+            folder: "surat-keluar/draft",
           });
 
-          if (!uploadResult.ok) {
-            toast.error("Upload draft surat gagal.");
-            return;
-          }
+          if (direct) {
+            uploadedDraftUrl = direct.url;
+          } else {
+            const dataUrl = await fileToDataUrl(selectedFile);
+            const uploadResult = await uploadSuratKeluarDraft({
+              fileName: selectedFile.name,
+              contentType: selectedFile.type || "application/octet-stream",
+              dataUrl,
+            });
 
-          uploadedDraftUrl = uploadResult.data.url;
+            if (!uploadResult.ok) {
+              toast.error("Upload draft surat gagal.");
+              return;
+            }
+
+            uploadedDraftUrl = uploadResult.data.url;
+          }
         }
 
         if (selectedLampiran) {
-          const dataUrl = await fileToDataUrl(selectedLampiran);
-          const uploadResult = await uploadSuratKeluarLampiran({
-            fileName: selectedLampiran.name,
-            contentType: selectedLampiran.type || "application/octet-stream",
-            dataUrl,
+          const direct = await tryDirectHostedUpload({
+            file: selectedLampiran,
+            folder: "surat-keluar/lampiran",
           });
 
-          if (!uploadResult.ok) {
-            toast.error("Upload lampiran surat gagal.");
-            return;
-          }
+          if (direct) {
+            uploadedLampiranUrl = direct.url;
+          } else {
+            const dataUrl = await fileToDataUrl(selectedLampiran);
+            const uploadResult = await uploadSuratKeluarLampiran({
+              fileName: selectedLampiran.name,
+              contentType: selectedLampiran.type || "application/octet-stream",
+              dataUrl,
+            });
 
-          uploadedLampiranUrl = uploadResult.data.url;
+            if (!uploadResult.ok) {
+              toast.error("Upload lampiran surat gagal.");
+              return;
+            }
+
+            uploadedLampiranUrl = uploadResult.data.url;
+          }
         }
 
         const payload = {

@@ -9,6 +9,7 @@ import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import { auditLog, suratMasuk, users } from "@/server/db/schema";
 import { getStorageProvider } from "@/lib/storage";
+import { safeDeleteStorageByUrl } from "@/lib/storage/cleanup";
 import { prepareUploadPayload } from "@/lib/storage/utils";
 import {
   suratMasukCreateSchema,
@@ -146,7 +147,7 @@ export async function updateSuratMasuk(data: unknown) {
   const session = await requirePermission("suratMasuk", "update");
 
   const [existing] = await db
-    .select({ id: suratMasuk.id })
+    .select({ id: suratMasuk.id, fileUrl: suratMasuk.fileUrl })
     .from(suratMasuk)
     .where(eq(suratMasuk.id, parsed.id));
 
@@ -160,6 +161,14 @@ export async function updateSuratMasuk(data: unknown) {
     .set({ ...rest, updatedAt: new Date() })
     .where(eq(suratMasuk.id, id))
     .returning();
+
+  if (
+    rest.fileUrl !== undefined &&
+    existing.fileUrl &&
+    existing.fileUrl !== rest.fileUrl
+  ) {
+    await safeDeleteStorageByUrl(existing.fileUrl);
+  }
 
   await writeAuditLog({
     userId: session.user.id,
@@ -225,7 +234,11 @@ export async function deleteSuratMasuk(data: { id: string }) {
   const session = await requirePermission("suratMasuk", "delete");
 
   const [existing] = await db
-    .select({ id: suratMasuk.id, perihal: suratMasuk.perihal })
+    .select({
+      id: suratMasuk.id,
+      perihal: suratMasuk.perihal,
+      fileUrl: suratMasuk.fileUrl,
+    })
     .from(suratMasuk)
     .where(eq(suratMasuk.id, id));
 
@@ -234,6 +247,7 @@ export async function deleteSuratMasuk(data: { id: string }) {
   }
 
   await db.delete(suratMasuk).where(eq(suratMasuk.id, id));
+  await safeDeleteStorageByUrl(existing.fileUrl);
 
   await writeAuditLog({
     userId: session.user.id,

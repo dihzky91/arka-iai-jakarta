@@ -125,13 +125,24 @@ export const exportPdfAuditSchema = z.object({
   fileName: z.string().trim().min(1).max(220),
 });
 
-export const uploadPaymentProofSchema = z.object({
-  batchId: z.string().min(1),
-  paymentId: z.string().min(1).optional(),
-  fileName: z.string().trim().min(1).max(500),
-  contentType: z.string().trim().min(1).max(255),
-  dataUrl: z.string().trim().min(1),
-});
+export const uploadPaymentProofSchema = z
+  .object({
+    batchId: z.string().min(1),
+    paymentId: z.string().min(1).optional(),
+    fileName: z.string().trim().min(1).max(500),
+    contentType: z.string().trim().min(1).max(255),
+    dataUrl: z.string().trim().min(1).optional(),
+    preUploaded: z
+      .object({
+        key: z.string().min(1),
+        url: z.string().regex(/^\/api\/files\/hosted\/[A-Za-z0-9/._-]+$/),
+        size: z.number().int().positive(),
+      })
+      .optional(),
+  })
+  .refine((v) => Boolean(v.dataUrl || v.preUploaded), {
+    message: "Data file wajib ada.",
+  });
 
 export const financeRecapFilterSchema = z.object({
   startDate: dateSchema.optional().or(z.literal("")),

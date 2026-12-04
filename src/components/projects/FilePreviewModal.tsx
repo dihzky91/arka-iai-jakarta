@@ -18,6 +18,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ProjectFileRow } from "@/server/actions/projects";
 import { fileSize, fileTypeIcon } from "@/lib/project-display-utils";
+import { buildFileAccessUrl } from "@/lib/storage/file-url";
 
 type FileKind = "image" | "pdf" | "excel" | "docx" | "office" | "zip" | "other";
 
@@ -337,12 +338,22 @@ export function FilePreviewModal({
               <Copy className="h-4 w-4" />
             </Button>
             <Button asChild variant="ghost" size="icon-sm" title="Buka di tab baru">
-              <a href={file.fileUrl} target="_blank" rel="noreferrer">
+              <a
+                href={buildFileAccessUrl(file.fileUrl, { fileName: file.fileName })}
+                target="_blank"
+                rel="noreferrer"
+              >
                 <ExternalLink className="h-4 w-4" />
               </a>
             </Button>
             <Button asChild variant="outline" size="sm" className="gap-1.5">
-              <a href={file.fileUrl} download={file.fileName}>
+              <a
+                href={buildFileAccessUrl(file.fileUrl, {
+                  download: true,
+                  fileName: file.fileName,
+                })}
+                download={file.fileName}
+              >
                 <Download className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Unduh</span>
               </a>
@@ -384,7 +395,13 @@ export function FilePreviewModal({
               <FileWarning className="h-10 w-10 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">{error}</p>
               <Button asChild size="sm">
-                <a href={file.fileUrl} download={file.fileName}>
+                <a
+                  href={buildFileAccessUrl(file.fileUrl, {
+                    download: true,
+                    fileName: file.fileName,
+                  })}
+                  download={file.fileName}
+                >
                   <Download className="mr-1.5 h-4 w-4" />
                   Unduh File
                 </a>
@@ -491,7 +508,13 @@ export function FilePreviewModal({
                 </p>
               </div>
               <Button asChild size="sm">
-                <a href={file.fileUrl} download={file.fileName}>
+                <a
+                  href={buildFileAccessUrl(file.fileUrl, {
+                    download: true,
+                    fileName: file.fileName,
+                  })}
+                  download={file.fileName}
+                >
                   <Download className="mr-1.5 h-4 w-4" />
                   Unduh File
                 </a>

@@ -2,10 +2,12 @@ import path from "node:path";
 import { env } from "@/lib/env";
 import {
   addHostedKeyPrefix,
+  buildHostedDirectUploadTicket,
   buildHostedSignedDownloadUrl,
   sanitizeHostedObjectKey,
   signHostedPayload,
   stripHostedKeyPrefix,
+  type HostedDirectUploadTicket,
 } from "@/lib/storage/hosted-signing";
 import type {
   StorageProvider,
@@ -29,11 +31,42 @@ export interface HostedStorageProviderConfig {
   fetchImpl?: typeof fetch;
 }
 
+export interface HostedStorageFolderStat {
+  name: string;
+  files: number;
+  bytes: number;
+}
+
+export interface HostedStorageStats {
+  totalFiles: number;
+  totalBytes: number;
+  diskFreeBytes: number | null;
+  diskTotalBytes: number | null;
+  folders: HostedStorageFolderStat[];
+  latencyMs: number;
+  bridgeVersion?: string;
+}
+
+export interface HostedStorageHealth {
+  ok: boolean;
+  service?: string;
+  latencyMs: number;
+  bridgeVersion?: string;
+  error?: string;
+}
+
 interface BridgeResponse {
   ok?: boolean;
   key?: string;
   size?: number;
   error?: string;
+  service?: string;
+  version?: string;
+  totalFiles?: number;
+  totalBytes?: number;
+  diskFreeBytes?: number | null;
+  diskTotalBytes?: number | null;
+  folders?: HostedStorageFolderStat[];
 }
 
 export class HostedStorageProvider implements StorageProvider {
@@ -84,7 +117,10 @@ export class HostedStorageProvider implements StorageProvider {
     }
   }
 
-  private buildObjectKey(input: StorageUploadInput, safeFileName: string): string {
+  private buildObjectKey(
+    input: Pick<StorageUploadInput, "folder" | "publicId">,
+    safeFileName: string,
+  ): string {
     const safeFolder = prependStoragePrefix(
       this.envPrefix,
       input.folder ? sanitizePathSegment(input.folder) : "",
@@ -108,6 +144,35 @@ export class HostedStorageProvider implements StorageProvider {
       throw new Error("Gagal membentuk path penyimpanan Hostinger yang valid.");
     }
     return validated;
+  }
+
+  createDirectUploadTicket(input: {
+    fileName: string;
+    folder?: string;
+    publicId?: string;
+    maxBytes: number;
+    ttlSeconds?: number;
+  }): HostedDirectUploadTicket & { fileName: string } {
+    this.assertConfigured();
+    const safeFileName = sanitizeFileName(input.fileName);
+    const objectKey = this.buildObjectKey(
+      { folder: input.folder, publicId: input.publicId },
+      safeFileName,
+    );
+
+    const ticket = buildHostedDirectUploadTicket({
+      baseUrl: this.baseUrl,
+      secret: this.secret,
+      objectKey,
+      maxBytes: input.maxBytes,
+      publicBaseUrl: this.publicBaseUrl,
+      ttlSeconds: input.ttlSeconds ?? 180,
+    });
+
+    return {
+      ...ticket,
+      fileName: safeFileName,
+    };
   }
 
   async upload(input: StorageUploadInput): Promise<StorageUploadResult> {
@@ -193,6 +258,87 @@ export class HostedStorageProvider implements StorageProvider {
     }
   }
 
+  async checkHealth(): Promise<HostedStorageHealth> {
+    if (!this.baseUrl) {
+      return {
+        ok: false,
+        latencyMs: 0,
+        error: "HOSTED_STORAGE_BASE_URL belum dikonfigurasi.",
+      };
+    }
+
+    const start = Date.now();
+    try {
+      const response = await this.fetchFn(`${this.baseUrl}/index.php?action=health`, {
+        method: "GET",
+        signal: AbortSignal.timeout(10_000),
+      });
+      const latencyMs = Date.now() - start;
+      const parsed = await this.parseBridgeResponse(response);
+      if (!response.ok || !parsed.ok) {
+        return {
+          ok: false,
+          latencyMs,
+          error: parsed.error || `HTTP ${response.status}`,
+        };
+      }
+      return {
+        ok: true,
+        service: parsed.service,
+        bridgeVersion: parsed.version,
+        latencyMs,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        latencyMs: Date.now() - start,
+        error: error instanceof Error ? error.message : "Gagal menghubungi bridge Hostinger.",
+      };
+    }
+  }
+
+  async getStats(): Promise<HostedStorageStats> {
+    this.assertConfigured();
+
+    const start = Date.now();
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = signHostedPayload(this.secret, "stats", "*", timestamp);
+
+    const response = await this.fetchFn(`${this.baseUrl}/index.php?action=stats`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Storage-Timestamp": String(timestamp),
+        "X-Storage-Signature": signature,
+      },
+      body: JSON.stringify({ prefix: this.envPrefix }),
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    const latencyMs = Date.now() - start;
+    const parsed = await this.parseBridgeResponse(response);
+
+    if (!response.ok || !parsed.ok) {
+      throw new Error(
+        response.status === 404
+          ? "Endpoint statistik (?action=stats) belum tersedia di Hostinger. Perbarui index.php ke v2."
+          : `Gagal mengambil statistik Hostinger (HTTP ${response.status}): ${parsed.error || "Unknown error"}`,
+      );
+    }
+
+    return {
+      totalFiles: Number(parsed.totalFiles ?? 0),
+      totalBytes: Number(parsed.totalBytes ?? 0),
+      diskFreeBytes:
+        typeof parsed.diskFreeBytes === "number" ? parsed.diskFreeBytes : null,
+      diskTotalBytes:
+        typeof parsed.diskTotalBytes === "number" ? parsed.diskTotalBytes : null,
+      folders: Array.isArray(parsed.folders) ? parsed.folders : [],
+      latencyMs,
+      bridgeVersion: parsed.version,
+    };
+  }
+
   getPublicUrl(key: string): string {
     const objectKey = buildStorageKey([stripHostedKeyPrefix(key)]);
     const prefixed = addHostedKeyPrefix(objectKey);
@@ -202,13 +348,18 @@ export class HostedStorageProvider implements StorageProvider {
     return `${this.publicBaseUrl}/${prefixed}`;
   }
 
-  getSignedDownloadUrl(key: string, ttlSeconds?: number): string {
+  getSignedDownloadUrl(
+    key: string,
+    options?: { ttlSeconds?: number; download?: boolean; fileName?: string },
+  ): string {
     this.assertConfigured();
     return buildHostedSignedDownloadUrl({
       baseUrl: this.baseUrl,
       secret: this.secret,
       objectKey: key,
-      ttlSeconds: ttlSeconds ?? this.signTtlSeconds,
+      ttlSeconds: options?.ttlSeconds ?? this.signTtlSeconds,
+      download: options?.download,
+      fileName: options?.fileName,
     });
   }
 

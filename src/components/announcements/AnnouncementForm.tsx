@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { HtmlEditor } from "@/components/ui/html-editor";
+import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 import {
   createAnnouncement,
   uploadAnnouncementAttachment,
@@ -160,13 +161,26 @@ export function AnnouncementForm({
         const mergedAttachments = [...form.attachments];
 
         for (const file of selectedFiles) {
-          const dataUrl = await fileToDataUrl(file);
-          const uploaded = await uploadAnnouncementAttachment({
-            fileName: file.name,
-            contentType: file.type || "application/octet-stream",
-            dataUrl,
+          const direct = await tryDirectHostedUpload({
+            file,
+            folder: "announcements/attachments",
           });
-          mergedAttachments.push(uploaded.data);
+          if (direct) {
+            mergedAttachments.push({
+              url: direct.url,
+              fileName: direct.fileName,
+              contentType: direct.contentType,
+              size: direct.size,
+            });
+          } else {
+            const dataUrl = await fileToDataUrl(file);
+            const uploaded = await uploadAnnouncementAttachment({
+              fileName: file.name,
+              contentType: file.type || "application/octet-stream",
+              dataUrl,
+            });
+            mergedAttachments.push(uploaded.data);
+          }
         }
 
         const payload = {

@@ -55,6 +55,7 @@ import {
   selesaikanCatatSaja,
 } from "@/server/actions/suratKeluar";
 import type { SuratKeluarRow } from "@/server/actions/suratKeluar";
+import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 
 const STEPS = [
   { key: "draft", label: "Draft Surat", icon: FileText },
@@ -362,13 +363,28 @@ export function SuratKeluarStepper({
 
     startTransition(async () => {
       try {
-        const dataUrl = await fileToDataUrl(finalFile);
-        const res = await uploadSuratKeluarFinal({
-          id: row.id,
-          fileName: finalFile.name,
-          contentType: finalFile.type || "application/octet-stream",
-          dataUrl,
+        const direct = await tryDirectHostedUpload({
+          file: finalFile,
+          folder: "surat-keluar/final",
         });
+
+        const res = direct
+          ? await uploadSuratKeluarFinal({
+              id: row.id,
+              fileName: direct.fileName,
+              contentType: direct.contentType,
+              preUploaded: {
+                key: direct.key,
+                url: direct.url,
+                size: direct.size,
+              },
+            })
+          : await uploadSuratKeluarFinal({
+              id: row.id,
+              fileName: finalFile.name,
+              contentType: finalFile.type || "application/octet-stream",
+              dataUrl: await fileToDataUrl(finalFile),
+            });
 
         if (!res.ok) {
           toast.error(res.error ?? "Upload file final gagal.");

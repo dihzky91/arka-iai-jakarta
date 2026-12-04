@@ -31,5 +31,7 @@ public/templates/*
 # TypeScript incremental build cache
 *.tsbuildinfo
 
-# Secret lokal Hostinger PHP Bridge
+# File lokal Hostinger PHP Bridge (diunggah manual ke hPanel, tidak di-push ke Git)
 scripts/hostinger-storage/config.php
+scripts/hostinger-storage/index.php
+scripts/hostinger-storage/.htaccess

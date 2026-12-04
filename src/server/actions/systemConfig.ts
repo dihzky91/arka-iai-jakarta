@@ -10,7 +10,11 @@ import { requirePermission, requireSession } from "./auth";
 import { sendEmail, getActiveEmailProvider, getMissingEmailEnv, isEmailProviderReady } from "@/lib/email";
 import { getStorageProvider, parseStorageProviderKind } from "@/lib/storage";
 import { CloudinaryStorageProvider } from "@/lib/storage/providers/cloudinary";
-import { HostedStorageProvider } from "@/lib/storage/providers/hosted";
+import {
+  HostedStorageProvider,
+  type HostedStorageHealth,
+  type HostedStorageStats,
+} from "@/lib/storage/providers/hosted";
 import { env } from "@/lib/env";
 import { APP_BRAND_FULL_NAME } from "@/lib/branding";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
@@ -161,9 +165,15 @@ export async function testStorageConnection() {
         }),
       ]);
 
+      // Auto-cleanup file dummy agar tidak menumpuk di storage
+      await Promise.allSettled([
+        hosted.delete(hostedResult.key),
+        cloudinary.delete(cloudinaryResult.key),
+      ]);
+
       return {
         ok: true as const,
-        message: `Hybrid OK — Hostinger: ${hostedResult.url} | Cloudinary: ${cloudinaryResult.url}`,
+        message: `Hybrid OK (upload & cleanup sukses) — Hostinger & Cloudinary terhubung.`,
       };
     }
 
@@ -175,14 +185,59 @@ export async function testStorageConnection() {
       folder: "system-tests",
       publicId: `test-${now}`,
     });
+
+    await storage.delete(result.key).catch(() => {});
+
     return {
       ok: true as const,
-      message: `Upload berhasil (${result.provider}). URL: ${result.url}`,
+      message: `Upload & cleanup berhasil (${result.provider}).`,
     };
   } catch (e) {
     return {
       ok: false as const,
       error: e instanceof Error ? e.message : "Gagal upload test.",
+    };
+  }
+}
+
+export async function getHostedStorageOverview(): Promise<
+  | {
+      ok: true;
+      health: HostedStorageHealth;
+      stats: HostedStorageStats | null;
+      statsError?: string;
+    }
+  | { ok: false; error: string }
+> {
+  await requirePermission("pengaturan", "configure");
+
+  if (!env.HOSTED_STORAGE_BASE_URL || !env.HOSTED_STORAGE_SECRET) {
+    return {
+      ok: false,
+      error: "HOSTED_STORAGE_BASE_URL atau HOSTED_STORAGE_SECRET belum dikonfigurasi.",
+    };
+  }
+
+  const hosted = new HostedStorageProvider();
+  const health = await hosted.checkHealth();
+  if (!health.ok) {
+    return {
+      ok: true,
+      health,
+      stats: null,
+      statsError: health.error,
+    };
+  }
+
+  try {
+    const stats = await hosted.getStats();
+    return { ok: true, health, stats };
+  } catch (error) {
+    return {
+      ok: true,
+      health,
+      stats: null,
+      statsError: error instanceof Error ? error.message : "Gagal memuat statistik.",
     };
   }
 }

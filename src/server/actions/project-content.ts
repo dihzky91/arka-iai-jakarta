@@ -96,13 +96,24 @@ const commentSchema = z.object({
   fileIds: z.array(uuidSchema).optional().default([]),
 });
 
-const uploadSchema = z.object({
-  fileName: z.string().min(1),
-  contentType: z.string().min(1),
-  dataUrl: z.string().min(1),
-  commentId: uuidSchema.optional().nullable(),
-  category: z.enum(PROJECT_FILE_CATEGORIES).optional().default("lainnya"),
-});
+const uploadSchema = z
+  .object({
+    fileName: z.string().min(1),
+    contentType: z.string().min(1),
+    dataUrl: z.string().min(1).optional(),
+    preUploaded: z
+      .object({
+        key: z.string().min(1),
+        url: z.string().regex(/^\/api\/files\/hosted\/[A-Za-z0-9/._-]+$/),
+        size: z.number().int().positive(),
+      })
+      .optional(),
+    commentId: uuidSchema.optional().nullable(),
+    category: z.enum(PROJECT_FILE_CATEGORIES).optional().default("lainnya"),
+  })
+  .refine((v) => Boolean(v.dataUrl || v.preUploaded), {
+    message: "Data file wajib ada.",
+  });
 
 const updateFileSchema = z
   .object({
@@ -355,27 +366,55 @@ export async function uploadProjectFile(projectId: string, data: unknown) {
     if (role === "viewer") return { ok: false as const, error: "Viewer tidak bisa upload file." };
     enforceUploadRateLimit(session.user.id);
 
-    const payload = parseDataUrl(parsed.dataUrl);
     const contentType = parsed.contentType.trim().toLowerCase();
-    if (contentType !== payload.contentType) {
-      return { ok: false as const, error: "Tipe file tidak konsisten." };
-    }
     if (!projectMimeTypes.has(contentType)) {
       return { ok: false as const, error: "Tipe file tidak didukung." };
     }
 
     const maxBytes = Math.max(1, env.STORAGE_MAX_FILE_MB || 20) * 1024 * 1024;
-    if (payload.body.byteLength > maxBytes) {
-      return { ok: false as const, error: `Ukuran file melebihi ${env.STORAGE_MAX_FILE_MB || 20} MB.` };
-    }
 
-    const storage = getStorageProvider();
-    const uploaded = await storage.upload({
-      body: payload.body,
-      fileName: sanitizeFileName(parsed.fileName),
-      contentType,
-      folder: `projects/${parsedId}`,
-    });
+    let uploaded: {
+      key: string;
+      url: string;
+      fileName: string;
+      size: number;
+    };
+
+    if (parsed.preUploaded) {
+      if (!parsed.preUploaded.url.includes(`/projects/${parsedId}/`)) {
+        return { ok: false as const, error: "Path file proyek tidak valid." };
+      }
+      if (parsed.preUploaded.size > maxBytes) {
+        return { ok: false as const, error: `Ukuran file melebihi ${env.STORAGE_MAX_FILE_MB || 20} MB.` };
+      }
+      uploaded = {
+        key: parsed.preUploaded.key,
+        url: parsed.preUploaded.url,
+        fileName: sanitizeFileName(parsed.fileName),
+        size: parsed.preUploaded.size,
+      };
+    } else {
+      const payload = parseDataUrl(parsed.dataUrl!);
+      if (contentType !== payload.contentType) {
+        return { ok: false as const, error: "Tipe file tidak konsisten." };
+      }
+      if (payload.body.byteLength > maxBytes) {
+        return { ok: false as const, error: `Ukuran file melebihi ${env.STORAGE_MAX_FILE_MB || 20} MB.` };
+      }
+      const storage = getStorageProvider();
+      const res = await storage.upload({
+        body: payload.body,
+        fileName: sanitizeFileName(parsed.fileName),
+        contentType,
+        folder: `projects/${parsedId}`,
+      });
+      uploaded = {
+        key: res.key,
+        url: res.url,
+        fileName: res.fileName || sanitizeFileName(parsed.fileName),
+        size: res.size ?? payload.body.byteLength,
+      };
+    }
 
     const [row] = await db
       .insert(projectFiles)
@@ -383,10 +422,10 @@ export async function uploadProjectFile(projectId: string, data: unknown) {
         projectId: parsedId,
         userId: session.user.id,
         commentId: parsed.commentId ?? null,
-        fileName: uploaded.fileName || sanitizeFileName(parsed.fileName),
+        fileName: uploaded.fileName,
         fileUrl: uploaded.url,
         storageKey: uploaded.key,
-        fileSize: uploaded.size ?? payload.body.byteLength,
+        fileSize: uploaded.size,
         mimeType: contentType,
         category: parsed.category,
       })

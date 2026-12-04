@@ -9,6 +9,10 @@ import {
   buildHostedSignedDownloadUrl,
   sanitizeHostedObjectKey,
 } from "@/lib/storage/hosted-signing";
+import {
+  sanitizeDownloadFileName,
+  stripTimestampPrefix,
+} from "@/lib/storage/file-url";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 
 export const runtime = "nodejs";
@@ -168,14 +172,18 @@ export async function GET(
       );
     }
 
+    const downloadParam = request.nextUrl.searchParams.get("download");
+    const forceDownload = downloadParam === "1" || downloadParam === "true";
+    const requestedFileName = request.nextUrl.searchParams.get("filename")?.trim() || undefined;
+
     const signedUrl = buildHostedSignedDownloadUrl({
       baseUrl: env.HOSTED_STORAGE_BASE_URL,
       secret: env.HOSTED_STORAGE_SECRET,
       objectKey,
       ttlSeconds: env.HOSTED_STORAGE_SIGN_TTL_SECONDS,
+      download: forceDownload,
+      fileName: requestedFileName,
     });
-
-    void request;
 
     return NextResponse.redirect(signedUrl, {
       status: 302,
@@ -217,28 +225,32 @@ export async function GET(
 
   const ext = path.extname(safePath).toLowerCase();
   const contentType = MIME_BY_EXT[ext] ?? "application/octet-stream";
-  const fileName = path.basename(safePath);
+  const rawFileName = path.basename(safePath);
+  const downloadParam = request.nextUrl.searchParams.get("download");
+  const forceDownload = downloadParam === "1" || downloadParam === "true";
+  const requestedFileName = request.nextUrl.searchParams.get("filename")?.trim();
+  const cleanFileName = sanitizeDownloadFileName(
+    requestedFileName || stripTimestampPrefix(rawFileName),
+  );
 
   // Gunakan stream agar tidak load file besar ke memori.
   const nodeStream = createReadStream(safePath);
   const webStream = Readable.toWeb(nodeStream) as ReadableStream;
 
-  // Inline untuk mime yang aman dipreview di browser, attachment untuk lainnya.
+  // Inline untuk mime yang aman dipreview di browser (kecuali diminta download=1).
   const safePreview =
-    contentType.startsWith("image/") || contentType === "application/pdf";
+    !forceDownload &&
+    (contentType.startsWith("image/") || contentType === "application/pdf");
   const dispositionType = safePreview ? "inline" : "attachment";
 
   // Cegah caching publik — file sensitif.
   const headers = new Headers({
     "Content-Type": contentType,
     "Content-Length": String(stats.size),
-    "Content-Disposition": `${dispositionType}; filename="${encodeURIComponent(fileName)}"`,
+    "Content-Disposition": `${dispositionType}; filename="${encodeURIComponent(cleanFileName)}"`,
     "Cache-Control": isPublicAsset ? "public, max-age=3600" : "private, no-store",
     "X-Content-Type-Options": "nosniff",
   });
-
-  // Hint ke ESLint bahwa request memang sengaja tidak dipakai (tanda tangan handler Next.js).
-  void request;
 
   return new Response(webStream, {
     status: 200,

@@ -39,6 +39,7 @@ import {
   type SuratMasukRow,
 } from "@/server/actions/suratMasuk";
 import { optionalFileUrlSchema } from "@/lib/validators/fileUrl";
+import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 
 const JENIS_SURAT = [
@@ -156,19 +157,28 @@ export function SuratMasukForm({
         let uploadedFileUrl = values.fileUrl || undefined;
 
         if (selectedFile) {
-          const dataUrl = await fileToDataUrl(selectedFile);
-          const uploadResult = await uploadSuratMasukFile({
-            fileName: selectedFile.name,
-            contentType: selectedFile.type || "application/octet-stream",
-            dataUrl,
+          const direct = await tryDirectHostedUpload({
+            file: selectedFile,
+            folder: "surat-masuk",
           });
 
-          if (!uploadResult.ok) {
-            toast.error("Upload file surat masuk gagal.");
-            return;
-          }
+          if (direct) {
+            uploadedFileUrl = direct.url;
+          } else {
+            const dataUrl = await fileToDataUrl(selectedFile);
+            const uploadResult = await uploadSuratMasukFile({
+              fileName: selectedFile.name,
+              contentType: selectedFile.type || "application/octet-stream",
+              dataUrl,
+            });
 
-          uploadedFileUrl = uploadResult.data.url;
+            if (!uploadResult.ok) {
+              toast.error("Upload file surat masuk gagal.");
+              return;
+            }
+
+            uploadedFileUrl = uploadResult.data.url;
+          }
         }
 
         const payload = {

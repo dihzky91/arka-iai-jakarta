@@ -31,6 +31,7 @@ import {
   type ProjectFileCategory,
 } from "@/lib/project-constants";
 import { fileSize, fileTypeIcon } from "@/lib/project-display-utils";
+import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 import { FilePreviewModal } from "./FilePreviewModal";
 import { EmptyText } from "./shared-ui";
 
@@ -158,20 +159,36 @@ export function FileSection({
         if (!file) continue;
         setUploadProgress({ current: i + 1, total: validFiles.length });
         try {
-          const dataUrl = await readFileAsDataUrl(file);
-          const result = await uploadProjectFile(projectId, {
-            fileName: file.name,
-            contentType: file.type || "application/octet-stream",
-            dataUrl,
-            category: uploadCategory,
+          const direct = await tryDirectHostedUpload({
+            file,
+            folder: `projects/${projectId}`,
           });
+          const result = direct
+            ? await uploadProjectFile(projectId, {
+                fileName: direct.fileName,
+                contentType: direct.contentType,
+                preUploaded: {
+                  key: direct.key,
+                  url: direct.url,
+                  size: direct.size,
+                },
+                category: uploadCategory,
+              })
+            : await uploadProjectFile(projectId, {
+                fileName: file.name,
+                contentType: file.type || "application/octet-stream",
+                dataUrl: await readFileAsDataUrl(file),
+                category: uploadCategory,
+              });
           if (result.ok) {
             successCount++;
           } else {
             toast.error(`${file.name}: ${result.error}`);
           }
-        } catch {
-          toast.error(`Gagal membaca "${file.name}".`);
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? `${file.name}: ${err.message}` : `Gagal membaca "${file.name}".`,
+          );
         }
       }
 

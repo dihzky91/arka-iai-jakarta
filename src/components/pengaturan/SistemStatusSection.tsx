@@ -1,16 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import {
+  Activity,
   CheckCircle2,
   ChevronDown,
   Database,
+  FolderOpen,
   HardDrive,
   Info,
+  Loader2,
   Mail,
+  RefreshCw,
   TriangleAlert,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -25,6 +31,11 @@ import { WhatsappBotStatusCard } from "./WhatsappBotStatusCard";
 import type { SystemSettingsRow } from "@/server/actions/systemSettings";
 import { WhatsappTemplateSettingsCard } from "./WhatsappTemplateSettingsCard";
 import type { WhatsappTemplateRow } from "@/server/actions/jadwal-otomatis/whatsapp";
+import { getHostedStorageOverview } from "@/server/actions/systemConfig";
+import type {
+  HostedStorageHealth,
+  HostedStorageStats,
+} from "@/lib/storage/providers/hosted";
 
 export interface SystemEnvStatus {
   storageProvider: "local" | "cloudinary" | "hosted" | "hybrid";
@@ -298,6 +309,9 @@ export function SistemStatusSection({
                   description="Status dasar runtime aplikasi dan komponen wajib server."
                   items={systemItems}
                 />
+                {hostedReady && isAdmin ? (
+                  <HostingerStorageMonitorCard hostedBaseUrl={hostedBaseUrl} />
+                ) : null}
               </div>
 
               {/* MIME types — inline */}
@@ -392,5 +406,155 @@ function StatusRow({ item }: { item: StatusItem }) {
         </Badge>
       </div>
     </div>
+  );
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const idx = Math.min(units.length - 1, Math.floor(Math.log(bytes) / Math.log(1024)));
+  const val = bytes / 1024 ** idx;
+  return `${val >= 100 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
+}
+
+function HostingerStorageMonitorCard({ hostedBaseUrl }: { hostedBaseUrl: string }) {
+  const [isPending, startTransition] = useTransition();
+  const [overview, setOverview] = useState<{
+    health: HostedStorageHealth;
+    stats: HostedStorageStats | null;
+    statsError?: string;
+  } | null>(null);
+
+  function handleLoad() {
+    startTransition(async () => {
+      const res = await getHostedStorageOverview();
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setOverview({
+        health: res.health,
+        stats: res.stats,
+        statsError: res.statsError,
+      });
+      if (!res.health.ok) {
+        toast.error(`Bridge Hostinger tidak merespons: ${res.health.error ?? "Unknown error"}`);
+      } else if (res.statsError) {
+        toast.warning(res.statsError);
+      }
+    });
+  }
+
+  return (
+    <Card className="rounded-[24px]">
+      <CardHeader>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+              <Activity className="h-5 w-5" />
+            </div>
+            <div>
+              <CardTitle>Monitoring Hostinger</CardTitle>
+              <CardDescription className="break-all">
+                Pemakaian kapasitas & latency {hostedBaseUrl}
+              </CardDescription>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={handleLoad}
+            disabled={isPending}
+            className="w-full sm:w-auto"
+          >
+            {isPending ? (
+              <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <RefreshCw className="mr-2 h-3.5 w-3.5" />
+            )}
+            {overview ? "Refresh" : "Cek Statistik"}
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!overview ? (
+          <div className="rounded-2xl border border-dashed border-border bg-muted/20 px-4 py-4 text-xs text-muted-foreground">
+            Klik <strong>Cek Statistik</strong> untuk memeriksa latency health check, jumlah file,
+            dan pemakaian disk per folder di Hostinger.
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="rounded-2xl border border-border bg-muted/25 px-3.5 py-3">
+                <p className="text-[11px] text-muted-foreground">Status Bridge</p>
+                <p className="mt-1 text-sm font-semibold text-foreground">
+                  {overview.health.ok ? `Online (${overview.health.latencyMs}ms)` : "Offline"}
+                </p>
+                {overview.health.bridgeVersion ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    v{overview.health.bridgeVersion}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="rounded-2xl border border-border bg-muted/25 px-3.5 py-3">
+                <p className="text-[11px] text-muted-foreground">Total Arsip ARKA</p>
+                <p className="mt-1 text-sm font-semibold text-foreground">
+                  {overview.stats ? formatBytes(overview.stats.totalBytes) : "-"}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {overview.stats ? `${overview.stats.totalFiles.toLocaleString("id-ID")} file` : "Belum tersedia"}
+                </p>
+              </div>
+
+              <div className="col-span-2 rounded-2xl border border-border bg-muted/25 px-3.5 py-3 sm:col-span-1">
+                <p className="text-[11px] text-muted-foreground">Sisa Disk Server</p>
+                <p className="mt-1 text-sm font-semibold text-foreground">
+                  {overview.stats?.diskFreeBytes != null
+                    ? formatBytes(overview.stats.diskFreeBytes)
+                    : "-"}
+                </p>
+                {overview.stats?.diskTotalBytes != null ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    dari {formatBytes(overview.stats.diskTotalBytes)}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+
+            {overview.statsError ? (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-300">
+                {overview.statsError}
+              </div>
+            ) : null}
+
+            {overview.stats && overview.stats.folders.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Rincian per Folder
+                </p>
+                <div className="space-y-1.5">
+                  {overview.stats.folders.map((folder) => (
+                    <div
+                      key={folder.name}
+                      className="flex items-center justify-between rounded-xl border border-border bg-background px-3 py-2 text-xs"
+                    >
+                      <span className="flex items-center gap-2 font-medium text-foreground">
+                        <FolderOpen className="h-3.5 w-3.5 text-muted-foreground" />
+                        {folder.name}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {folder.files.toLocaleString("id-ID")} file &middot; {formatBytes(folder.bytes)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </>
+        )}
+      </CardContent>
+    </Card>
   );
 }

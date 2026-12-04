@@ -20,6 +20,7 @@ import {
   type HonorariumBatchDetail,
 } from "@/server/actions/jadwal-otomatis/honorarium";
 import { formatTanggalPendek } from "@/lib/utils";
+import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 
 function formatCurrency(value: number) {
   return `Rp ${Math.round(value).toLocaleString("id-ID")}`;
@@ -63,22 +64,40 @@ export function BatchPaymentsCard({
   function handleProofUpload(paymentId: string, file: File) {
     startProofTransition(async () => {
       try {
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () =>
-            typeof reader.result === "string"
-              ? resolve(reader.result)
-              : reject(new Error("Gagal membaca file."));
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(file);
+        const direct = await tryDirectHostedUpload({
+          file,
+          folder: `honorarium/payment-proofs/${batchId}`,
         });
-        await uploadHonorariumPaymentProof({
-          batchId,
-          paymentId,
-          fileName: file.name,
-          contentType: file.type || "application/octet-stream",
-          dataUrl,
-        });
+        if (direct) {
+          await uploadHonorariumPaymentProof({
+            batchId,
+            paymentId,
+            fileName: direct.fileName,
+            contentType: direct.contentType,
+            preUploaded: {
+              key: direct.key,
+              url: direct.url,
+              size: direct.size,
+            },
+          });
+        } else {
+          const dataUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              typeof reader.result === "string"
+                ? resolve(reader.result)
+                : reject(new Error("Gagal membaca file."));
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(file);
+          });
+          await uploadHonorariumPaymentProof({
+            batchId,
+            paymentId,
+            fileName: file.name,
+            contentType: file.type || "application/octet-stream",
+            dataUrl,
+          });
+        }
         toast.success("Bukti pembayaran diunggah.");
         router.refresh();
       } catch (error) {

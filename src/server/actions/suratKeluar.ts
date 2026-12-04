@@ -17,6 +17,7 @@ import {
   nomorSuratCounter,
 } from "@/server/db/schema";
 import { getStorageProvider } from "@/lib/storage";
+import { safeDeleteStorageByUrl, safeDeleteStorageByUrls } from "@/lib/storage/cleanup";
 import {
   parseDataUrl,
   prepareUploadPayload,
@@ -334,15 +335,27 @@ export async function uploadSuratKeluarFinal(data: unknown) {
       id: z.string().uuid(),
       fileName: z.string().min(1, "Nama file wajib ada."),
       contentType: z.string().min(1).optional(),
-      dataUrl: z.string().min(1, "Data file wajib ada."),
+      dataUrl: z.string().min(1, "Data file wajib ada.").optional(),
+      preUploaded: z
+        .object({
+          key: z.string().min(1),
+          url: z.string().regex(/^\/api\/files\/hosted\/[A-Za-z0-9/._-]+$/),
+          size: z.number().int().nonnegative(),
+        })
+        .optional(),
+    })
+    .refine((v) => Boolean(v.dataUrl || v.preUploaded), {
+      message: "Data file wajib ada.",
     })
     .parse(data);
   const session = await requirePermission("suratKeluar", "generate");
   enforceUploadRateLimit(session.user.id);
-  const prepared = prepareUploadPayload(parsed);
 
   const [existing] = await db
-    .select({ status: suratKeluar.status })
+    .select({
+      status: suratKeluar.status,
+      fileFinalUrl: suratKeluar.fileFinalUrl,
+    })
     .from(suratKeluar)
     .where(eq(suratKeluar.id, parsed.id));
 
@@ -357,13 +370,41 @@ export async function uploadSuratKeluarFinal(data: unknown) {
     };
   }
 
-  const storage = getStorageProvider();
-  const uploaded = await storage.upload({
-    body: prepared.body,
-    fileName: prepared.fileName,
-    contentType: prepared.contentType,
-    folder: "surat-keluar/final",
-  });
+  let uploaded: {
+    provider: "local" | "cloudinary" | "hosted" | "hybrid";
+    key: string;
+    url: string;
+    fileName: string;
+    contentType?: string;
+    size?: number;
+  };
+
+  if (parsed.preUploaded) {
+    if (!parsed.preUploaded.url.includes("/surat-keluar/final/")) {
+      return { ok: false as const, error: "Path file final tidak valid." };
+    }
+    uploaded = {
+      provider: "hosted",
+      key: parsed.preUploaded.key,
+      url: parsed.preUploaded.url,
+      fileName: sanitizeFileName(parsed.fileName),
+      contentType: parsed.contentType,
+      size: parsed.preUploaded.size,
+    };
+  } else {
+    const prepared = prepareUploadPayload({
+      fileName: parsed.fileName,
+      contentType: parsed.contentType,
+      dataUrl: parsed.dataUrl!,
+    });
+    const storage = getStorageProvider();
+    uploaded = await storage.upload({
+      body: prepared.body,
+      fileName: prepared.fileName,
+      contentType: prepared.contentType,
+      folder: "surat-keluar/final",
+    });
+  }
 
   await db
     .update(suratKeluar)
@@ -372,6 +413,10 @@ export async function uploadSuratKeluarFinal(data: unknown) {
       updatedAt: new Date(),
     })
     .where(eq(suratKeluar.id, parsed.id));
+
+  if (existing.fileFinalUrl && existing.fileFinalUrl !== uploaded.url) {
+    await safeDeleteStorageByUrl(existing.fileFinalUrl);
+  }
 
   revalidatePath("/surat-keluar");
   revalidateDashboardTag(DASHBOARD_TAGS.persuratan);
@@ -491,7 +536,11 @@ export async function updateSuratKeluar(data: unknown) {
   const session = await requirePermission("suratKeluar", "update");
 
   const [existing] = await db
-    .select({ status: suratKeluar.status })
+    .select({
+      status: suratKeluar.status,
+      fileDraftUrl: suratKeluar.fileDraftUrl,
+      lampiranUrl: suratKeluar.lampiranUrl,
+    })
     .from(suratKeluar)
     .where(eq(suratKeluar.id, parsed.id));
 
@@ -509,6 +558,25 @@ export async function updateSuratKeluar(data: unknown) {
     .set({ ...rest, updatedAt: new Date() })
     .where(eq(suratKeluar.id, id))
     .returning();
+
+  const replacedUrls: Array<string | null> = [];
+  if (
+    rest.fileDraftUrl !== undefined &&
+    existing.fileDraftUrl &&
+    existing.fileDraftUrl !== rest.fileDraftUrl
+  ) {
+    replacedUrls.push(existing.fileDraftUrl);
+  }
+  if (
+    rest.lampiranUrl !== undefined &&
+    existing.lampiranUrl &&
+    existing.lampiranUrl !== rest.lampiranUrl
+  ) {
+    replacedUrls.push(existing.lampiranUrl);
+  }
+  if (replacedUrls.length > 0) {
+    await safeDeleteStorageByUrls(replacedUrls);
+  }
 
   await writeAuditLog({
     userId: session.user.id,
@@ -530,7 +598,13 @@ export async function deleteSuratKeluar(data: { id: string }) {
   const session = await requirePermission("suratKeluar", "delete");
 
   const [existing] = await db
-    .select({ status: suratKeluar.status, perihal: suratKeluar.perihal })
+    .select({
+      status: suratKeluar.status,
+      perihal: suratKeluar.perihal,
+      fileDraftUrl: suratKeluar.fileDraftUrl,
+      lampiranUrl: suratKeluar.lampiranUrl,
+      fileFinalUrl: suratKeluar.fileFinalUrl,
+    })
     .from(suratKeluar)
     .where(eq(suratKeluar.id, id));
 
@@ -543,6 +617,11 @@ export async function deleteSuratKeluar(data: { id: string }) {
   }
 
   await db.delete(suratKeluar).where(eq(suratKeluar.id, id));
+  await safeDeleteStorageByUrls([
+    existing.fileDraftUrl,
+    existing.lampiranUrl,
+    existing.fileFinalUrl,
+  ]);
 
   await writeAuditLog({
     userId: session.user.id,

@@ -1,86 +1,97 @@
-# Panduan Pemasangan ARKA Storage Bridge di Hostinger (hPanel)
+# Panduan Pemasangan & Pemeliharaan ARKA Storage Bridge di Hostinger (hPanel)
 
-Paket ini memungkinkan **ARKA (di Vercel)** menyimpan dokumen arsip privat (`surat-masuk`, `surat-keluar`, `honorarium`, `tft`, `projects`, `announcements`) ke **Shared Hosting Hostinger** secara aman menggunakan **HMAC-SHA256 Signed URL**, sementara aset gambar/publik (`system-identity`, `avatars`, `certificate-templates`) tetap di **Cloudinary** (`STORAGE_PROVIDER=hybrid`).
-
----
-
-## Arsitektur Singkat
-
-1. **Upload:** Vercel mengirim file ke `https://storage.domain-anda.com/index.php?action=upload` dengan header signature HMAC (`X-Storage-Timestamp` + `X-Storage-Signature`). PHP menyimpannya di luar `public_html`.
-2. **Download / Preview:** User membuka `/api/files/hosted/...` di ARKA -> Vercel memverifikasi login & RBAC folder -> Vercel mengarahkan (`302 Redirect`) ke Signed URL Hostinger berumur 60 detik -> file diunduh langsung dari Hostinger (hemat bandwidth Vercel & bebas batas respons 4,5 MB Vercel).
+Paket ini menghubungkan **ARKA (Vercel)** dengan **Shared Hosting Hostinger** secara aman menggunakan **HMAC-SHA256** untuk mode `hybrid` (aset gambar/publik di Cloudinary, dokumen arsip di Hostinger) maupun `hosted`.
 
 ---
 
-## Langkah 1: Buat Subdomain di hPanel Hostinger
+## Arsitektur (Bridge v2)
 
-1. Login ke **hPanel Hostinger** -> menu **Domains** -> **Subdomains**.
-2. Buat subdomain khusus, misalnya: `storage.iai-jakarta.or.id`.
-   - Biarkan folder default (biasanya `/home/uXXXXXX/domains/iai-jakarta.or.id/public_html/storage`).
-3. Pastikan **SSL (HTTPS)** aktif untuk subdomain tersebut di menu **Security -> SSL**.
-
----
-
-## Langkah 2: Buat Folder Penyimpanan Privat (Di Luar `public_html`)
-
-1. Buka **Files -> File Manager** di hPanel.
-2. Pergi ke root akun Anda: `/home/uXXXXXX/` (satu tingkat di atas `domains/` atau `public_html/`).
-3. Buat folder baru bernama **`arka-storage`**.
-   - Path lengkapnya akan menjadi: `/home/uXXXXXX/arka-storage`.
-   - Karena berada di luar `public_html`, file di dalamnya **tidak bisa diakses langsung** dari internet tanpa Signed URL.
+1. **Direct Signed Upload (`?action=direct_upload`):** Browser meminta tiket HMAC sementara dari `POST /api/storage/presign` (terproteksi login & RBAC) → browser mengirim file **langsung** ke `storage.iaijakarta.or.id` (bebas batas 4,5 MB Vercel, mendukung file hingga batas `max_file_bytes`). Bila bridge masih v1 dan file <= 3 MB, ARKA otomatis fallback lewat server.
+2. **Server Upload & Cleanup (`?action=upload` & `?action=delete`):** Digunakan untuk upload dari server (stamping PDF QR, tes koneksi, fallback) serta auto-cleanup saat dokumen diganti/dihapus.
+3. **Preview & Download (`?action=download`):** User membuka `/api/files/hosted/...` di ARKA → Vercel verifikasi login & RBAC → `302 Redirect` ke Signed URL Hostinger berumur 60 detik. Mendukung `?download=1` dan nama file asli yang bersih (otomatis menghapus prefix timestamp).
+4. **Monitoring Kapasitas (`?action=stats` & `?action=health`):** Admin dapat memantau latency bridge, jumlah file, total ukuran per folder, dan sisa disk langsung dari **Pengaturan → Sistem & Integrasi → Status Infrastruktur**.
 
 ---
 
-## Langkah 3: Upload File Bridge ke Subdomain
+## Struktur Folder di Hostinger
 
-1. Masuk ke folder document root subdomain `storage` (mis. `public_html/storage/`).
-2. Upload 3 file dari folder `scripts/hostinger-storage/` ini:
-   - `index.php`
-   - `.htaccess`
-   - `config.example.php` -> lalu **rename** menjadi **`config.php`**.
-3. Generate secret acak 64 karakter hex (bisa lewat terminal lokal: `openssl rand -hex 32` atau password generator).
-4. Edit `config.php` di File Manager hPanel:
-   - Isi `'secret'` dengan secret acak tersebut.
-   - Isi `'storage_root'` dengan path absolut folder privat pada Langkah 2 (contoh: `/home/u123456789/arka-storage`).
-5. Pastikan versi PHP minimal **PHP 8.0+** di hPanel (**Advanced -> PHP Configuration**), serta `upload_max_filesize` dan `post_max_size` minimal **16M** (cukup untuk batas 10 MB ARKA).
+Karena subdomain `storage.iaijakarta.or.id` memiliki document root sendiri (`public_html/`):
 
----
-
-## Langkah 4: Verifikasi Bridge Hidup
-
-Buka di browser:
 ```
-https://storage.domain-anda.com/index.php?action=health
+/home/uXXXXXXXXX/domains/storage.iaijakarta.or.id/
+├── arka-storage/            ← Folder privat penyimpanan file (DI LUAR public_html)
+└── public_html/             ← Document root subdomain
+    ├── index.php            ← Bridge PHP v2
+    ├── config.php           ← Secret, storage_root, & allowed_origins (TIDAK di-commit ke Git)
+    └── .htaccess            ← Blokir akses langsung ke config.php & file PHP lain
 ```
-Jika berhasil, browser akan menampilkan JSON:
-```json
-{"ok":true,"service":"arka-hostinger-storage","timestamp":1733290000}
-```
-Pastikan juga membuka `https://storage.domain-anda.com/config.php` menghasilkan **403 Forbidden** (terblokir oleh `.htaccess`).
 
 ---
 
-## Langkah 5: Set Environment Variable di Vercel
+## Konfigurasi `config.php` (v2)
 
-Buka dashboard **Vercel** -> Project ARKA -> **Settings -> Environment Variables**, tambahkan/ubah:
+Pastikan `config.php` di `public_html/config.php` memiliki `allowed_origins` agar **Direct Upload** & **Preview Excel/DOCX/ZIP** dari ARKA lolos CORS:
+
+```php
+<?php
+declare(strict_types=1);
+
+return [
+    // Harus IDENTIK dengan env HOSTED_STORAGE_SECRET di Vercel
+    'secret' => 'ISI_SECRET_ACAK_ANDA',
+
+    // Folder privat sejajar public_html (di luar webroot)
+    'storage_root' => dirname(__DIR__, 1) . '/arka-storage',
+
+    // Batas ukuran file maksimal (25 MB agar cukup untuk file proyek 20 MB)
+    'max_file_bytes' => 25 * 1024 * 1024,
+
+    // Toleransi selisih jam server Vercel <-> Hostinger (detik)
+    'clock_skew_seconds' => 300,
+
+    // Domain ARKA yang diizinkan melakukan Direct Upload & fetch preview (tanpa trailing slash)
+    'allowed_origins' => [
+        'https://arka.iaijakarta.or.id', // Ganti/tambahkan domain produksi ARKA Anda
+        'http://localhost:6700',
+    ],
+];
+```
+
+Pastikan di hPanel (**Advanced → PHP Configuration**):
+- Versi PHP minimal **8.0+**
+- `upload_max_filesize` = **32M** (atau lebih)
+- `post_max_size` = **32M** (atau lebih)
+
+---
+
+## Environment Variables di Vercel
 
 | Variable | Nilai |
 | :--- | :--- |
-| `STORAGE_PROVIDER` | `hybrid` *(atau `hosted` bila semua file ingin ke Hostinger)* |
+| `STORAGE_PROVIDER` | `hybrid` *(atau `hosted`)* |
 | `STORAGE_ENV_PREFIX` | `prod` |
-| `HOSTED_STORAGE_BASE_URL` | `https://storage.domain-anda.com` *(tanpa trailing slash)* |
-| `HOSTED_STORAGE_SECRET` | *(secret yang sama persis dengan `config.php`)* |
+| `HOSTED_STORAGE_BASE_URL` | `https://storage.iaijakarta.or.id` |
+| `HOSTED_STORAGE_SECRET` | *(sama persis dengan `config.php`)* |
 | `HOSTED_STORAGE_SIGN_TTL_SECONDS` | `60` |
-| `STORAGE_HYBRID_CLOUDINARY_FOLDERS` | `system-identity,avatars,certificate-templates` *(opsional, ini nilai default)* |
-
-Pastikan env **Cloudinary** (`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`) tetap terisi jika memakai mode `hybrid`.
+| `STORAGE_HYBRID_CLOUDINARY_FOLDERS` | `system-identity,avatars,certificate-templates` |
 
 ---
 
-## Langkah 6: Redeploy & Uji dari ARKA
+## Panduan Backup & Disaster Recovery (`arka-storage`)
 
-1. Redeploy aplikasi di Vercel agar env baru aktif.
-2. Buka halaman **Pengaturan -> Sistem & Integrasi** di ARKA:
-   - Cek **Status Infrastruktur**: pastikan `Provider aktif: hybrid`, `Cloudinary: Siap`, dan `Hostinger Storage Bridge: Siap`.
-   - Klik **Upload Test** pada kartu **Test Koneksi -> Storage Provider**.
-   - Pada mode `hybrid`, tombol ini akan menguji upload ke **Hostinger dan Cloudinary sekaligus** dan menampilkan kedua URL hasilnya.
-3. Coba unggah 1 dokumen (mis. Surat Masuk / Lampiran Surat Keluar) lalu klik buka dokumennya — pastikan terbuka lancar lewat redirect Signed URL Hostinger.
+Karena arsip surat, bukti honorarium, CV TFT, dan lampiran proyek disimpan di folder `arka-storage/` pada Hostinger, lakukan langkah pengamanan berikut:
+
+### 1. Verifikasi Backup Otomatis hPanel Hostinger
+- Buka **hPanel → Files → Backups → Files backups**.
+- Pastikan jadwal backup otomatis aktif (harian pada paket Business/Cloud, mingguan pada paket Premium).
+- Uji 1 kali tombol *Prepare to download* / *Browse* pada backup terbaru untuk memastikan folder `domains/storage.iaijakarta.or.id/arka-storage/` ikut ter-backup.
+
+### 2. Cron Backup Arsip Mingguan (Opsional — Rekomendasi)
+Tambahkan **Cron Job** di **hPanel → Advanced → Cron Jobs** (tipe *Custom*, jadwal mingguan mis. Minggu 02:00 WIB: `0 2 * * 0`) untuk membuat arsip terkompresi dengan retensi 4 minggu:
+
+```bash
+mkdir -p $HOME/arka-backups && tar -czf $HOME/arka-backups/arka-storage-$(date +\%Y-\%m-\%d).tar.gz -C $HOME/domains/storage.iaijakarta.or.id arka-storage && find $HOME/arka-backups -name "arka-storage-*.tar.gz" -mtime +28 -delete
+```
+
+### 3. Salinan Off-site Berkala
+- Sebulan sekali, unduh file `.tar.gz` terbaru dari `$HOME/arka-backups/` lewat File Manager/FTP ke Google Drive organisasi atau Cloudflare R2 agar arsip tetap aman meskipun terjadi gangguan akun hosting.

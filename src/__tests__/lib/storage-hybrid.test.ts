@@ -1,11 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildFileAccessUrl,
+  sanitizeDownloadFileName,
+  stripTimestampPrefix,
+} from "@/lib/storage/file-url";
+import { extractStorageKeyFromUrl } from "@/lib/storage/cleanup";
+import {
   addHostedKeyPrefix,
+  buildHostedDirectUploadTicket,
   buildHostedSignedDownloadUrl,
   isHostedKey,
   sanitizeHostedObjectKey,
+  signHostedDownloadOptions,
   signHostedPayload,
   stripHostedKeyPrefix,
+  verifyHostedDirectUploadSignature,
   verifyHostedSignature,
 } from "@/lib/storage/hosted-signing";
 import { HostedStorageProvider } from "@/lib/storage/providers/hosted";
@@ -302,5 +311,147 @@ describe("HybridStorageProvider", () => {
     expect(hybrid.getPublicUrl("prod/avatars/user-1")).toBe(
       "https://res.cloudinary.com/demo/prod/avatars/user-1",
     );
+  });
+});
+
+describe("storage v2 enhancements (direct upload, stats, cleanup, clean filename)", () => {
+  const secret = "v2-enhancements-test-secret-0123456789abcdef";
+
+  it("strips timestamp prefix and builds clean preview/download URLs", () => {
+    expect(stripTimestampPrefix("1733290000123-SK-2026.pdf")).toBe("SK-2026.pdf");
+    expect(stripTimestampPrefix("2026-SK.pdf")).toBe("2026-SK.pdf");
+    expect(sanitizeDownloadFileName("SK/2026 \"Final\"\n.pdf")).toBe("SK-2026 -Final-.pdf");
+
+    expect(
+      buildFileAccessUrl("/api/files/hosted/prod/surat-masuk/1733290000123-SK.pdf", {
+        download: true,
+        fileName: "SK Resmi.pdf",
+      }),
+    ).toBe(
+      "/api/files/hosted/prod/surat-masuk/1733290000123-SK.pdf?download=1&filename=SK+Resmi.pdf",
+    );
+
+    // External URL untouched
+    expect(
+      buildFileAccessUrl("https://res.cloudinary.com/demo/image/upload/a.png", {
+        download: true,
+      }),
+    ).toBe("https://res.cloudinary.com/demo/image/upload/a.png");
+  });
+
+  it("adds verified optsig when download=true or custom fileName is provided", () => {
+    const now = 1_750_000_000;
+    const urlStr = buildHostedSignedDownloadUrl({
+      baseUrl: "https://storage.iaijakarta.or.id",
+      secret,
+      objectKey: "hosted/prod/surat-masuk/1733290000123-SK.pdf",
+      ttlSeconds: 60,
+      nowUnix: now,
+      download: true,
+      fileName: "Surat Keputusan 2026.pdf",
+    });
+
+    const parsed = new URL(urlStr);
+    expect(parsed.searchParams.get("download")).toBe("1");
+    expect(parsed.searchParams.get("name")).toBe("Surat Keputusan 2026.pdf");
+    expect(parsed.searchParams.get("optsig")).toBe(
+      signHostedDownloadOptions(
+        secret,
+        "prod/surat-masuk/1733290000123-SK.pdf",
+        now + 60,
+        "attachment",
+        "Surat Keputusan 2026.pdf",
+      ),
+    );
+  });
+
+  it("creates and verifies HMAC direct upload tickets", () => {
+    const now = 1_750_000_000;
+    const ticket = buildHostedDirectUploadTicket({
+      baseUrl: "https://storage.iaijakarta.or.id/",
+      secret,
+      objectKey: "prod/projects/p1/1750000000-big.pdf",
+      maxBytes: 20 * 1024 * 1024,
+      publicBaseUrl: "/api/files",
+      ttlSeconds: 180,
+      nowUnix: now,
+    });
+
+    expect(ticket.uploadUrl).toBe("https://storage.iaijakarta.or.id/index.php?action=direct_upload");
+    expect(ticket.key).toBe("hosted/prod/projects/p1/1750000000-big.pdf");
+    expect(ticket.url).toBe("/api/files/hosted/prod/projects/p1/1750000000-big.pdf");
+    expect(
+      verifyHostedDirectUploadSignature({
+        secret,
+        objectKey: ticket.objectKey,
+        maxBytes: ticket.maxBytes,
+        expiresAtUnix: ticket.exp,
+        signature: ticket.sig,
+        nowUnix: now + 10,
+      }),
+    ).toBe(true);
+
+    // Tampered maxBytes must fail
+    expect(
+      verifyHostedDirectUploadSignature({
+        secret,
+        objectKey: ticket.objectKey,
+        maxBytes: ticket.maxBytes + 1,
+        expiresAtUnix: ticket.exp,
+        signature: ticket.sig,
+        nowUnix: now + 10,
+      }),
+    ).toBe(false);
+  });
+
+  it("fetches health and stats from Hostinger bridge", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async (url) => {
+      const urlStr = String(url);
+      if (urlStr.includes("action=health")) {
+        return new Response(
+          JSON.stringify({ ok: true, service: "arka-hostinger-storage", version: "2.0" }),
+          { status: 200 },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          version: "2.0",
+          totalFiles: 42,
+          totalBytes: 12_345_678,
+          diskFreeBytes: 100_000_000_000,
+          diskTotalBytes: 250_000_000_000,
+          folders: [{ name: "surat-masuk", files: 20, bytes: 8_000_000 }],
+        }),
+        { status: 200 },
+      );
+    });
+
+    const provider = new HostedStorageProvider({
+      baseUrl: "https://storage.iaijakarta.or.id",
+      secret,
+      envPrefix: "prod",
+      fetchImpl: mockFetch,
+    });
+
+    const health = await provider.checkHealth();
+    expect(health.ok).toBe(true);
+    expect(health.bridgeVersion).toBe("2.0");
+
+    const stats = await provider.getStats();
+    expect(stats.totalFiles).toBe(42);
+    expect(stats.totalBytes).toBe(12_345_678);
+    expect(stats.folders).toEqual([{ name: "surat-masuk", files: 20, bytes: 8_000_000 }]);
+  });
+
+  it("extracts internal storage keys safely for cleanup and ignores external URLs", () => {
+    expect(
+      extractStorageKeyFromUrl("/api/files/hosted/prod/surat-masuk/123-a.pdf?download=1"),
+    ).toBe("hosted/prod/surat-masuk/123-a.pdf");
+    expect(extractStorageKeyFromUrl("/api/files/dev/surat-masuk/123-a.pdf")).toBe(
+      "dev/surat-masuk/123-a.pdf",
+    );
+    expect(extractStorageKeyFromUrl("https://res.cloudinary.com/demo/a.pdf")).toBeNull();
+    expect(extractStorageKeyFromUrl("/api/files/hosted/../secret.pdf")).toBeNull();
   });
 });
