@@ -6,6 +6,10 @@ import {
 } from "@/lib/storage/file-url";
 import { extractStorageKeyFromUrl } from "@/lib/storage/cleanup";
 import {
+  extractHostedObjectKeyFromRef,
+  findOrphanObjects,
+} from "@/lib/storage/orphans";
+import {
   addHostedKeyPrefix,
   buildHostedDirectUploadTicket,
   buildHostedSignedDownloadUrl,
@@ -453,5 +457,71 @@ describe("storage v2 enhancements (direct upload, stats, cleanup, clean filename
     );
     expect(extractStorageKeyFromUrl("https://res.cloudinary.com/demo/a.pdf")).toBeNull();
     expect(extractStorageKeyFromUrl("/api/files/hosted/../secret.pdf")).toBeNull();
+  });
+
+  it("identifies orphan files accurately while respecting grace period and DB references", () => {
+    expect(
+      extractHostedObjectKeyFromRef("/api/files/hosted/prod/projects/p1/a.pdf?download=1"),
+    ).toBe("prod/projects/p1/a.pdf");
+    expect(extractHostedObjectKeyFromRef("hosted/prod/tft/1/cv/cv.pdf")).toBe(
+      "prod/tft/1/cv/cv.pdf",
+    );
+    expect(extractHostedObjectKeyFromRef("https://res.cloudinary.com/demo/img.png")).toBeNull();
+
+    const now = 1_750_000_000;
+    const referenced = new Set(["prod/projects/p1/active.pdf"]);
+    const objects = [
+      // Referenced in DB -> NOT orphan
+      { key: "prod/projects/p1/active.pdf", size: 5000, mtime: now - 3600 },
+      // Unreferenced, uploaded 5 minutes ago -> skipped by 15-min grace period
+      { key: "prod/surat-masuk/recent-draft.pdf", size: 2000, mtime: now - 300 },
+      // Unreferenced, uploaded 2 hours ago -> ORPHAN
+      { key: "prod/surat-masuk/abandoned.pdf", size: 12000, mtime: now - 7200 },
+      // system-tests file, even if recent -> ORPHAN
+      { key: "prod/system-tests/test-123.txt", size: 50, mtime: now - 10 },
+    ];
+
+    const result = findOrphanObjects(objects, referenced, {
+      nowUnix: now,
+      graceSeconds: 900,
+      envPrefix: "prod",
+    });
+
+    expect(result.skippedRecentCount).toBe(1);
+    expect(result.totalOrphanBytes).toBe(12050);
+    expect(result.orphans.map((o) => o.objectKey)).toEqual([
+      "prod/surat-masuk/abandoned.pdf",
+      "prod/system-tests/test-123.txt",
+    ]);
+    expect(result.orphans[0]?.folder).toBe("surat-masuk");
+    expect(result.orphans[1]?.folder).toBe("system-tests");
+  });
+
+  it("lists objects from Hostinger bridge via HMAC-signed POST action=list", async () => {
+    const mockFetch = vi.fn<typeof fetch>(async (url, init) => {
+      expect(String(url)).toBe("https://storage.iaijakarta.or.id/index.php?action=list");
+      const headers = init?.headers as Record<string, string>;
+      const ts = Number(headers["X-Storage-Timestamp"]);
+      expect(headers["X-Storage-Signature"]).toBe(signHostedPayload(secret, "list", "*", ts));
+
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          version: "2.1",
+          objects: [{ key: "prod/system-tests/a.txt", size: 20, mtime: 1_750_000_000 }],
+        }),
+        { status: 200 },
+      );
+    });
+
+    const provider = new HostedStorageProvider({
+      baseUrl: "https://storage.iaijakarta.or.id",
+      secret,
+      envPrefix: "prod",
+      fetchImpl: mockFetch,
+    });
+
+    const list = await provider.listObjects();
+    expect(list).toEqual([{ key: "prod/system-tests/a.txt", size: 20, mtime: 1_750_000_000 }]);
   });
 });

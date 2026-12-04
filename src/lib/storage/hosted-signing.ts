@@ -6,7 +6,7 @@ import {
 
 export const HOSTED_KEY_PREFIX = "hosted/";
 
-export type HostedStorageAction = "upload" | "download" | "delete" | "stats";
+export type HostedStorageAction = "upload" | "download" | "delete" | "stats" | "list";
 
 const SAFE_SEGMENT_PATTERN = /^[A-Za-z0-9._-]+$/;
 

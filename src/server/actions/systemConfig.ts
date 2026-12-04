@@ -15,6 +15,13 @@ import {
   type HostedStorageHealth,
   type HostedStorageStats,
 } from "@/lib/storage/providers/hosted";
+import {
+  collectReferencedHostedObjectKeys,
+  DEFAULT_ORPHAN_GRACE_SECONDS,
+  findOrphanObjects,
+  type OrphanFileItem,
+} from "@/lib/storage/orphans";
+import { sanitizeHostedObjectKey, stripHostedKeyPrefix } from "@/lib/storage/hosted-signing";
 import { env } from "@/lib/env";
 import { APP_BRAND_FULL_NAME } from "@/lib/branding";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
@@ -238,6 +245,136 @@ export async function getHostedStorageOverview(): Promise<
       health,
       stats: null,
       statsError: error instanceof Error ? error.message : "Gagal memuat statistik.",
+    };
+  }
+}
+
+export async function scanHostedStorageOrphans(): Promise<
+  | {
+      ok: true;
+      orphans: OrphanFileItem[];
+      totalOrphanBytes: number;
+      scannedCount: number;
+      skippedRecentCount: number;
+      graceMinutes: number;
+    }
+  | { ok: false; error: string }
+> {
+  await requirePermission("pengaturan", "configure");
+
+  if (!env.HOSTED_STORAGE_BASE_URL || !env.HOSTED_STORAGE_SECRET) {
+    return {
+      ok: false,
+      error: "HOSTED_STORAGE_BASE_URL atau HOSTED_STORAGE_SECRET belum dikonfigurasi.",
+    };
+  }
+
+  try {
+    const hosted = new HostedStorageProvider();
+    const [objects, referencedKeys] = await Promise.all([
+      hosted.listObjects(),
+      collectReferencedHostedObjectKeys(),
+    ]);
+
+    const { orphans, skippedRecentCount, totalOrphanBytes } = findOrphanObjects(
+      objects,
+      referencedKeys,
+      {
+        graceSeconds: DEFAULT_ORPHAN_GRACE_SECONDS,
+        envPrefix: env.STORAGE_ENV_PREFIX,
+      },
+    );
+
+    return {
+      ok: true,
+      orphans,
+      totalOrphanBytes,
+      scannedCount: objects.length,
+      skippedRecentCount,
+      graceMinutes: Math.round(DEFAULT_ORPHAN_GRACE_SECONDS / 60),
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Gagal memindai file yatim.",
+    };
+  }
+}
+
+export async function deleteHostedStorageOrphans(
+  rawKeys: string[],
+): Promise<
+  | {
+      ok: true;
+      deletedCount: number;
+      skippedProtectedCount: number;
+      failedCount: number;
+    }
+  | { ok: false; error: string }
+> {
+  const session = await requirePermission("pengaturan", "configure");
+
+  if (!env.HOSTED_STORAGE_BASE_URL || !env.HOSTED_STORAGE_SECRET) {
+    return {
+      ok: false,
+      error: "HOSTED_STORAGE_BASE_URL atau HOSTED_STORAGE_SECRET belum dikonfigurasi.",
+    };
+  }
+
+  const normalizedKeys = Array.from(
+    new Set(
+      rawKeys
+        .map((k) => sanitizeHostedObjectKey(stripHostedKeyPrefix(k)))
+        .filter((k): k is string => Boolean(k)),
+    ),
+  ).slice(0, 200);
+
+  if (normalizedKeys.length === 0) {
+    return { ok: false, error: "Tidak ada key file valid yang dipilih." };
+  }
+
+  try {
+    // Re-verifikasi terhadap database tepat sebelum menghapus agar tidak pernah menghapus file aktif
+    const referencedKeys = await collectReferencedHostedObjectKeys();
+    const hosted = new HostedStorageProvider();
+
+    let deletedCount = 0;
+    let skippedProtectedCount = 0;
+    let failedCount = 0;
+
+    for (const objectKey of normalizedKeys) {
+      if (referencedKeys.has(objectKey)) {
+        skippedProtectedCount++;
+        continue;
+      }
+      try {
+        await hosted.delete(objectKey);
+        deletedCount++;
+      } catch {
+        failedCount++;
+      }
+    }
+
+    if (deletedCount > 0) {
+      await writeAuditLog({
+        userId: session.user.id,
+        aksi: "CLEANUP_HOSTED_ORPHANS",
+        entitasType: "storage",
+        entitasId: "hostinger",
+        detail: { deletedCount, skippedProtectedCount, failedCount },
+      });
+    }
+
+    return {
+      ok: true,
+      deletedCount,
+      skippedProtectedCount,
+      failedCount,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Gagal membersihkan file yatim.",
     };
   }
 }

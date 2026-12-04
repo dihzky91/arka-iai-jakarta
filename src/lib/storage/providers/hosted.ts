@@ -37,6 +37,12 @@ export interface HostedStorageFolderStat {
   bytes: number;
 }
 
+export interface HostedStorageObjectEntry {
+  key: string;
+  size: number;
+  mtime: number;
+}
+
 export interface HostedStorageStats {
   totalFiles: number;
   totalBytes: number;
@@ -67,6 +73,7 @@ interface BridgeResponse {
   diskFreeBytes?: number | null;
   diskTotalBytes?: number | null;
   folders?: HostedStorageFolderStat[];
+  objects?: HostedStorageObjectEntry[];
 }
 
 export class HostedStorageProvider implements StorageProvider {
@@ -337,6 +344,35 @@ export class HostedStorageProvider implements StorageProvider {
       latencyMs,
       bridgeVersion: parsed.version,
     };
+  }
+
+  async listObjects(): Promise<HostedStorageObjectEntry[]> {
+    this.assertConfigured();
+
+    const timestamp = Math.floor(Date.now() / 1000);
+    const signature = signHostedPayload(this.secret, "list", "*", timestamp);
+
+    const response = await this.fetchFn(`${this.baseUrl}/index.php?action=list`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Storage-Timestamp": String(timestamp),
+        "X-Storage-Signature": signature,
+      },
+      body: JSON.stringify({ prefix: this.envPrefix }),
+      signal: AbortSignal.timeout(20_000),
+    });
+
+    const parsed = await this.parseBridgeResponse(response);
+    if (!response.ok || !parsed.ok) {
+      throw new Error(
+        response.status === 404
+          ? "Endpoint daftar file (?action=list) belum tersedia di Hostinger. Perbarui index.php ke v2.1."
+          : `Gagal mengambil daftar file Hostinger (HTTP ${response.status}): ${parsed.error || "Unknown error"}`,
+      );
+    }
+
+    return Array.isArray(parsed.objects) ? parsed.objects : [];
   }
 
   getPublicUrl(key: string): string {

@@ -34,8 +34,45 @@ interface HostingerDirectResponse {
 
 const SERVER_FALLBACK_MAX_BYTES = 3 * 1024 * 1024; // ~4 MB setelah base64 overhead (aman di Vercel 4.5 MB)
 
+function postFormDataWithProgress(
+  url: string,
+  formData: FormData,
+  onProgress?: (percent: number) => void,
+): Promise<{ status: number; bodyText: string }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    xhr.timeout = 120_000;
+
+    if (onProgress && xhr.upload) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) {
+          const pct = Math.min(100, Math.max(0, Math.round((event.loaded / event.total) * 100)));
+          onProgress(pct);
+        }
+      };
+    }
+
+    xhr.onload = () => {
+      onProgress?.(100);
+      resolve({ status: xhr.status, bodyText: xhr.responseText || "" });
+    };
+
+    xhr.onerror = () => {
+      reject(new TypeError("Network or CORS error during direct upload"));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error("Upload ke Hostinger timeout. Periksa koneksi internet Anda."));
+    };
+
+    xhr.send(formData);
+  });
+}
+
 /**
  * Mencoba mengunggah file langsung dari browser ke Hostinger menggunakan HMAC Direct Upload Ticket.
+ * - Mendukung real-time progress callback (0..100%) melalui XMLHttpRequest.
  * - Jika mode storage bukan Hostinger (mis. local/cloudinary), mengembalikan null agar pemanggil memakai Server Action seperti biasa.
  * - Jika bridge Hostinger belum di-upgrade ke v2 (CORS/404) dan file <= 3 MB, otomatis fallback ke Server Action tanpa mengganggu user.
  * - Untuk file > 3 MB, melempar pesan error yang jelas.
@@ -43,10 +80,19 @@ const SERVER_FALLBACK_MAX_BYTES = 3 * 1024 * 1024; // ~4 MB setelah base64 overh
 export async function tryDirectHostedUpload(params: {
   file: File;
   folder: string;
+  presignEndpoint?: string;
+  extraBody?: Record<string, unknown>;
+  onProgress?: (percent: number) => void;
 }): Promise<DirectUploadResult | null> {
-  const { file, folder } = params;
+  const {
+    file,
+    folder,
+    presignEndpoint = "/api/storage/presign",
+    extraBody,
+    onProgress,
+  } = params;
 
-  const presignRes = await fetch("/api/storage/presign", {
+  const presignRes = await fetch(presignEndpoint, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -54,6 +100,7 @@ export async function tryDirectHostedUpload(params: {
       contentType: file.type || "application/octet-stream",
       size: file.size,
       folder,
+      ...(extraBody ?? {}),
     }),
   });
 
@@ -75,22 +122,29 @@ export async function tryDirectHostedUpload(params: {
   formData.set("sig", ticket.sig);
   formData.set("file", file, ticket.fileName);
 
+  onProgress?.(0);
+
   try {
-    const uploadRes = await fetch(ticket.uploadUrl, {
-      method: "POST",
-      body: formData,
-      mode: "cors",
-    });
+    const { status, bodyText } = await postFormDataWithProgress(
+      ticket.uploadUrl,
+      formData,
+      onProgress,
+    );
 
-    const uploadData = (await uploadRes.json().catch(() => ({}))) as HostingerDirectResponse;
+    let uploadData: HostingerDirectResponse = {};
+    try {
+      uploadData = bodyText ? (JSON.parse(bodyText) as HostingerDirectResponse) : {};
+    } catch {
+      uploadData = { error: bodyText.slice(0, 200) };
+    }
 
-    if (!uploadRes.ok || !uploadData.ok) {
+    if (status < 200 || status >= 300 || !uploadData.ok) {
       // Bridge v1 belum punya action=direct_upload (404) -> fallback aman untuk file kecil
-      if (uploadRes.status === 404 && file.size <= SERVER_FALLBACK_MAX_BYTES) {
+      if (status === 404 && file.size <= SERVER_FALLBACK_MAX_BYTES) {
         return null;
       }
       throw new Error(
-        uploadData.error || `Direct upload ke Hostinger gagal (HTTP ${uploadRes.status}).`,
+        uploadData.error || `Direct upload ke Hostinger gagal (HTTP ${status}).`,
       );
     }
 

@@ -14,6 +14,7 @@ import {
   stripTimestampPrefix,
 } from "@/lib/storage/file-url";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
+import { getGlobalAccess, getProjectRole } from "@/server/actions/_project-shared";
 
 export const runtime = "nodejs";
 
@@ -109,6 +110,23 @@ function getRequiredFolderCapabilities(segments: string[]): Capability[] | null 
   return null;
 }
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function extractProjectIdFromSegments(segments: string[]): string | null {
+  const prefix = env.STORAGE_ENV_PREFIX;
+  if (prefix && segments[0] === prefix && segments[1] === "projects") {
+    return segments[2] ?? null;
+  }
+  if (segments[0] === "projects") {
+    return segments[1] ?? null;
+  }
+  if (segments[1] === "projects") {
+    return segments[2] ?? null;
+  }
+  return null;
+}
+
 async function authorizeFileAccess(
   segments: string[],
   isPublicAsset: boolean,
@@ -121,13 +139,34 @@ async function authorizeFileAccess(
   }
 
   const requiredCapabilities = getRequiredFolderCapabilities(segments);
+  const access = requiredCapabilities ? await getCurrentUserAccess() : null;
+
   if (requiredCapabilities) {
-    const access = await getCurrentUserAccess();
     const allowed =
       access?.isSuperAdmin === true ||
       requiredCapabilities.some((cap) => access?.capabilities.includes(cap));
     if (!allowed) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+  }
+
+  // Perketat keamanan file project: hanya anggota project tersebut atau admin/superadmin
+  const projectId = extractProjectIdFromSegments(segments);
+  if (projectId !== null) {
+    if (!UUID_PATTERN.test(projectId)) {
+      return NextResponse.json({ error: "Bad request" }, { status: 400 });
+    }
+    if (access?.isSuperAdmin !== true) {
+      const globalAccess = await getGlobalAccess(session.user.id);
+      if (!globalAccess.isAdmin) {
+        const projectRole = await getProjectRole(projectId, session.user.id);
+        if (!projectRole) {
+          return NextResponse.json(
+            { error: "Forbidden: Anda bukan anggota proyek ini." },
+            { status: 403 },
+          );
+        }
+      }
     }
   }
 

@@ -9,7 +9,7 @@ Paket ini menghubungkan **ARKA (Vercel)** dengan **Shared Hosting Hostinger** se
 1. **Direct Signed Upload (`?action=direct_upload`):** Browser meminta tiket HMAC sementara dari `POST /api/storage/presign` (terproteksi login & RBAC) → browser mengirim file **langsung** ke `storage.iaijakarta.or.id` (bebas batas 4,5 MB Vercel, mendukung file hingga batas `max_file_bytes`). Bila bridge masih v1 dan file <= 3 MB, ARKA otomatis fallback lewat server.
 2. **Server Upload & Cleanup (`?action=upload` & `?action=delete`):** Digunakan untuk upload dari server (stamping PDF QR, tes koneksi, fallback) serta auto-cleanup saat dokumen diganti/dihapus.
 3. **Preview & Download (`?action=download`):** User membuka `/api/files/hosted/...` di ARKA → Vercel verifikasi login & RBAC → `302 Redirect` ke Signed URL Hostinger berumur 60 detik. Mendukung `?download=1` dan nama file asli yang bersih (otomatis menghapus prefix timestamp).
-4. **Monitoring Kapasitas (`?action=stats` & `?action=health`):** Admin dapat memantau latency bridge, jumlah file, total ukuran per folder, dan sisa disk langsung dari **Pengaturan → Sistem & Integrasi → Status Infrastruktur**.
+4. **Monitoring Kapasitas & File Yatim (`?action=stats`, `?action=list`, `?action=health`):** Admin dapat memantau latency bridge, jumlah file, total ukuran per folder, sisa disk, serta memindai & membersihkan file yatim (*orphan files*) langsung dari **Pengaturan → Sistem & Integrasi → Status Infrastruktur**.
 
 ---
 

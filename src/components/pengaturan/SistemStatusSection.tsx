@@ -12,6 +12,8 @@ import {
   Loader2,
   Mail,
   RefreshCw,
+  Search,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -31,11 +33,16 @@ import { WhatsappBotStatusCard } from "./WhatsappBotStatusCard";
 import type { SystemSettingsRow } from "@/server/actions/systemSettings";
 import { WhatsappTemplateSettingsCard } from "./WhatsappTemplateSettingsCard";
 import type { WhatsappTemplateRow } from "@/server/actions/jadwal-otomatis/whatsapp";
-import { getHostedStorageOverview } from "@/server/actions/systemConfig";
+import {
+  deleteHostedStorageOrphans,
+  getHostedStorageOverview,
+  scanHostedStorageOrphans,
+} from "@/server/actions/systemConfig";
 import type {
   HostedStorageHealth,
   HostedStorageStats,
 } from "@/lib/storage/providers/hosted";
+import type { OrphanFileItem } from "@/lib/storage/orphans";
 
 export interface SystemEnvStatus {
   storageProvider: "local" | "cloudinary" | "hosted" | "hybrid";
@@ -419,10 +426,18 @@ function formatBytes(bytes: number): string {
 
 function HostingerStorageMonitorCard({ hostedBaseUrl }: { hostedBaseUrl: string }) {
   const [isPending, startTransition] = useTransition();
+  const [isOrphanPending, startOrphanTransition] = useTransition();
   const [overview, setOverview] = useState<{
     health: HostedStorageHealth;
     stats: HostedStorageStats | null;
     statsError?: string;
+  } | null>(null);
+  const [orphanScan, setOrphanScan] = useState<{
+    orphans: OrphanFileItem[];
+    totalOrphanBytes: number;
+    scannedCount: number;
+    skippedRecentCount: number;
+    graceMinutes: number;
   } | null>(null);
 
   function handleLoad() {
@@ -445,6 +460,68 @@ function HostingerStorageMonitorCard({ hostedBaseUrl }: { hostedBaseUrl: string 
     });
   }
 
+  function handleScanOrphans() {
+    startOrphanTransition(async () => {
+      const res = await scanHostedStorageOrphans();
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setOrphanScan({
+        orphans: res.orphans,
+        totalOrphanBytes: res.totalOrphanBytes,
+        scannedCount: res.scannedCount,
+        skippedRecentCount: res.skippedRecentCount,
+        graceMinutes: res.graceMinutes,
+      });
+      if (res.orphans.length === 0) {
+        toast.success(`Storage bersih (${res.scannedCount} file dipindai, 0 file yatim).`);
+      } else {
+        toast.warning(
+          `Ditemukan ${res.orphans.length} file yatim (${formatBytes(res.totalOrphanBytes)}).`,
+        );
+      }
+    });
+  }
+
+  function handleCleanupOrphans() {
+    if (!orphanScan || orphanScan.orphans.length === 0) return;
+    const confirmed = window.confirm(
+      `Hapus ${orphanScan.orphans.length} file yatim (${formatBytes(orphanScan.totalOrphanBytes)}) dari Hostinger? Tindakan ini tidak dapat dibatalkan.`,
+    );
+    if (!confirmed) return;
+
+    startOrphanTransition(async () => {
+      const keys = orphanScan.orphans.map((item) => item.objectKey);
+      const res = await deleteHostedStorageOrphans(keys);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success(
+        `${res.deletedCount} file yatim berhasil dihapus` +
+          (res.failedCount > 0 ? ` (${res.failedCount} gagal)` : "") +
+          ".",
+      );
+      // Segarkan hasil scan & statistik
+      const refreshed = await scanHostedStorageOrphans();
+      if (refreshed.ok) {
+        setOrphanScan({
+          orphans: refreshed.orphans,
+          totalOrphanBytes: refreshed.totalOrphanBytes,
+          scannedCount: refreshed.scannedCount,
+          skippedRecentCount: refreshed.skippedRecentCount,
+          graceMinutes: refreshed.graceMinutes,
+        });
+      } else {
+        setOrphanScan(null);
+      }
+      if (overview) {
+        handleLoad();
+      }
+    });
+  }
+
   return (
     <Card className="rounded-[24px]">
       <CardHeader>
@@ -460,21 +537,38 @@ function HostingerStorageMonitorCard({ hostedBaseUrl }: { hostedBaseUrl: string 
               </CardDescription>
             </div>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleLoad}
-            disabled={isPending}
-            className="w-full sm:w-auto"
-          >
-            {isPending ? (
-              <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="mr-2 h-3.5 w-3.5" />
-            )}
-            {overview ? "Refresh" : "Cek Statistik"}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleScanOrphans}
+              disabled={isOrphanPending || isPending}
+              className="flex-1 sm:flex-none"
+            >
+              {isOrphanPending ? (
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Search className="mr-2 h-3.5 w-3.5" />
+              )}
+              Pindai File Yatim
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleLoad}
+              disabled={isPending || isOrphanPending}
+              className="flex-1 sm:flex-none"
+            >
+              {isPending ? (
+                <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="mr-2 h-3.5 w-3.5" />
+              )}
+              {overview ? "Refresh" : "Cek Statistik"}
+            </Button>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -554,6 +648,64 @@ function HostingerStorageMonitorCard({ hostedBaseUrl }: { hostedBaseUrl: string 
             ) : null}
           </>
         )}
+
+        {orphanScan ? (
+          <div className="space-y-2.5 rounded-2xl border border-border bg-muted/20 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-semibold text-foreground">
+                  Hasil Pemindaian File Yatim ({orphanScan.scannedCount} file dipindai)
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {orphanScan.orphans.length === 0
+                    ? "Semua file di Hostinger masih terhubung ke database ARKA."
+                    : `${orphanScan.orphans.length} file tidak tercatat di database (${formatBytes(orphanScan.totalOrphanBytes)}).`}
+                  {orphanScan.skippedRecentCount > 0
+                    ? ` ${orphanScan.skippedRecentCount} file baru (<${orphanScan.graceMinutes} menit) dilewati demi keamanan.`
+                    : ""}
+                </p>
+              </div>
+              {orphanScan.orphans.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={handleCleanupOrphans}
+                  disabled={isOrphanPending}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  {isOrphanPending ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  Bersihkan Semua
+                </Button>
+              ) : null}
+            </div>
+
+            {orphanScan.orphans.length > 0 ? (
+              <div className="max-h-48 space-y-1 overflow-y-auto pr-1">
+                {orphanScan.orphans.map((item) => (
+                  <div
+                    key={item.objectKey}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-foreground">{item.fileName}</p>
+                      <p className="truncate text-[11px] text-muted-foreground">
+                        {item.folder} &middot; {item.objectKey}
+                      </p>
+                    </div>
+                    <span className="shrink-0 text-[11px] text-muted-foreground">
+                      {formatBytes(item.size)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );

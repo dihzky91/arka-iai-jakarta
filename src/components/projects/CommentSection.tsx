@@ -18,6 +18,7 @@ import {
 import { Avatar } from "./ProjectAvatar";
 import { EmptyText } from "./shared-ui";
 import { getCaretPixelPos, getMentionContext, fileSize } from "@/lib/project-display-utils";
+import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 
 function CommentItem({
   comment,
@@ -256,6 +257,7 @@ export function CommentSection({
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [isUploading, setIsUploading] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const attachInputRef = useRef<HTMLInputElement>(null);
   type PendingAttachment = { id: string; fileName: string; fileUrl: string; fileSize: number; mimeType: string; };
@@ -345,17 +347,43 @@ export function CommentSection({
     });
   }
 
+  function readFileAsDataUrl(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("Gagal membaca file."));
+      reader.readAsDataURL(file);
+    });
+  }
+
   function uploadAttachment(file: File | null) {
     if (!file) return;
     setIsUploading(true);
-    const reader = new FileReader();
-    reader.onload = () => {
-      startTransition(async () => {
-        const result = await uploadProjectFile(projectId, {
-          fileName: file.name,
-          contentType: file.type,
-          dataUrl: String(reader.result),
+    setUploadPercent(0);
+    startTransition(async () => {
+      try {
+        const direct = await tryDirectHostedUpload({
+          file,
+          folder: `projects/${projectId}`,
+          onProgress: (pct) => setUploadPercent(pct),
         });
+
+        const result = direct
+          ? await uploadProjectFile(projectId, {
+              fileName: direct.fileName,
+              contentType: direct.contentType,
+              preUploaded: {
+                key: direct.key,
+                url: direct.url,
+                size: direct.size,
+              },
+            })
+          : await uploadProjectFile(projectId, {
+              fileName: file.name,
+              contentType: file.type || "application/octet-stream",
+              dataUrl: await readFileAsDataUrl(file),
+            });
+
         if (result.ok && result.data?.id) {
           const fileId = result.data.id;
           setPendingAttachments((prev) => [
@@ -363,7 +391,7 @@ export function CommentSection({
             {
               id: fileId,
               fileName: file.name,
-              fileUrl: "",
+              fileUrl: result.data?.fileUrl ?? "",
               fileSize: file.size,
               mimeType: file.type,
             },
@@ -371,11 +399,14 @@ export function CommentSection({
         } else if (!result.ok) {
           toast.error(result.error);
         }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Gagal mengunggah lampiran.");
+      } finally {
         if (attachInputRef.current) attachInputRef.current.value = "";
         setIsUploading(false);
-      });
-    };
-    reader.readAsDataURL(file);
+        setUploadPercent(null);
+      }
+    });
   }
 
   function removeAttachment(id: string) {
@@ -527,6 +558,20 @@ export function CommentSection({
                   </button>
                 </div>
               ))}
+            </div>
+          ) : null}
+          {isUploading && uploadPercent !== null ? (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Mengunggah lampiran...</span>
+                <span>{uploadPercent}%</span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary transition-all duration-150"
+                  style={{ width: `${uploadPercent}%` }}
+                />
+              </div>
             </div>
           ) : null}
           <div className="flex items-center gap-2">

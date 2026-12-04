@@ -1,8 +1,10 @@
 "use client";
 import { useMemo, useRef, useState, useTransition } from "react";
+import JSZip from "jszip";
 import { formatDistanceToNow } from "date-fns";
 import { id } from "date-fns/locale";
 import {
+  Archive,
   Check,
   Copy,
   Download,
@@ -102,7 +104,16 @@ export function FileSection({
 }) {
   const [isPending, startTransition] = useTransition();
   const [dragOver, setDragOver] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<{
+    current: number;
+    total: number;
+    percent: number;
+    fileName: string;
+  } | null>(null);
+  const [zipProgress, setZipProgress] = useState<{
+    current: number;
+    total: number;
+  } | null>(null);
   const [uploadCategory, setUploadCategory] = useState<ProjectFileCategory>("lainnya");
   const [previewFile, setPreviewFile] = useState<ProjectFileRow | null>(null);
 
@@ -157,11 +168,24 @@ export function FileSection({
       for (let i = 0; i < validFiles.length; i++) {
         const file = validFiles[i];
         if (!file) continue;
-        setUploadProgress({ current: i + 1, total: validFiles.length });
+        setUploadProgress({
+          current: i + 1,
+          total: validFiles.length,
+          percent: 0,
+          fileName: file.name,
+        });
         try {
           const direct = await tryDirectHostedUpload({
             file,
             folder: `projects/${projectId}`,
+            onProgress: (percent) => {
+              setUploadProgress({
+                current: i + 1,
+                total: validFiles.length,
+                percent,
+                fileName: file.name,
+              });
+            },
           });
           const result = direct
             ? await uploadProjectFile(projectId, {
@@ -267,6 +291,80 @@ export function FileSection({
     );
   }
 
+  async function downloadAllAsZip() {
+    const targets = filteredFiles.length > 0 ? filteredFiles : files;
+    if (targets.length === 0 || zipProgress) return;
+
+    setZipProgress({ current: 0, total: targets.length });
+    const zip = new JSZip();
+    const usedPaths = new Set<string>();
+    let addedCount = 0;
+    let failedCount = 0;
+
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const file = targets[i];
+        if (!file) continue;
+        setZipProgress({ current: i + 1, total: targets.length });
+
+        try {
+          const res = await fetch(file.fileUrl);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const buffer = await res.arrayBuffer();
+
+          const catKey = (file.category || "lainnya") as ProjectFileCategory;
+          const folderName = (PROJECT_FILE_CATEGORY_LABELS[catKey] ?? "Lainnya")
+            .replace(/[\\/:*?"<>|]+/g, "-")
+            .trim();
+          const baseFileName = file.fileName.replace(/[\\/:*?"<>|]+/g, "-").trim() || "file";
+
+          let zipPath = `${folderName}/${baseFileName}`;
+          if (usedPaths.has(zipPath.toLowerCase())) {
+            const dotIdx = baseFileName.lastIndexOf(".");
+            const stem = dotIdx > 0 ? baseFileName.slice(0, dotIdx) : baseFileName;
+            const ext = dotIdx > 0 ? baseFileName.slice(dotIdx) : "";
+            let counter = 2;
+            while (usedPaths.has(`${folderName}/${stem} (${counter})${ext}`.toLowerCase())) {
+              counter++;
+            }
+            zipPath = `${folderName}/${stem} (${counter})${ext}`;
+          }
+          usedPaths.add(zipPath.toLowerCase());
+          zip.file(zipPath, buffer);
+          addedCount++;
+        } catch {
+          failedCount++;
+        }
+      }
+
+      if (addedCount === 0) {
+        toast.error("Gagal mengunduh file untuk dikemas ke ZIP.");
+        return;
+      }
+
+      const blob = await zip.generateAsync({ type: "blob" });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      link.href = blobUrl;
+      link.download = `project-files-${projectId.slice(0, 8)}-${dateStr}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+
+      if (failedCount > 0) {
+        toast.warning(`${addedCount} file dikemas ke ZIP (${failedCount} file gagal diambil).`);
+      } else {
+        toast.success(`${addedCount} file berhasil diunduh sebagai ZIP.`);
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal membuat file ZIP.");
+    } finally {
+      setZipProgress(null);
+    }
+  }
+
   function remove(file: ProjectFileRow) {
     if (!window.confirm(`Hapus file "${file.fileName}"?`)) return;
     startTransition(async () => {
@@ -325,11 +423,21 @@ export function FileSection({
               )}
               <span className="font-medium text-foreground">
                 {uploadProgress
-                  ? `Mengunggah ${uploadProgress.current} dari ${uploadProgress.total} file...`
+                  ? `Mengunggah ${uploadProgress.current}/${uploadProgress.total}: ${uploadProgress.fileName} (${uploadProgress.percent}%)`
                   : dragOver
                     ? "Lepaskan file di sini"
                     : "Klik atau seret file ke sini untuk upload"}
               </span>
+              {uploadProgress ? (
+                <div className="mx-auto w-full max-w-xs space-y-1">
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full rounded-full bg-primary transition-all duration-150"
+                      style={{ width: `${uploadProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              ) : null}
               <span className="text-xs text-muted-foreground">
                 PDF, Excel, Word, PowerPoint, Gambar, ZIP — max 20 MB (bisa banyak file sekaligus)
               </span>
@@ -393,6 +501,29 @@ export function FileSection({
               <option value="name_asc">Nama A–Z</option>
               <option value="size_desc">Ukuran Terbesar</option>
             </select>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              disabled={Boolean(zipProgress) || filteredFiles.length === 0}
+              onClick={() => void downloadAllAsZip()}
+              title="Kemas seluruh file yang tampil menjadi satu arsip ZIP"
+            >
+              {zipProgress ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>
+                    ZIP {zipProgress.current}/{zipProgress.total}...
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Archive className="h-3.5 w-3.5" />
+                  <span>Unduh Semua (.zip)</span>
+                </>
+              )}
+            </Button>
           </div>
         </div>
       ) : null}

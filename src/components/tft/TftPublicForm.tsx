@@ -10,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Checkbox } from "@/components/ui/checkbox";
 import { submitPendaftaranTft } from "@/server/actions/tft/pendaftar";
 import type { PertanyaanTftRow } from "@/server/actions/tft/pertanyaan";
+import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 
 export type ClosedReason = "belum_dibuka" | "ditutup" | "lewat_batas" | "kuota_penuh" | "selesai";
 
@@ -49,6 +50,7 @@ export function TftPublicForm({ periode, closedReason, isAdminPreview, materiAb,
   const [selectedMateriC, setSelectedMateriC] = useState<string[]>([]);
   const [bersediaHadir, setBersediaHadir] = useState<boolean | null>(null);
   const [cvFile, setCvFile] = useState<File | null>(null);
+  const [cvUploadPercent, setCvUploadPercent] = useState<number | null>(null);
 
   // Dynamic question answers
   const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
@@ -114,23 +116,45 @@ export function TftPublicForm({ periode, closedReason, isAdminPreview, materiAb,
     }
 
     startTransition(async () => {
-      // Upload CV via API route first (avoids server action body size limit)
+      // Coba Direct Upload ke Hostinger dulu (mendukung CV > 4,5 MB + progress bar), fallback ke /api/tft/upload-cv
       let cvData: { storageKey: string; originalName: string } | undefined;
       if (cvFile) {
-        const formData = new FormData();
-        formData.append("file", cvFile);
-        formData.append("periodeId", periode.id);
+        try {
+          setCvUploadPercent(0);
+          const direct = await tryDirectHostedUpload({
+            file: cvFile,
+            folder: `tft/${periode.id}/cv`,
+            presignEndpoint: "/api/tft/presign-cv",
+            extraBody: { periodeId: periode.id },
+            onProgress: (pct) => setCvUploadPercent(pct),
+          });
 
-        const uploadRes = await fetch("/api/tft/upload-cv", {
-          method: "POST",
-          body: formData,
-        });
-        const uploadJson = await uploadRes.json();
-        if (!uploadJson.ok) {
-          toast.error(uploadJson.error || "Gagal mengupload CV.");
+          if (direct) {
+            cvData = { storageKey: direct.key, originalName: cvFile.name };
+          } else {
+            const formData = new FormData();
+            formData.append("file", cvFile);
+            formData.append("periodeId", periode.id);
+
+            const uploadRes = await fetch("/api/tft/upload-cv", {
+              method: "POST",
+              body: formData,
+            });
+            const uploadJson = await uploadRes.json();
+            if (!uploadJson.ok) {
+              toast.error(uploadJson.error || "Gagal mengupload CV.");
+              setCvUploadPercent(null);
+              return;
+            }
+            cvData = { storageKey: uploadJson.key, originalName: uploadJson.fileName };
+          }
+        } catch (err) {
+          toast.error(err instanceof Error ? err.message : "Gagal mengupload CV.");
+          setCvUploadPercent(null);
           return;
+        } finally {
+          setCvUploadPercent(null);
         }
-        cvData = { storageKey: uploadJson.key, originalName: uploadJson.fileName };
       }
 
       const res = await submitPendaftaranTft(
@@ -543,9 +567,24 @@ export function TftPublicForm({ periode, closedReason, isAdminPreview, materiAb,
               />
               <p className="mt-1 text-xs text-gray-500">Format PDF, maksimal 10 MB</p>
               {cvFile && (
-                <div className="mt-2 flex items-center gap-2 text-sm text-gray-700">
-                  <FileText className="h-4 w-4" />
-                  {cvFile.name}
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex items-center gap-2 text-sm text-gray-700">
+                    <FileText className="h-4 w-4" />
+                    <span>{cvFile.name}</span>
+                  </div>
+                  {cvUploadPercent !== null && (
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-gray-200">
+                        <div
+                          className="h-full rounded-full bg-blue-600 transition-all duration-150"
+                          style={{ width: `${cvUploadPercent}%` }}
+                        />
+                      </div>
+                      <p className="text-xs text-blue-700">
+                        Mengunggah CV... {cvUploadPercent}%
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -559,7 +598,11 @@ export function TftPublicForm({ periode, closedReason, isAdminPreview, materiAb,
               size="lg"
               disabled={isPending}
             >
-              {isPending ? "Mengirim..." : "Kirim Pendaftaran"}
+              {cvUploadPercent !== null
+                ? `Mengunggah CV (${cvUploadPercent}%)...`
+                : isPending
+                  ? "Mengirim..."
+                  : "Kirim Pendaftaran"}
             </Button>
           </div>
         </form>
