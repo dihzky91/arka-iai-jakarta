@@ -174,18 +174,31 @@ async function doExportPDF(
   const headerTop = 10;
   let currentY = headerTop;
 
-  if (systemIdentity.logoUrl) {
-    try {
-      const { dataUrl, image } = await buildLogoImage(systemIdentity.logoUrl);
-      const maxWidth = 34;
-      const maxHeight = 28;
-      const ratio = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
-      const width = image.width * ratio;
-      const height = image.height * ratio;
-      doc.addImage(dataUrl, "PNG", (pageWidth - width) / 2, currentY, width, height);
-      currentY += height + 5;
-    } catch {
-      // Logo opsional, lanjutkan export tanpa logo jika gagal diproses.
+  const pdfLogoUrl = "/iai-logo.png";
+  try {
+    const { dataUrl, image } = await buildLogoImage(pdfLogoUrl);
+    const maxWidth = 34;
+    const maxHeight = 28;
+    const ratio = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
+    const width = image.width * ratio;
+    const height = image.height * ratio;
+    doc.addImage(dataUrl, "PNG", (pageWidth - width) / 2, currentY, width, height);
+    currentY += height + 5;
+  } catch {
+    // Fallback ke logo identitas sistem bila /iai-logo.png tidak tersedia.
+    if (systemIdentity.logoUrl) {
+      try {
+        const { dataUrl, image } = await buildLogoImage(systemIdentity.logoUrl);
+        const maxWidth = 34;
+        const maxHeight = 28;
+        const ratio = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
+        const width = image.width * ratio;
+        const height = image.height * ratio;
+        doc.addImage(dataUrl, "PNG", (pageWidth - width) / 2, currentY, width, height);
+        currentY += height + 5;
+      } catch {
+        // Logo opsional, lanjutkan export tanpa logo jika gagal diproses.
+      }
     }
   }
 

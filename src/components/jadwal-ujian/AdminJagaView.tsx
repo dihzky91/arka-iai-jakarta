@@ -719,15 +719,25 @@ export function AdminJagaView({
         const marginX = 12;
         let currentY = 10;
 
-        if (systemIdentity.logoUrl) {
-          try {
-            const { dataUrl, image } = await buildLogoImage(systemIdentity.logoUrl);
-            const maxWidth = 34; const maxHeight = 28;
-            const ratio = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
-            const w = image.width * ratio; const h = image.height * ratio;
-            doc.addImage(dataUrl, "PNG", (pageWidth - w) / 2, currentY, w, h);
-            currentY += h + 5;
-          } catch { /* logo opsional */ }
+        const pdfLogoUrl = "/iai-logo.png";
+        try {
+          const { dataUrl, image } = await buildLogoImage(pdfLogoUrl);
+          const maxWidth = 34; const maxHeight = 28;
+          const ratio = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
+          const w = image.width * ratio; const h = image.height * ratio;
+          doc.addImage(dataUrl, "PNG", (pageWidth - w) / 2, currentY, w, h);
+          currentY += h + 5;
+        } catch {
+          if (systemIdentity.logoUrl) {
+            try {
+              const { dataUrl, image } = await buildLogoImage(systemIdentity.logoUrl);
+              const maxWidth = 34; const maxHeight = 28;
+              const ratio = Math.min(maxWidth / image.width, maxHeight / image.height, 1);
+              const w = image.width * ratio; const h = image.height * ratio;
+              doc.addImage(dataUrl, "PNG", (pageWidth - w) / 2, currentY, w, h);
+              currentY += h + 5;
+            } catch { /* logo opsional */ }
+          }
         }
 
         doc.setFontSize(17);
