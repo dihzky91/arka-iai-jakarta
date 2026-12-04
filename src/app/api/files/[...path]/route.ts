@@ -5,6 +5,10 @@ import { Readable } from "node:stream";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
 import type { Capability } from "@/lib/rbac/capabilities";
+import {
+  buildHostedSignedDownloadUrl,
+  sanitizeHostedObjectKey,
+} from "@/lib/storage/hosted-signing";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 
 export const runtime = "nodejs";
@@ -89,9 +93,41 @@ const FOLDER_CAPABILITIES: Record<string, Capability[]> = {
 
 function getRequiredFolderCapabilities(segments: string[]): Capability[] | null {
   const prefix = env.STORAGE_ENV_PREFIX;
-  const folder = prefix && segments[0] === prefix ? segments[1] : segments[0];
-  if (!folder) return null;
-  return FOLDER_CAPABILITIES[folder] ?? null;
+  const candidate = prefix && segments[0] === prefix ? segments[1] : segments[0];
+  const candidateCaps = candidate ? FOLDER_CAPABILITIES[candidate] : undefined;
+  if (candidateCaps) {
+    return candidateCaps;
+  }
+  const fallbackCaps = segments[1] ? FOLDER_CAPABILITIES[segments[1]] : undefined;
+  if (fallbackCaps) {
+    return fallbackCaps;
+  }
+  return null;
+}
+
+async function authorizeFileAccess(
+  segments: string[],
+  isPublicAsset: boolean,
+): Promise<NextResponse | null> {
+  if (isPublicAsset) return null;
+
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const requiredCapabilities = getRequiredFolderCapabilities(segments);
+  if (requiredCapabilities) {
+    const access = await getCurrentUserAccess();
+    const allowed =
+      access?.isSuperAdmin === true ||
+      requiredCapabilities.some((cap) => access?.capabilities.includes(cap));
+    if (!allowed) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+  }
+
+  return null;
 }
 
 export async function GET(
@@ -99,6 +135,57 @@ export async function GET(
   context: { params: Promise<{ path: string[] }> },
 ) {
   const { path: segments } = await context.params;
+  if (!segments.length) {
+    return NextResponse.json({ error: "Bad request" }, { status: 400 });
+  }
+
+  // Cabang khusus Hostinger Hosted Storage: /api/files/hosted/<objectKey>
+  // Setelah lolos autentikasi & RBAC, redirect 302 ke HMAC Signed URL berumur pendek
+  // agar download/preview langsung dari Hostinger (bebas limit 4.5 MB Vercel).
+  if (segments[0] === "hosted") {
+    const rawHostedSegments = segments.slice(1);
+    let decodedSegments: string[];
+    try {
+      decodedSegments = rawHostedSegments.map((segment) => decodeURIComponent(segment));
+    } catch {
+      return NextResponse.json({ error: "Bad request" }, { status: 400 });
+    }
+
+    const objectKey = sanitizeHostedObjectKey(decodedSegments.join("/"));
+    if (!objectKey) {
+      return NextResponse.json({ error: "Bad request" }, { status: 400 });
+    }
+
+    const normalizedSegments = objectKey.split("/");
+    const isPublicAsset = isPublicSystemIdentityAsset(normalizedSegments, objectKey);
+    const authError = await authorizeFileAccess(normalizedSegments, isPublicAsset);
+    if (authError) return authError;
+
+    if (!env.HOSTED_STORAGE_BASE_URL || !env.HOSTED_STORAGE_SECRET) {
+      return NextResponse.json(
+        { error: "Hosted storage belum dikonfigurasi pada server." },
+        { status: 503 },
+      );
+    }
+
+    const signedUrl = buildHostedSignedDownloadUrl({
+      baseUrl: env.HOSTED_STORAGE_BASE_URL,
+      secret: env.HOSTED_STORAGE_SECRET,
+      objectKey,
+      ttlSeconds: env.HOSTED_STORAGE_SIGN_TTL_SECONDS,
+    });
+
+    void request;
+
+    return NextResponse.redirect(signedUrl, {
+      status: 302,
+      headers: {
+        "Cache-Control": "private, no-store",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+
   const safePath = resolveSafePath(segments);
   if (!safePath) {
     return NextResponse.json(
@@ -108,23 +195,8 @@ export async function GET(
   }
 
   const isPublicAsset = isPublicSystemIdentityAsset(segments, safePath);
-  if (!isPublicAsset) {
-    const session = await getSession();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const requiredCapabilities = getRequiredFolderCapabilities(segments);
-    if (requiredCapabilities) {
-      const access = await getCurrentUserAccess();
-      const allowed =
-        access?.isSuperAdmin === true ||
-        requiredCapabilities.some((cap) => access?.capabilities.includes(cap));
-      if (!allowed) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-      }
-    }
-  }
+  const authError = await authorizeFileAccess(segments, isPublicAsset);
+  if (authError) return authError;
 
   let stats;
   try {

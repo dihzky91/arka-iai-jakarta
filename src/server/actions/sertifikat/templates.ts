@@ -1,11 +1,10 @@
-﻿"use server";
+"use server";
 
 import { and, asc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { imageSize } from "image-size";
-import { mkdir, writeFile } from "node:fs/promises";
-import path from "node:path";
 import { z } from "zod";
+import { getStorageProvider } from "@/lib/storage";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import {
@@ -117,23 +116,26 @@ export async function createTemplate(input: {
   }
 
   try {
-    const { extension } = normalizeUpload(file);
+    const { mime, extension } = normalizeUpload(file);
     const buffer = Buffer.from(await file.arrayBuffer());
     const dimensions = imageSize(buffer);
     validateDimensions(dimensions.width, dimensions.height);
 
     const filename = `${crypto.randomUUID()}.${extension}`;
-    const publicDir = path.join(process.cwd(), "public", "templates");
-    await mkdir(publicDir, { recursive: true });
-    // TODO: Migrasikan penyimpanan template ke Cloudinary setelah alur upload diverifikasi end-to-end.
-    await writeFile(path.join(publicDir, filename), buffer);
+    const storage = getStorageProvider();
+    const uploaded = await storage.upload({
+      body: buffer,
+      fileName: filename,
+      contentType: mime,
+      folder: "certificate-templates",
+    });
 
     const [row] = await db
       .insert(certificateTemplates)
       .values({
         nama: parsed.data.nama,
         kategori: parsed.data.kategori,
-        imageUrl: `/templates/${filename}`,
+        imageUrl: uploaded.url,
         imageWidth: dimensions.width!,
         imageHeight: dimensions.height!,
         fieldPositions: {},

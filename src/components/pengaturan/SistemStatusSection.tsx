@@ -27,12 +27,15 @@ import { WhatsappTemplateSettingsCard } from "./WhatsappTemplateSettingsCard";
 import type { WhatsappTemplateRow } from "@/server/actions/jadwal-otomatis/whatsapp";
 
 export interface SystemEnvStatus {
-  storageProvider: "local" | "cloudinary" | "hosted";
+  storageProvider: "local" | "cloudinary" | "hosted" | "hybrid";
   storageMaxFileMb: number;
   storagePublicBaseUrl: string;
   storageLocalDir: string;
   allowedMimeTypes: string[];
   cloudinaryReady: boolean;
+  hostedReady: boolean;
+  hostedBaseUrl: string;
+  hybridCloudinaryFolders: string[];
   mailjetReady: boolean;
   brevoReady: boolean;
   databaseReady: boolean;
@@ -68,6 +71,9 @@ export function SistemStatusSection({
     storageProvider,
     allowedMimeTypes,
     cloudinaryReady,
+    hostedReady,
+    hostedBaseUrl,
+    hybridCloudinaryFolders,
     mailjetReady,
     brevoReady,
   } = envStatus;
@@ -76,15 +82,36 @@ export function SistemStatusSection({
   const activeEmailReady = activeEmailProvider === "brevo" ? brevoReady : mailjetReady;
   const emailLabel = activeEmailProvider === "brevo" ? "Brevo" : "Mailjet";
 
+  const storageProviderTone: StatusTone =
+    storageProvider === "local"
+      ? "neutral"
+      : storageProvider === "cloudinary"
+        ? cloudinaryReady
+          ? "ready"
+          : "warning"
+        : storageProvider === "hosted"
+          ? hostedReady
+            ? "ready"
+            : "warning"
+          : cloudinaryReady && hostedReady
+            ? "ready"
+            : "warning";
+
+  const storageProviderDetail =
+    storageProvider === "local"
+      ? "Cocok untuk development dan operasional lokal terbatas."
+      : storageProvider === "hybrid"
+        ? `Gambar/publik (${hybridCloudinaryFolders.join(", ")}) -> Cloudinary; dokumen arsip lainnya -> Hostinger.`
+        : storageProvider === "hosted"
+          ? "Semua file disimpan di Hostinger PHP Bridge dengan proteksi Signed URL + RBAC."
+          : "Semua file disimpan di Cloudinary.";
+
   const storageItems: StatusItem[] = [
     {
       label: "Provider aktif",
       value: storageProvider,
-      tone: storageProvider === "local" ? "neutral" : "ready",
-      detail:
-        storageProvider === "local"
-          ? "Cocok untuk development dan operasional lokal terbatas."
-          : "Pastikan sudah diuji end-to-end sebelum production.",
+      tone: storageProviderTone,
+      detail: storageProviderDetail,
     },
     {
       label: "Batas ukuran file",
@@ -97,9 +124,22 @@ export function SistemStatusSection({
       tone: envStatus.storagePublicBaseUrl ? "ready" : "warning",
     },
     {
-      label: "Direktori lokal",
-      value: envStatus.storageLocalDir || "-",
-      tone: storageProvider === "local" ? "ready" : "neutral",
+      label:
+        storageProvider === "hosted" || storageProvider === "hybrid"
+          ? "Endpoint Hostinger"
+          : "Direktori lokal",
+      value:
+        storageProvider === "hosted" || storageProvider === "hybrid"
+          ? hostedBaseUrl || "Belum dikonfigurasi"
+          : envStatus.storageLocalDir || "-",
+      tone:
+        storageProvider === "hosted" || storageProvider === "hybrid"
+          ? hostedReady
+            ? "ready"
+            : "warning"
+          : storageProvider === "local"
+            ? "ready"
+            : "neutral",
     },
   ];
 
@@ -107,9 +147,29 @@ export function SistemStatusSection({
     {
       label: "Cloudinary",
       value: cloudinaryReady ? "Siap" : "Belum dikonfigurasi",
-      tone: cloudinaryReady ? "ready" : "warning",
+      tone:
+        cloudinaryReady
+          ? "ready"
+          : storageProvider === "cloudinary" || storageProvider === "hybrid"
+            ? "warning"
+            : "neutral",
       detail:
-        "Keputusan penggunaan Cloudinary tidak wajib menjadi blocker selama provider storage lain masih dipakai.",
+        storageProvider === "hybrid"
+          ? `Dipakai untuk aset gambar/publik (${hybridCloudinaryFolders.join(", ")}).`
+          : "Keputusan penggunaan Cloudinary tidak wajib menjadi blocker selama provider storage lain masih dipakai.",
+    },
+    {
+      label: "Hostinger Storage Bridge",
+      value: hostedReady ? "Siap" : "Belum dikonfigurasi",
+      tone:
+        hostedReady
+          ? "ready"
+          : storageProvider === "hosted" || storageProvider === "hybrid"
+            ? "warning"
+            : "neutral",
+      detail: hostedReady
+        ? `Terhubung ke ${hostedBaseUrl} dengan HMAC Signed URL.`
+        : "Set HOSTED_STORAGE_BASE_URL dan HOSTED_STORAGE_SECRET untuk mengaktifkan penyimpanan dokumen di Hostinger.",
     },
     {
       label: `Email ${emailLabel} (aktif)`,

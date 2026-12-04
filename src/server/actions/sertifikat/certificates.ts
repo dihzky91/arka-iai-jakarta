@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { createHash } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -9,6 +9,11 @@ import QRCode from "qrcode";
 import JSZip from "jszip";
 import { buildCertificatePdf } from "@/lib/pdf/certificate";
 import { sendEmail } from "@/lib/email";
+import { env } from "@/lib/env";
+import {
+  buildHostedSignedDownloadUrl,
+  sanitizeHostedObjectKey,
+} from "@/lib/storage/hosted-signing";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import {
@@ -74,6 +79,53 @@ async function loadTemplateImage(imageUrl: string) {
   if (imageUrl.startsWith("/templates/")) {
     const bytes = await readFile(path.join(process.cwd(), "public", imageUrl));
     const mime = imageUrl.toLowerCase().endsWith(".png")
+      ? "image/png"
+      : "image/jpeg";
+    return {
+      bytes: new Uint8Array(bytes),
+      mime: mime as "image/png" | "image/jpeg",
+    };
+  }
+
+  const publicBase = (env.STORAGE_PUBLIC_BASE_URL || "/api/files").replace(/\/+$/, "");
+  const hostedPrefix = `${publicBase}/hosted/`;
+  if (imageUrl.startsWith(hostedPrefix)) {
+    const rawKey = decodeURIComponent(imageUrl.slice(hostedPrefix.length));
+    const objectKey = sanitizeHostedObjectKey(rawKey);
+    if (!objectKey) throw new Error("Path gambar template Hostinger tidak valid.");
+    const signedUrl = buildHostedSignedDownloadUrl({
+      baseUrl: env.HOSTED_STORAGE_BASE_URL,
+      secret: env.HOSTED_STORAGE_SECRET,
+      objectKey,
+      ttlSeconds: env.HOSTED_STORAGE_SIGN_TTL_SECONDS,
+    });
+    const response = await fetch(signedUrl);
+    if (!response.ok) throw new Error("Gagal membaca gambar template dari Hostinger.");
+    const contentType = response.headers.get("content-type") ?? "";
+    const mime =
+      contentType.includes("png") || objectKey.toLowerCase().endsWith(".png")
+        ? "image/png"
+        : "image/jpeg";
+    return {
+      bytes: new Uint8Array(await response.arrayBuffer()),
+      mime: mime as "image/png" | "image/jpeg",
+    };
+  }
+
+  const localPrefix = `${publicBase}/`;
+  if (imageUrl.startsWith(localPrefix)) {
+    const relativePath = decodeURIComponent(imageUrl.slice(localPrefix.length));
+    const baseDir = path.resolve(
+      /* turbopackIgnore: true */ process.cwd(),
+      env.STORAGE_LOCAL_DIR,
+    );
+    const candidate = path.resolve(baseDir, ...relativePath.split("/").filter(Boolean));
+    const baseWithSep = baseDir.endsWith(path.sep) ? baseDir : baseDir + path.sep;
+    if (candidate !== baseDir && !candidate.startsWith(baseWithSep)) {
+      throw new Error("Path gambar template lokal tidak valid.");
+    }
+    const bytes = await readFile(candidate);
+    const mime = candidate.toLowerCase().endsWith(".png")
       ? "image/png"
       : "image/jpeg";
     return {

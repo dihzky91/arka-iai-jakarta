@@ -9,6 +9,8 @@ import {
   type SystemEnvStatus,
 } from "@/components/pengaturan/SistemStatusSection";
 import { env } from "@/lib/env";
+import { parseStorageProviderKind } from "@/lib/storage";
+import { parseHybridCloudinaryFolders } from "@/lib/storage/providers/hybrid";
 import { ManajemenUserCard } from "@/components/pengaturan/ManajemenUserCard";
 import { RoleManagementCard } from "@/components/pengaturan/RoleManagementCard";
 import { DingtalkConfigCard } from "@/components/pengaturan/DingtalkConfigCard";
@@ -135,13 +137,8 @@ export default async function PengaturanPage() {
     [dingtalkConfig, dingtalkSyncStatus, dingtalkMappings] = dingtalkBundle;
   }
 
-  const rawStorageProvider = env.STORAGE_PROVIDER.toLowerCase();
   const storageProvider: SystemEnvStatus["storageProvider"] =
-    rawStorageProvider === "cloudinary" ||
-    rawStorageProvider === "hosted" ||
-    rawStorageProvider === "local"
-      ? rawStorageProvider
-      : "local";
+    parseStorageProviderKind(env.STORAGE_PROVIDER);
 
   const envStatus: SystemEnvStatus = {
     storageProvider,
@@ -154,6 +151,11 @@ export default async function PengaturanPage() {
     cloudinaryReady: Boolean(
       env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET,
     ),
+    hostedReady: Boolean(
+      env.HOSTED_STORAGE_BASE_URL && env.HOSTED_STORAGE_SECRET,
+    ),
+    hostedBaseUrl: env.HOSTED_STORAGE_BASE_URL,
+    hybridCloudinaryFolders: parseHybridCloudinaryFolders(),
     mailjetReady: Boolean(
       env.MAILJET_API_KEY &&
         env.MAILJET_API_SECRET &&

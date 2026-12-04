@@ -1,4 +1,4 @@
-export type StorageProviderKind = "local" | "cloudinary" | "hosted";
+export type StorageProviderKind = "local" | "cloudinary" | "hosted" | "hybrid";
 
 export type StorageUploadInput = {
   body: Buffer | Uint8Array | string;

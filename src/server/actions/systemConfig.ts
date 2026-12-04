@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -8,7 +8,9 @@ import { writeAuditLog } from "@/server/lib/audit";
 import { systemSettings, auditLog } from "@/server/db/schema";
 import { requirePermission, requireSession } from "./auth";
 import { sendEmail, getActiveEmailProvider, getMissingEmailEnv, isEmailProviderReady } from "@/lib/email";
-import { getStorageProvider } from "@/lib/storage";
+import { getStorageProvider, parseStorageProviderKind } from "@/lib/storage";
+import { CloudinaryStorageProvider } from "@/lib/storage/providers/cloudinary";
+import { HostedStorageProvider } from "@/lib/storage/providers/hosted";
 import { env } from "@/lib/env";
 import { APP_BRAND_FULL_NAME } from "@/lib/branding";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
@@ -134,18 +136,48 @@ export async function testStorageConnection() {
   const session = await requirePermission("pengaturan", "configure");
   enforceUploadRateLimit(session.user.id);
   try {
+    const kind = parseStorageProviderKind();
+    const now = Date.now();
+    const payload = `storage-test-${now}`;
+
+    if (kind === "hybrid") {
+      const hosted = new HostedStorageProvider();
+      const cloudinary = new CloudinaryStorageProvider();
+
+      const [hostedResult, cloudinaryResult] = await Promise.all([
+        hosted.upload({
+          body: Buffer.from(payload, "utf-8"),
+          fileName: `test-hosted-${now}.txt`,
+          contentType: "text/plain",
+          folder: "system-tests",
+          publicId: `test-hosted-${now}`,
+        }),
+        cloudinary.upload({
+          body: Buffer.from(payload, "utf-8"),
+          fileName: `test-cloudinary-${now}.txt`,
+          contentType: "text/plain",
+          folder: "system-tests",
+          publicId: `test-cloudinary-${now}`,
+        }),
+      ]);
+
+      return {
+        ok: true as const,
+        message: `Hybrid OK — Hostinger: ${hostedResult.url} | Cloudinary: ${cloudinaryResult.url}`,
+      };
+    }
+
     const storage = getStorageProvider();
-    const payload = `storage-test-${Date.now()}`;
     const result = await storage.upload({
       body: Buffer.from(payload, "utf-8"),
-      fileName: `test-${Date.now()}.txt`,
+      fileName: `test-${now}.txt`,
       contentType: "text/plain",
       folder: "system-tests",
-      publicId: `test-${Date.now()}`,
+      publicId: `test-${now}`,
     });
     return {
       ok: true as const,
-      message: `Upload berhasil. URL: ${result.url}`,
+      message: `Upload berhasil (${result.provider}). URL: ${result.url}`,
     };
   } catch (e) {
     return {

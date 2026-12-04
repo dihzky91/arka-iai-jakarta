@@ -22,7 +22,7 @@ coverage/
 
 # Local upload storage (di-serve via /api/files dengan auth).
 # Default STORAGE_LOCAL_DIR=./storage/uploads di luar ./public.
-storage/
+/storage/
 
 # Template sertifikat lokal diunggah oleh admin.
 public/templates/*
@@ -30,3 +30,6 @@ public/templates/*
 
 # TypeScript incremental build cache
 *.tsbuildinfo
+
+# Secret lokal Hostinger PHP Bridge
+scripts/hostinger-storage/config.php

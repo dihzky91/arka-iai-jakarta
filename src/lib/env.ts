@@ -43,11 +43,25 @@ if (IS_PRODUCTION && !IS_BUILD_PHASE) {
 
   // Storage provider tidak boleh "local" di production (ephemeral di serverless)
   const storageProvider = (process.env.STORAGE_PROVIDER || "").toLowerCase();
-  if (!storageProvider || storageProvider === "local") {
+  if (
+    !storageProvider ||
+    !["cloudinary", "hosted", "hybrid"].includes(storageProvider)
+  ) {
     throw new Error(
-      `[env] FATAL: STORAGE_PROVIDER tidak boleh kosong atau "local" di production. ` +
-      `Set ke "cloudinary" atau provider lain yang persistent.`,
+      `[env] FATAL: STORAGE_PROVIDER tidak valid atau "local" di production. ` +
+        `Set ke "cloudinary", "hosted", atau "hybrid".`,
     );
+  }
+
+  if (storageProvider === "hosted" || storageProvider === "hybrid") {
+    const missingHosted = ["HOSTED_STORAGE_BASE_URL", "HOSTED_STORAGE_SECRET"].filter(
+      (key) => !process.env[key],
+    );
+    if (missingHosted.length > 0) {
+      throw new Error(
+        `[env] FATAL: STORAGE_PROVIDER="${storageProvider}" membutuhkan env: ${missingHosted.join(", ")}`,
+      );
+    }
   }
 }
 
@@ -73,6 +87,17 @@ export const env = {
       "application/msword",
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     ].join(","),
+  STORAGE_HYBRID_CLOUDINARY_FOLDERS:
+    readEnvOptional("STORAGE_HYBRID_CLOUDINARY_FOLDERS") ||
+    "system-identity,avatars,certificate-templates",
+  HOSTED_STORAGE_BASE_URL: readEnvOptional("HOSTED_STORAGE_BASE_URL").replace(
+    /\/+$/,
+    "",
+  ),
+  HOSTED_STORAGE_SECRET: readEnvOptional("HOSTED_STORAGE_SECRET"),
+  HOSTED_STORAGE_SIGN_TTL_SECONDS: Number(
+    readEnvOptional("HOSTED_STORAGE_SIGN_TTL_SECONDS") || "60",
+  ),
   CLOUDINARY_CLOUD_NAME: readEnv("CLOUDINARY_CLOUD_NAME"),
   CLOUDINARY_API_KEY: readEnv("CLOUDINARY_API_KEY"),
   CLOUDINARY_API_SECRET: readEnv("CLOUDINARY_API_SECRET"),
