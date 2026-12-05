@@ -575,3 +575,86 @@ export function getNavigationItem(pathname: string) {
     )
     .sort((a, b) => b.href.length - a.href.length)[0];
 }
+
+export interface NavigationBreadcrumb {
+  sectionTitle: string;
+  sectionHref?: string;
+  itemLabel: string;
+  itemHref?: string;
+  subLabel?: string;
+}
+
+const SUB_SEGMENT_LABELS: Record<string, string> = {
+  buat: "Buat Baru",
+  baru: "Buat Baru",
+  tambah: "Tambah",
+  edit: "Edit",
+  ubah: "Ubah",
+  detail: "Detail",
+  kelola: "Kelola",
+};
+
+export function getNavigationBreadcrumb(pathname: string): NavigationBreadcrumb {
+  let bestSection: NavigationSection | null = null;
+  let bestItem: NavigationItem | null = null;
+  let bestLength = -1;
+
+  for (const section of navigationSections) {
+    for (const item of section.items) {
+      if (pathname === item.href || pathname.startsWith(`${item.href}/`)) {
+        if (item.href.length > bestLength) {
+          bestLength = item.href.length;
+          bestSection = section;
+          bestItem = item;
+        }
+      }
+    }
+  }
+
+  if (bestSection && bestItem) {
+    let subLabel: string | undefined;
+    if (pathname.length > bestItem.href.length) {
+      const rest = pathname
+        .slice(bestItem.href.length + 1)
+        .split("/")
+        .filter(Boolean);
+      const lastSegment = rest[rest.length - 1];
+      if (lastSegment) {
+        const mapped = SUB_SEGMENT_LABELS[lastSegment.toLowerCase()];
+        if (mapped) {
+          subLabel = mapped;
+        } else if (rest.length === 1 && /^[0-9a-f-]{8,}$/i.test(lastSegment)) {
+          subLabel = "Detail";
+        } else if (lastSegment.length <= 24 && !/^\d+$/.test(lastSegment)) {
+          subLabel = lastSegment
+            .replace(/-/g, " ")
+            .replace(/\b\w/g, (c) => c.toUpperCase());
+        } else {
+          subLabel = "Detail";
+        }
+      }
+    }
+
+    return {
+      sectionTitle: bestSection.title,
+      sectionHref: bestSection.collapsedHref ?? bestSection.items[0]?.href,
+      itemLabel: bestItem.label,
+      itemHref: bestItem.href,
+      subLabel,
+    };
+  }
+
+  if (pathname === "/profil" || pathname.startsWith("/profil/")) {
+    return {
+      sectionTitle: "Akun",
+      itemLabel: "Profil Saya",
+      itemHref: "/profil",
+    };
+  }
+
+  return {
+    sectionTitle: "Workspace",
+    itemLabel: "Beranda",
+    itemHref: "/dashboard",
+  };
+}

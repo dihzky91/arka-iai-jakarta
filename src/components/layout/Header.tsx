@@ -1,11 +1,21 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useTransition } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
-import { ChevronDown, LogOut, Menu, Palette, Search, ShieldCheck, User } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronDown,
+  ChevronRight,
+  LogOut,
+  Menu,
+  Palette,
+  Search,
+  ShieldCheck,
+  User,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -17,14 +27,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatTanggalLengkapJakarta } from "@/lib/utils";
-import { getNavigationItem } from "@/components/layout/navigation";
+import { getNavigationBreadcrumb } from "@/components/layout/navigation";
 import { COLOR_THEME_PRESETS, type ColorThemeId } from "@/lib/color-themes";
 import { setUserColorTheme } from "@/server/actions/color-theme";
-
-const GlobalSearch = dynamic(
-  () => import("@/components/search/GlobalSearch").then((mod) => mod.GlobalSearch),
-  { ssr: false }
-);
 
 const NotificationBell = dynamic(
   () => import("@/components/notifications/NotificationBell").then((mod) => mod.NotificationBell),
@@ -38,14 +43,25 @@ interface HeaderProps {
   isSuperAdmin?: boolean;
   colorTheme?: ColorThemeId;
   onOpenSidebar?: () => void;
+  onOpenSearch?: () => void;
 }
 
-export function Header({ userName, userId, userRole, isSuperAdmin, colorTheme = "ocean", onOpenSidebar }: HeaderProps) {
-  const [searchOpen, setSearchOpen] = useState(false);
+export function Header({
+  userName,
+  userId,
+  userRole,
+  isSuperAdmin,
+  colorTheme = "ocean",
+  onOpenSidebar,
+  onOpenSearch,
+}: HeaderProps) {
   const [pending, startTransition] = useTransition();
   const { setTheme, theme } = useTheme();
   const pathname = usePathname();
-  const currentItem = getNavigationItem(pathname);
+  const breadcrumb = useMemo(
+    () => getNavigationBreadcrumb(pathname),
+    [pathname],
+  );
   const todayLabel = useMemo(
     () => formatTanggalLengkapJakarta(new Date()),
     [],
@@ -87,38 +103,88 @@ export function Header({ userName, userId, userRole, isSuperAdmin, colorTheme = 
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-card/95 px-4 py-3 backdrop-blur lg:px-6 lg:py-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-start gap-3">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center border-b border-border/70 bg-card/85 px-4 backdrop-blur-md lg:px-6">
+      <div className="flex w-full items-center justify-between gap-3">
+        {/* Left: Mobile Trigger + Compact Breadcrumb */}
+        <div className="flex min-w-0 items-center gap-2.5">
           <Button
             type="button"
             variant="outline"
             size="icon"
-            className="shrink-0 lg:hidden"
+            className="h-8 w-8 shrink-0 lg:hidden"
             onClick={onOpenSidebar}
             aria-label="Buka navigasi"
           >
-            <Menu className="h-5 w-5" />
+            <Menu className="h-4 w-4" />
           </Button>
-          <div className="min-w-0">
-            <h1 className="truncate text-lg font-medium text-foreground">
-              {currentItem?.label ?? "Workspace"}
-            </h1>
-            <p className="mt-1 text-sm text-muted-foreground">{todayLabel}</p>
-          </div>
+
+          <nav
+            aria-label="Breadcrumb"
+            className="flex min-w-0 items-center gap-1.5 text-sm"
+          >
+            {breadcrumb.sectionHref &&
+            breadcrumb.sectionHref !== pathname ? (
+              <Link
+                href={breadcrumb.sectionHref}
+                className="hidden shrink-0 text-muted-foreground transition-colors hover:text-foreground sm:inline"
+              >
+                {breadcrumb.sectionTitle}
+              </Link>
+            ) : (
+              <span className="hidden shrink-0 text-muted-foreground sm:inline">
+                {breadcrumb.sectionTitle}
+              </span>
+            )}
+
+            <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground/50 sm:inline" />
+
+            {breadcrumb.subLabel && breadcrumb.itemHref ? (
+              <>
+                <Link
+                  href={breadcrumb.itemHref}
+                  className="truncate text-muted-foreground transition-colors hover:text-foreground"
+                >
+                  {breadcrumb.itemLabel}
+                </Link>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
+                <span className="truncate font-medium text-foreground">
+                  {breadcrumb.subLabel}
+                </span>
+              </>
+            ) : (
+              <span className="truncate font-medium text-foreground">
+                {breadcrumb.itemLabel}
+              </span>
+            )}
+          </nav>
         </div>
 
-        <div className="flex items-center justify-between gap-2 sm:justify-end">
-          <Button variant="ghost" size="icon" onClick={() => setSearchOpen(true)} aria-label="Cari">
-            <Search className="h-5 w-5" />
+        {/* Right: Date + Quick Actions + Profile */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <div className="hidden items-center gap-1.5 text-xs text-muted-foreground xl:flex">
+            <CalendarDays className="h-3.5 w-3.5 text-muted-foreground/70" />
+            <span>{todayLabel}</span>
+          </div>
+
+          <div className="mx-1 hidden h-4 w-px bg-border xl:block" />
+
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 text-muted-foreground hover:text-foreground lg:hidden"
+            onClick={onOpenSearch}
+            aria-label="Cari (Ctrl+K)"
+            title="Cari (Ctrl+K)"
+          >
+            <Search className="h-4 w-4" />
           </Button>
           {userId && <NotificationBell userId={userId} />}
-          <div className="mx-1 hidden h-6 w-px bg-border sm:block" />
+          <div className="mx-0.5 hidden h-5 w-px bg-border sm:block" />
 
           {/* Profile Dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="gap-2 px-2">
+              <Button variant="ghost" size="sm" className="h-8 gap-2 rounded-full px-1.5 sm:px-2">
                 <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
                   {initials}
                 </div>
@@ -211,8 +277,6 @@ export function Header({ userName, userId, userRole, isSuperAdmin, colorTheme = 
           </DropdownMenu>
         </div>
       </div>
-
-      <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
     </header>
   );
 }

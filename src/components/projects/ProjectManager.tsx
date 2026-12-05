@@ -7,12 +7,12 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   ArrowUpDown,
   Award,
+  CalendarClock,
   CalendarDays,
   CheckCircle2,
-  Clock,
+  CheckSquare,
   Copy,
   Eye,
-  FolderKanban,
   FolderOpen,
   LayoutGrid,
   List,
@@ -25,6 +25,7 @@ import {
   Search,
   Tag,
   Trash2,
+  TrendingUp,
   Users,
   X,
 } from "lucide-react";
@@ -49,6 +50,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { HtmlEditor } from "@/components/ui/html-editor";
 import { LabelManager } from "@/components/projects/LabelManager";
+import { Avatar } from "@/components/projects/ProjectAvatar";
 import { EmptyText } from "@/components/projects/shared-ui";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -89,6 +91,7 @@ import {
   type ProjectLabelRow,
   type ProjectListResult,
   type ProjectListRow,
+  type ProjectMemberPreview,
   type ProjectSortBy,
   type ProjectTemplateRow,
 } from "@/server/actions/projects";
@@ -188,6 +191,138 @@ function formatProjectDateRange(startDate?: string | null, endDate?: string | nu
   return `${formatShortDate(startDate!)} – ${formatShortDate(endDate!)}`;
 }
 
+const VIEW_MODE_STORAGE_KEY = "arka-projects-view-mode";
+
+const PROJECT_TYPE_ACCENTS: Record<
+  ProjectType,
+  { bar: string; dot: string; badge: string }
+> = {
+  Workshop: {
+    bar: "bg-blue-500",
+    dot: "bg-blue-500",
+    badge: "bg-blue-500/10 text-blue-700 dark:text-blue-300",
+  },
+  Seminar: {
+    bar: "bg-violet-500",
+    dot: "bg-violet-500",
+    badge: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  },
+  Lokakarya: {
+    bar: "bg-amber-500",
+    dot: "bg-amber-500",
+    badge: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  },
+  Pelatihan: {
+    bar: "bg-teal-500",
+    dot: "bg-teal-500",
+    badge: "bg-teal-500/10 text-teal-700 dark:text-teal-300",
+  },
+  brevet_ab: {
+    bar: "bg-indigo-500",
+    dot: "bg-indigo-500",
+    badge: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
+  },
+  brevet_c: {
+    bar: "bg-fuchsia-500",
+    dot: "bg-fuchsia-500",
+    badge: "bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300",
+  },
+  bfa: {
+    bar: "bg-emerald-500",
+    dot: "bg-emerald-500",
+    badge: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  },
+  Lainnya: {
+    bar: "bg-slate-400",
+    dot: "bg-slate-400",
+    badge: "bg-slate-500/10 text-slate-700 dark:text-slate-300",
+  },
+};
+
+function getTodayJakartaIso() {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+function getScheduleCountdown(
+  startDate?: string | null,
+  endDate?: string | null,
+  status?: ProjectStatus,
+): { label: string; tone: string } | null {
+  if (!startDate || status === "completed" || status === "cancelled") return null;
+  const todayIso = getTodayJakartaIso();
+  const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
+  const startMs = Date.parse(`${startDate}T00:00:00Z`);
+  if (Number.isNaN(todayMs) || Number.isNaN(startMs)) return null;
+
+  const diffDays = Math.round((startMs - todayMs) / (24 * 60 * 60 * 1000));
+  if (diffDays === 0) {
+    return { label: "Hari ini", tone: "text-blue-600 dark:text-blue-400 font-medium" };
+  }
+  if (diffDays === 1) {
+    return { label: "Besok", tone: "text-amber-600 dark:text-amber-400 font-medium" };
+  }
+  if (diffDays > 1 && diffDays <= 14) {
+    return { label: `H-${diffDays}`, tone: "text-amber-600 dark:text-amber-400 font-medium" };
+  }
+  if (diffDays > 14) {
+    return { label: `H-${diffDays}`, tone: "text-muted-foreground" };
+  }
+  const endMs = endDate ? Date.parse(`${endDate}T00:00:00Z`) : startMs;
+  if (!Number.isNaN(endMs) && todayMs <= endMs) {
+    return { label: "Sedang berlangsung", tone: "text-blue-600 dark:text-blue-400 font-medium" };
+  }
+  const overdueDays = Math.max(1, Math.round((todayMs - (Number.isNaN(endMs) ? startMs : endMs)) / (24 * 60 * 60 * 1000)));
+  return { label: `Lewat ${overdueDays} hari`, tone: "text-red-600 dark:text-red-400 font-medium" };
+}
+
+function formatTaskSummary(taskCount: number, completedTaskCount: number) {
+  if (taskCount === 0) return "Belum ada tugas";
+  return `${completedTaskCount}/${taskCount} tugas`;
+}
+
+function MemberAvatarStack({
+  members,
+  total,
+}: {
+  members: ProjectMemberPreview[];
+  total: number;
+}) {
+  if (total === 0) {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+        <Users className="h-3.5 w-3.5" />
+        <span>0</span>
+      </span>
+    );
+  }
+  const visible = members.slice(0, 3);
+  const overflow = Math.max(0, total - visible.length);
+  return (
+    <div
+      className="inline-flex items-center"
+      title={members.map((m) => m.namaLengkap ?? "Anggota").join(", ")}
+    >
+      <div className="flex items-center -space-x-1.5">
+        {visible.map((member) => (
+          <div key={member.id} className="rounded-full ring-2 ring-card">
+            <Avatar name={member.namaLengkap} avatarUrl={member.avatarUrl} size="sm" />
+          </div>
+        ))}
+        {overflow > 0 ? (
+          <span className="flex h-6 w-6 items-center justify-center rounded-full border border-border bg-muted text-[10px] font-semibold text-muted-foreground ring-2 ring-card">
+            +{overflow}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function statusLabel(status: ProjectStatus) {
   const labels: Record<ProjectStatus, string> = {
     not_started: "Belum mulai",
@@ -266,10 +401,27 @@ export function ProjectManager({
   const labelIds = form.watch("labelIds");
 
   useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+      if (saved === "table" || saved === "grid") {
+        setViewMode(saved);
+      }
+    } catch {
+      // Ignore storage access errors
+    }
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
     };
   }, []);
+
+  function changeViewMode(mode: "table" | "grid") {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, mode);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
 
   function fetchProjects(overrides: Partial<Filters & { page?: number }> = {}) {
     startTransition(async () => {
@@ -439,40 +591,81 @@ export function ProjectManager({
   );
 
   const counts = data.statusCounts;
+  const insights = data.insights;
+  const completionRate =
+    counts.all > 0 ? Math.round((insights.completedCount / counts.all) * 100) : 0;
+
   const kpiCards: Array<{
-    key: ProjectStatus | "all";
+    key: string;
     label: string;
-    value: number;
-    icon: typeof FolderKanban;
+    value: string | number;
+    subtext: string;
+    icon: typeof PlayCircle;
     tone: string;
+    isActive: boolean;
+    progressBar?: number;
+    onClick: () => void;
   }> = [
     {
-      key: "all",
-      label: "Total Project",
-      value: counts.all,
-      icon: FolderKanban,
-      tone: "text-primary bg-primary/10",
-    },
-    {
-      key: "in_progress",
+      key: "active",
       label: "Sedang Berjalan",
-      value: counts.in_progress,
+      value: insights.activeCount,
+      subtext: `${counts.not_started} belum mulai · ${counts.all} total`,
       icon: PlayCircle,
       tone: "text-blue-600 bg-blue-500/10 dark:text-blue-400",
+      isActive: filters.status === "in_progress",
+      onClick: () =>
+        fetchProjects({
+          status: filters.status === "in_progress" ? "all" : "in_progress",
+          page: 1,
+        }),
     },
     {
-      key: "not_started",
-      label: "Belum Mulai",
-      value: counts.not_started,
-      icon: Clock,
-      tone: "text-slate-600 bg-slate-500/10 dark:text-slate-300",
+      key: "upcoming",
+      label: "Jadwal Dekat (≤ 14 Hari)",
+      value: insights.upcomingCount,
+      subtext:
+        insights.upcomingCount > 0
+          ? "Urutkan jadwal terdekat"
+          : "Tidak ada dalam 14 hari",
+      icon: CalendarClock,
+      tone: "text-amber-600 bg-amber-500/10 dark:text-amber-400",
+      isActive: filters.sortBy === "date_asc" && filters.status === "all",
+      onClick: () =>
+        fetchProjects({
+          status: "all",
+          sortBy: filters.sortBy === "date_asc" ? "updated_desc" : "date_asc",
+          page: 1,
+        }),
+    },
+    {
+      key: "progress",
+      label: "Rata-rata Progress",
+      value: `${insights.avgProgress}%`,
+      subtext: `Dari ${insights.nonCancelledCount} project aktif`,
+      icon: TrendingUp,
+      tone: "text-primary bg-primary/10",
+      isActive: filters.sortBy === "progress_desc",
+      progressBar: insights.avgProgress,
+      onClick: () =>
+        fetchProjects({
+          sortBy: filters.sortBy === "progress_desc" ? "updated_desc" : "progress_desc",
+          page: 1,
+        }),
     },
     {
       key: "completed",
       label: "Selesai",
-      value: counts.completed,
+      value: insights.completedCount,
+      subtext: `${completionRate}% dari total project`,
       icon: CheckCircle2,
       tone: "text-emerald-600 bg-emerald-500/10 dark:text-emerald-400",
+      isActive: filters.status === "completed",
+      onClick: () =>
+        fetchProjects({
+          status: filters.status === "completed" ? "all" : "completed",
+          page: 1,
+        }),
     },
   ];
 
@@ -533,26 +726,54 @@ export function ProjectManager({
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {kpiCards.map((card) => {
           const Icon = card.icon;
-          const isActive = filters.status === card.key;
           return (
             <button
               key={card.key}
               type="button"
-              onClick={() => fetchProjects({ status: card.key, page: 1 })}
+              onClick={card.onClick}
               className={cn(
-                "flex items-center justify-between rounded-xl border bg-card p-3.5 text-left shadow-sm transition-all hover:border-primary/40 hover:bg-accent/30",
-                isActive ? "border-primary ring-1 ring-primary/30" : "border-border/60",
+                "flex flex-col justify-between gap-2.5 rounded-xl border bg-card p-3.5 text-left shadow-sm transition-all hover:border-primary/40 hover:bg-accent/30",
+                card.isActive ? "border-primary ring-1 ring-primary/30" : "border-border/60",
               )}
             >
-              <div>
-                <p className="text-xs font-medium text-muted-foreground">{card.label}</p>
-                <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground">
-                  {card.value}
-                </p>
+              <div className="flex w-full items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-xs font-medium text-muted-foreground">
+                    {card.label}
+                  </p>
+                  <p className="mt-1 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
+                    {card.value}
+                  </p>
+                </div>
+                <div
+                  className={cn(
+                    "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
+                    card.tone,
+                  )}
+                >
+                  <Icon className="h-4.5 w-4.5" />
+                </div>
               </div>
-              <div className={cn("flex h-10 w-10 items-center justify-center rounded-lg", card.tone)}>
-                <Icon className="h-5 w-5" />
-              </div>
+              {typeof card.progressBar === "number" ? (
+                <div className="w-full space-y-1">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={cn(
+                        "h-full rounded-full transition-all",
+                        card.progressBar >= 100
+                          ? "bg-emerald-500"
+                          : card.progressBar > 0
+                            ? "bg-primary"
+                            : "bg-muted-foreground/30",
+                      )}
+                      style={{ width: `${card.progressBar}%` }}
+                    />
+                  </div>
+                  <p className="truncate text-[11px] text-muted-foreground">{card.subtext}</p>
+                </div>
+              ) : (
+                <p className="truncate text-[11px] text-muted-foreground">{card.subtext}</p>
+              )}
             </button>
           );
         })}
@@ -596,7 +817,7 @@ export function ProjectManager({
             <div className="inline-flex items-center rounded-lg border border-border/60 bg-muted/40 p-0.5">
               <button
                 type="button"
-                onClick={() => setViewMode("table")}
+                onClick={() => changeViewMode("table")}
                 title="Tampilan Tabel"
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
@@ -610,7 +831,7 @@ export function ProjectManager({
               </button>
               <button
                 type="button"
-                onClick={() => setViewMode("grid")}
+                onClick={() => changeViewMode("grid")}
                 title="Tampilan Kartu"
                 className={cn(
                   "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
@@ -635,11 +856,11 @@ export function ProjectManager({
             </Button>
             <Button type="button" variant="outline" size="sm" onClick={openFromTemplate}>
               <Copy className="h-4 w-4" />
-              From Template
+              Dari Template
             </Button>
             <Button type="button" size="sm" onClick={openCreate}>
               <Plus className="h-4 w-4" />
-              New Project
+              Project Baru
             </Button>
           </div>
         </div>
@@ -758,58 +979,78 @@ export function ProjectManager({
               {data.rows.map((project) => {
                 const visibleLabels = project.labels.slice(0, 3);
                 const extraLabels = project.labels.length - visibleLabels.length;
+                const typeAccent = PROJECT_TYPE_ACCENTS[project.type] ?? PROJECT_TYPE_ACCENTS.Lainnya;
+                const countdown = getScheduleCountdown(
+                  project.startDate,
+                  project.endDate,
+                  project.status,
+                );
                 return (
                   <TableRow
                     key={project.id}
-                    className="group transition-colors hover:bg-muted/30"
+                    onClick={() => router.push(`/projects/${project.id}`)}
+                    className="group cursor-pointer transition-colors hover:bg-muted/40"
                   >
                     <TableCell className="whitespace-normal py-3.5">
-                      <div className="space-y-1.5">
-                        <Link
-                          href={`/projects/${project.id}`}
-                          className="block font-medium leading-snug text-foreground transition-colors hover:text-primary hover:underline"
-                        >
-                          {project.title}
-                        </Link>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge
-                            variant="secondary"
-                            className="h-5 px-1.5 text-[11px] font-normal"
+                      <div className="flex items-start gap-2.5">
+                        <span
+                          className={cn(
+                            "mt-1.5 h-2 w-2 shrink-0 rounded-full",
+                            typeAccent.dot,
+                          )}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0 space-y-1.5">
+                          <Link
+                            href={`/projects/${project.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="block font-medium leading-snug text-foreground transition-colors group-hover:text-primary hover:underline"
                           >
-                            {PROJECT_TYPE_LABELS[project.type]}
-                          </Badge>
-                          {project.skp ? (
+                            {project.title}
+                          </Link>
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <Badge
-                              variant="outline"
-                              className="h-5 gap-1 px-1.5 text-[11px] font-normal text-muted-foreground"
+                              variant="secondary"
+                              className={cn(
+                                "h-5 border-0 px-1.5 text-[11px] font-medium",
+                                typeAccent.badge,
+                              )}
                             >
-                              <Award className="h-3 w-3 text-amber-500" />
-                              {formatSKP(project.skp)}
+                              {PROJECT_TYPE_LABELS[project.type]}
                             </Badge>
-                          ) : null}
-                          {project.tipePelaksanaan ? (
-                            <Badge
-                              variant="outline"
-                              className="h-5 px-1.5 text-[11px] font-normal capitalize text-muted-foreground"
-                            >
-                              {project.tipePelaksanaan}
-                            </Badge>
-                          ) : null}
-                          {visibleLabels.map((label) => (
-                            <Badge
-                              key={label.id}
-                              variant="outline"
-                              className="h-5 px-1.5 text-[11px]"
-                              style={{ borderColor: label.color, color: label.color }}
-                            >
-                              {label.name}
-                            </Badge>
-                          ))}
-                          {extraLabels > 0 ? (
-                            <span className="text-[11px] text-muted-foreground">
-                              +{extraLabels}
-                            </span>
-                          ) : null}
+                            {project.skp ? (
+                              <Badge
+                                variant="outline"
+                                className="h-5 gap-1 px-1.5 text-[11px] font-normal text-muted-foreground"
+                              >
+                                <Award className="h-3 w-3 text-amber-500" />
+                                {formatSKP(project.skp)}
+                              </Badge>
+                            ) : null}
+                            {project.tipePelaksanaan ? (
+                              <Badge
+                                variant="outline"
+                                className="h-5 px-1.5 text-[11px] font-normal capitalize text-muted-foreground"
+                              >
+                                {project.tipePelaksanaan}
+                              </Badge>
+                            ) : null}
+                            {visibleLabels.map((label) => (
+                              <Badge
+                                key={label.id}
+                                variant="outline"
+                                className="h-5 px-1.5 text-[11px]"
+                                style={{ borderColor: label.color, color: label.color }}
+                              >
+                                {label.name}
+                              </Badge>
+                            ))}
+                            {extraLabels > 0 ? (
+                              <span className="text-[11px] text-muted-foreground">
+                                +{extraLabels}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                       </div>
                     </TableCell>
@@ -819,44 +1060,59 @@ export function ProjectManager({
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <CalendarDays className="h-3.5 w-3.5 shrink-0" />
-                        <span>{formatProjectDateRange(project.startDate, project.endDate)}</span>
-                      </span>
+                      <div className="space-y-0.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs text-foreground/90">
+                          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                          <span>{formatProjectDateRange(project.startDate, project.endDate)}</span>
+                        </span>
+                        {countdown ? (
+                          <p className={cn("pl-5 text-[11px]", countdown.tone)}>
+                            {countdown.label}
+                          </p>
+                        ) : null}
+                      </div>
                     </TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-2">
-                        <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
-                          <div
-                            className={cn(
-                              "h-full rounded-full transition-all",
-                              project.progress >= 100
-                                ? "bg-emerald-500"
-                                : project.progress > 0
-                                  ? "bg-primary"
-                                  : "bg-muted-foreground/30",
-                            )}
-                            style={{ width: `${project.progress}%` }}
-                          />
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
+                            <div
+                              className={cn(
+                                "h-full rounded-full transition-all",
+                                project.progress >= 100
+                                  ? "bg-emerald-500"
+                                  : project.progress > 0
+                                    ? "bg-primary"
+                                    : "bg-muted-foreground/30",
+                              )}
+                              style={{ width: `${project.progress}%` }}
+                            />
+                          </div>
+                          <span className="w-8 text-xs font-medium tabular-nums text-foreground/80">
+                            {project.progress}%
+                          </span>
                         </div>
-                        <span className="w-8 text-xs tabular-nums text-muted-foreground">
-                          {project.progress}%
-                        </span>
+                        <p className="text-[11px] text-muted-foreground">
+                          {formatTaskSummary(project.taskCount, project.completedTaskCount)}
+                        </p>
                       </div>
                     </TableCell>
                     <TableCell className="text-center">
-                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                        <Users className="h-3.5 w-3.5" />
-                        {project.memberCount}
-                      </span>
+                      <div className="flex justify-center">
+                        <MemberAvatarStack
+                          members={project.memberPreviews}
+                          total={project.memberCount}
+                        />
+                      </div>
                     </TableCell>
-                    <TableCell>
+                    <TableCell onClick={(e) => e.stopPropagation()}>
                       <div className="flex items-center justify-end gap-1">
                         <Button
                           asChild
                           variant="ghost"
                           size="icon-sm"
                           title="Buka Detail"
+                          className="opacity-50 transition-opacity group-hover:opacity-100"
                         >
                           <Link href={`/projects/${project.id}`}>
                             <Eye className="h-4 w-4" />
@@ -886,7 +1142,7 @@ export function ProjectManager({
                     ) : null}
                     <Button type="button" size="sm" onClick={openCreate}>
                       <Plus className="h-4 w-4" />
-                      New Project
+                      Project Baru
                     </Button>
                   </div>
                 }
@@ -898,89 +1154,178 @@ export function ProjectManager({
         <div className={cn("transition-opacity", isPending && "opacity-70")}>
           {hasProjects ? (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {data.rows.map((project) => (
-                <div
-                  key={project.id}
-                  className="flex flex-col justify-between rounded-xl border border-border/60 bg-card p-4 shadow-sm transition-all hover:border-primary/40 hover:shadow-md"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge variant="secondary" className="text-[11px] font-normal">
-                          {PROJECT_TYPE_LABELS[project.type]}
-                        </Badge>
-                        <Badge variant="outline" className={statusClass(project.status)}>
-                          {statusLabel(project.status)}
-                        </Badge>
-                      </div>
-                      {renderActionMenu(project)}
-                    </div>
-
-                    <div>
-                      <Link
-                        href={`/projects/${project.id}`}
-                        className="line-clamp-2 font-semibold leading-snug text-foreground hover:text-primary hover:underline"
-                      >
-                        {project.title}
-                      </Link>
-                      {project.labels.length > 0 ? (
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {project.labels.slice(0, 3).map((label) => (
+              {data.rows.map((project) => {
+                const typeAccent = PROJECT_TYPE_ACCENTS[project.type] ?? PROJECT_TYPE_ACCENTS.Lainnya;
+                const countdown = getScheduleCountdown(
+                  project.startDate,
+                  project.endDate,
+                  project.status,
+                );
+                return (
+                  <div
+                    key={project.id}
+                    role="link"
+                    tabIndex={0}
+                    onClick={() => router.push(`/projects/${project.id}`)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        router.push(`/projects/${project.id}`);
+                      }
+                    }}
+                    className="group relative flex cursor-pointer flex-col justify-between overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                  >
+                    <div className={cn("h-1 w-full", typeAccent.bar)} aria-hidden="true" />
+                    <div className="flex flex-1 flex-col justify-between p-4">
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <Badge
-                              key={label.id}
-                              variant="outline"
-                              className="h-5 px-1.5 text-[11px]"
-                              style={{ borderColor: label.color, color: label.color }}
+                              variant="secondary"
+                              className={cn(
+                                "border-0 text-[11px] font-medium",
+                                typeAccent.badge,
+                              )}
                             >
-                              {label.name}
+                              {PROJECT_TYPE_LABELS[project.type]}
                             </Badge>
-                          ))}
+                            <Badge variant="outline" className={statusClass(project.status)}>
+                              {statusLabel(project.status)}
+                            </Badge>
+                            {project.tipePelaksanaan ? (
+                              <Badge
+                                variant="outline"
+                                className="text-[11px] font-normal capitalize text-muted-foreground"
+                              >
+                                {project.tipePelaksanaan}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          <div onClick={(e) => e.stopPropagation()}>
+                            {renderActionMenu(project)}
+                          </div>
                         </div>
-                      ) : null}
+
+                        <div>
+                          <Link
+                            href={`/projects/${project.id}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="line-clamp-2 font-semibold leading-snug text-foreground transition-colors group-hover:text-primary hover:underline"
+                          >
+                            {project.title}
+                          </Link>
+                          {project.labels.length > 0 ? (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {project.labels.slice(0, 3).map((label) => (
+                                <Badge
+                                  key={label.id}
+                                  variant="outline"
+                                  className="h-5 px-1.5 text-[11px]"
+                                  style={{ borderColor: label.color, color: label.color }}
+                                >
+                                  {label.name}
+                                </Badge>
+                              ))}
+                              {project.labels.length > 3 ? (
+                                <span className="text-[11px] text-muted-foreground">
+                                  +{project.labels.length - 3}
+                                </span>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+
+                      <div className="mt-4 space-y-3 border-t border-border/50 pt-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1.5 text-foreground/85">
+                              <CalendarDays className="h-3.5 w-3.5 text-muted-foreground" />
+                              {formatProjectDateRange(project.startDate, project.endDate)}
+                            </span>
+                            {countdown ? (
+                              <span
+                                className={cn(
+                                  "rounded-md bg-muted/70 px-1.5 py-0.5 text-[10px]",
+                                  countdown.tone,
+                                )}
+                              >
+                                {countdown.label}
+                              </span>
+                            ) : null}
+                          </div>
+                          {project.skp ? (
+                            <span className="inline-flex items-center gap-1 font-medium text-foreground">
+                              <Award className="h-3.5 w-3.5 text-amber-500" />
+                              {formatSKP(project.skp)}
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="space-y-2">
+                          <div className="flex items-center gap-2">
+                            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                              <div
+                                className={cn(
+                                  "h-full rounded-full transition-all",
+                                  project.progress >= 100
+                                    ? "bg-emerald-500"
+                                    : project.progress > 0
+                                      ? "bg-primary"
+                                      : "bg-muted-foreground/30",
+                                )}
+                                style={{ width: `${project.progress}%` }}
+                              />
+                            </div>
+                            <span className="text-xs font-medium tabular-nums text-foreground/80">
+                              {project.progress}%
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                              <CheckSquare className="h-3 w-3" />
+                              {formatTaskSummary(project.taskCount, project.completedTaskCount)}
+                            </span>
+                            <MemberAvatarStack
+                              members={project.memberPreviews}
+                              total={project.memberCount}
+                            />
+                          </div>
+                        </div>
+                      </div>
                     </div>
                   </div>
+                );
+              })}
 
-                  <div className="mt-4 space-y-3 border-t border-border/50 pt-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                      <span className="inline-flex items-center gap-1.5">
-                        <CalendarDays className="h-3.5 w-3.5" />
-                        {formatProjectDateRange(project.startDate, project.endDate)}
-                      </span>
-                      <div className="flex items-center gap-3">
-                        {project.skp ? (
-                          <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                            <Award className="h-3.5 w-3.5 text-amber-500" />
-                            {formatSKP(project.skp)}
-                          </span>
-                        ) : null}
-                        <span className="inline-flex items-center gap-1">
-                          <Users className="h-3.5 w-3.5" />
-                          {project.memberCount}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-                        <div
-                          className={cn(
-                            "h-full rounded-full transition-all",
-                            project.progress >= 100
-                              ? "bg-emerald-500"
-                              : project.progress > 0
-                                ? "bg-primary"
-                                : "bg-muted-foreground/30",
-                          )}
-                          style={{ width: `${project.progress}%` }}
-                        />
-                      </div>
-                      <span className="text-xs font-medium tabular-nums text-muted-foreground">
-                        {project.progress}%
-                      </span>
-                    </div>
+              {data.rows.length < 6 && !hasActiveFilters ? (
+                <div className="flex min-h-[188px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/80 bg-muted/20 p-5 text-center transition-colors hover:border-primary/50 hover:bg-accent/20">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Plus className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-medium text-foreground">Tambah Project Baru</p>
+                    <p className="text-xs text-muted-foreground">
+                      Mulai dari kosong atau gunakan template siap pakai
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Button type="button" size="sm" onClick={openCreate}>
+                      <Plus className="h-3.5 w-3.5" />
+                      Project Baru
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={openFromTemplate}
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      Dari Template
+                    </Button>
                   </div>
                 </div>
-              ))}
+              ) : null}
             </div>
           ) : (
             <div className="rounded-xl border border-border/60 bg-card p-6 shadow-sm">
@@ -991,7 +1336,7 @@ export function ProjectManager({
                 action={
                   <Button type="button" size="sm" onClick={openCreate}>
                     <Plus className="h-4 w-4" />
-                    New Project
+                    Project Baru
                   </Button>
                 }
               />

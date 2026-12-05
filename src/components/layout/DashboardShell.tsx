@@ -1,12 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { Header } from "@/components/layout/Header";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { ThemeApplicator } from "@/components/theme/ThemeApplicator";
 import type { NavRole } from "@/components/layout/navigation";
 import type { Capability } from "@/lib/rbac/capabilities";
 import type { ColorThemeId } from "@/lib/color-themes";
+
+const GlobalSearch = dynamic(
+  () => import("@/components/search/GlobalSearch").then((mod) => mod.GlobalSearch),
+  { ssr: false }
+);
 
 interface DashboardShellProps {
   children: React.ReactNode;
@@ -36,6 +42,19 @@ export function DashboardShell({
   colorTheme = "ocean",
 }: DashboardShellProps) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  // Global shortcut Ctrl+K / Cmd+K untuk buka pencarian cepat
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   return (
     <>
@@ -46,7 +65,7 @@ export function DashboardShell({
     >
       Lewati ke konten utama
     </a>
-    <div className="min-h-screen bg-background lg:flex">
+    <div className="min-h-screen bg-sidebar-bg lg:flex">
       <Sidebar
         unreadDisposisiCount={unreadDisposisiCount}
         unreadAnnouncementCount={unreadAnnouncementCount}
@@ -56,26 +75,32 @@ export function DashboardShell({
         isSuperAdmin={isSuperAdmin}
         mobileOpen={mobileSidebarOpen}
         onMobileOpenChange={setMobileSidebarOpen}
+        onOpenSearch={() => setSearchOpen(true)}
         pathname={pathname}
       />
-      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
-        <Header
-          userName={userName}
-          userId={userId}
-          userRole={userRole}
-          isSuperAdmin={isSuperAdmin}
-          colorTheme={colorTheme}
-          onOpenSidebar={() => setMobileSidebarOpen(true)}
-        />
-        <main
-          id="konten-utama"
-          tabIndex={-1}
-          className="flex-1 bg-linear-to-b from-background via-muted/30 to-background px-4 py-5 outline-none sm:px-5 sm:py-6 lg:px-6"
-        >
-          {children}
-        </main>
+      {/* Inset Workspace Frame */}
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col lg:py-2.5 lg:pr-2.5">
+        <div className="flex min-h-0 flex-1 flex-col bg-background lg:overflow-clip lg:rounded-2xl lg:border lg:border-border/80 lg:shadow-[0_2px_16px_-4px_rgba(15,23,42,0.08)]">
+          <Header
+            userName={userName}
+            userId={userId}
+            userRole={userRole}
+            isSuperAdmin={isSuperAdmin}
+            colorTheme={colorTheme}
+            onOpenSidebar={() => setMobileSidebarOpen(true)}
+            onOpenSearch={() => setSearchOpen(true)}
+          />
+          <main
+            id="konten-utama"
+            tabIndex={-1}
+            className="flex-1 bg-linear-to-b from-background via-muted/25 to-background px-4 py-5 outline-none sm:px-5 sm:py-6 lg:px-6"
+          >
+            {children}
+          </main>
+        </div>
       </div>
     </div>
+    <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
     </>
   );
 }

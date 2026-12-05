@@ -1,4 +1,4 @@
-import { and, asc, count, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/server/db";
 import {
@@ -9,6 +9,7 @@ import {
   projectLabels,
   projectMembers,
   projects,
+  projectTasks,
   projectToLabels,
   users,
 } from "@/server/db/schema";
@@ -76,6 +77,12 @@ export type ProjectLabelRow = {
   group: string | null;
 };
 
+export type ProjectMemberPreview = {
+  id: string;
+  namaLengkap: string | null;
+  avatarUrl: string | null;
+};
+
 export type ProjectListRow = {
   id: string;
   title: string;
@@ -105,6 +112,9 @@ export type ProjectListRow = {
   updatedAt: Date;
   labels: ProjectLabelRow[];
   memberCount: number;
+  memberPreviews: ProjectMemberPreview[];
+  taskCount: number;
+  completedTaskCount: number;
   fileCount: number;
   commentCount: number;
 };
@@ -222,11 +232,25 @@ export function canWrite(role: ProjectMemberRole | "admin") {
 
 export async function attachProjectMeta<T extends { id: string }>(
   rows: T[],
-): Promise<Array<T & Pick<ProjectListRow, "labels" | "memberCount" | "fileCount" | "commentCount">>> {
+): Promise<
+  Array<
+    T &
+      Pick<
+        ProjectListRow,
+        | "labels"
+        | "memberCount"
+        | "memberPreviews"
+        | "taskCount"
+        | "completedTaskCount"
+        | "fileCount"
+        | "commentCount"
+      >
+  >
+> {
   if (rows.length === 0) return [];
   const projectIds = rows.map((row) => row.id);
 
-  const [labelRows, memberCounts, fileCounts, commentCounts] = await Promise.all([
+  const [labelRows, memberRows, taskCounts, fileCounts, commentCounts] = await Promise.all([
     db
       .select({
         projectId: projectToLabels.projectId,
@@ -240,10 +264,25 @@ export async function attachProjectMeta<T extends { id: string }>(
       .where(inArray(projectToLabels.projectId, projectIds))
       .orderBy(asc(projectLabels.name)),
     db
-      .select({ projectId: projectMembers.projectId, total: count() })
+      .select({
+        projectId: projectMembers.projectId,
+        id: users.id,
+        namaLengkap: users.namaLengkap,
+        avatarUrl: users.avatarUrl,
+      })
       .from(projectMembers)
+      .innerJoin(users, eq(projectMembers.userId, users.id))
       .where(inArray(projectMembers.projectId, projectIds))
-      .groupBy(projectMembers.projectId),
+      .orderBy(asc(projectMembers.addedAt)),
+    db
+      .select({
+        projectId: projectTasks.projectId,
+        total: count(),
+        completed: sql<number>`count(*) filter (where ${projectTasks.status} = 'done')`,
+      })
+      .from(projectTasks)
+      .where(inArray(projectTasks.projectId, projectIds))
+      .groupBy(projectTasks.projectId),
     db
       .select({ projectId: projectFiles.projectId, total: count() })
       .from(projectFiles)
@@ -256,15 +295,36 @@ export async function attachProjectMeta<T extends { id: string }>(
       .groupBy(projectComments.projectId),
   ]);
 
-  return rows.map((row) => ({
-    ...row,
-    labels: labelRows
-      .filter((label) => label.projectId === row.id)
-      .map(({ projectId: _projectId, ...label }) => label),
-    memberCount: Number(memberCounts.find((item) => item.projectId === row.id)?.total) || 0,
-    fileCount: Number(fileCounts.find((item) => item.projectId === row.id)?.total) || 0,
-    commentCount: Number(commentCounts.find((item) => item.projectId === row.id)?.total) || 0,
-  }));
+  const membersByProject = new Map<string, ProjectMemberPreview[]>();
+  for (const m of memberRows) {
+    const list = membersByProject.get(m.projectId) ?? [];
+    list.push({ id: m.id, namaLengkap: m.namaLengkap, avatarUrl: m.avatarUrl });
+    membersByProject.set(m.projectId, list);
+  }
+
+  const taskMap = new Map(
+    taskCounts.map((t) => [
+      t.projectId,
+      { total: Number(t.total) || 0, completed: Number(t.completed) || 0 },
+    ]),
+  );
+
+  return rows.map((row) => {
+    const members = membersByProject.get(row.id) ?? [];
+    const tasks = taskMap.get(row.id) ?? { total: 0, completed: 0 };
+    return {
+      ...row,
+      labels: labelRows
+        .filter((label) => label.projectId === row.id)
+        .map(({ projectId: _projectId, ...label }) => label),
+      memberCount: members.length,
+      memberPreviews: members.slice(0, 4),
+      taskCount: tasks.total,
+      completedTaskCount: tasks.completed,
+      fileCount: Number(fileCounts.find((item) => item.projectId === row.id)?.total) || 0,
+      commentCount: Number(commentCounts.find((item) => item.projectId === row.id)?.total) || 0,
+    };
+  });
 }
 
 export function mapProjectBase(row: {

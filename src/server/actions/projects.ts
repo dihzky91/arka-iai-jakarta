@@ -9,4 +9,4 @@ export * from "./project-global";
 
 // Re-export shared types directly so they are resolvable without going
 // through a "use server" boundary (safe for client component type imports).
-export type { ProjectLabelRow, ProjectListRow } from "./_project-shared";
+export type { ProjectLabelRow, ProjectListRow, ProjectMemberPreview } from "./_project-shared";

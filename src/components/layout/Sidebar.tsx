@@ -1,57 +1,109 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ChevronDown,
+  ChevronRight,
   Landmark,
   LockKeyhole,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
   X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
-  getNavigationItem,
   navigationSections,
   type NavRole,
+  type NavigationItem,
   type NavigationSection,
 } from "@/components/layout/navigation";
-import { APP_BRAND_DESCRIPTION, APP_BRAND_NAME } from "@/lib/branding";
+import { APP_BRAND_NAME } from "@/lib/branding";
 import type { Capability } from "@/lib/rbac/capabilities";
 
 const SIDEBAR_COLLAPSED_KEY = "iai-sidebar-collapsed";
 const EMPTY_CAPABILITIES: Capability[] = [];
 
-function findActiveSectionTitle(
+const EXPANDED_WIDTH = 264;
+const COLLAPSED_WIDTH = 72;
+
+const SECTION_CLUSTERS: { label: string | null; titles: string[] }[] = [
+  { label: null, titles: ["Utama", "Projects"] },
+  {
+    label: "Operasional",
+    titles: ["Kepegawaian", "Persuratan", "Sertifikat & Kegiatan"],
+  },
+  {
+    label: "Program & Akademik",
+    titles: ["Program & Ujian", "Rekrutmen", "PPL & Evaluasi"],
+  },
+  { label: "Keuangan & Sistem", titles: ["Keuangan", "Administrasi"] },
+];
+
+function getItemUnreadCount(
+  href: string,
+  unreadDisposisiCount: number,
+  unreadAnnouncementCount: number,
+): number {
+  return (
+    (href === "/disposisi" ? unreadDisposisiCount : 0) +
+    (href === "/pengumuman" ? unreadAnnouncementCount : 0)
+  );
+}
+
+function getSectionUnreadCount(
+  section: NavigationSection,
+  unreadDisposisiCount: number,
+  unreadAnnouncementCount: number,
+): number {
+  return section.items.reduce(
+    (sum, item) =>
+      sum +
+      getItemUnreadCount(
+        item.href,
+        unreadDisposisiCount,
+        unreadAnnouncementCount,
+      ),
+    0,
+  );
+}
+
+function findActiveMatch(
   sections: NavigationSection[],
   pathname: string,
-): string | null {
+): { sectionTitle: string | null; href: string | null } {
   let bestTitle: string | null = null;
+  let bestHref: string | null = null;
   let bestLength = -1;
 
   for (const section of sections) {
     for (const item of section.items) {
       if (
-        pathname === item.href ||
-        pathname.startsWith(`${item.href}/`)
+        item.active &&
+        (pathname === item.href || pathname.startsWith(`${item.href}/`))
       ) {
         if (item.href.length > bestLength) {
           bestLength = item.href.length;
           bestTitle = section.title;
+          bestHref = item.href;
         }
       }
     }
   }
 
-  return bestTitle;
+  return { sectionTitle: bestTitle, href: bestHref };
 }
-const MODULE_STRIP_WIDTH = 76;
-const SUBMENU_PANEL_WIDTH = 220;
 
 interface SidebarProps {
   unreadDisposisiCount?: number;
@@ -62,7 +114,13 @@ interface SidebarProps {
   isSuperAdmin?: boolean;
   mobileOpen?: boolean;
   onMobileOpenChange?: (open: boolean) => void;
+  onOpenSearch?: () => void;
   pathname?: string;
+}
+
+interface FlyoutState {
+  section: NavigationSection;
+  top: number;
 }
 
 export function Sidebar({
@@ -74,27 +132,31 @@ export function Sidebar({
   isSuperAdmin = false,
   mobileOpen = false,
   onMobileOpenChange,
+  onOpenSearch,
   pathname: pathnameProp,
 }: SidebarProps) {
   const [desktopCollapsed, setDesktopCollapsed] = useState(false);
-  const [hasLoadedCollapsedState, setHasLoadedCollapsedState] = useState(false);
+  const hasLoadedCollapsedRef = useRef(false);
+  const [flyout, setFlyout] = useState<FlyoutState | null>(null);
+  const flyoutCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null,
+  );
+
   const pathnameFromHook = usePathname();
-  // Always prefer the client-side pathname (usePathname) as it's always accurate.
-  // The prop is only used as SSR fallback but can be stale (defaults to /dashboard).
   const pathname = pathnameFromHook ?? pathnameProp ?? "/dashboard";
   const appName =
     systemIdentity?.namaSistem ??
     process.env.NEXT_PUBLIC_APP_NAME ??
     APP_BRAND_NAME;
   const logoUrl = systemIdentity?.logoUrl ?? "/iai-logo.png";
-  
+
   const userCapabilityList = userCapabilities ?? EMPTY_CAPABILITIES;
   const capabilitySet = useMemo(
     () => new Set(userCapabilityList),
     [userCapabilityList],
   );
 
-  // Filter section + item berdasarkan role
+  // Filter section + item berdasarkan role & capability
   const visibleSections = useMemo(
     () =>
       navigationSections
@@ -116,38 +178,73 @@ export function Sidebar({
     [capabilitySet, isSuperAdmin, userRole],
   );
 
-  // Tier 1 Active Section State
-  const [activeSectionTitle, setActiveSectionTitle] = useState<string | null>(() => {
-    // Initialize from pathname to avoid flash on refresh
-    return (
-      findActiveSectionTitle(visibleSections, pathname) ??
-      visibleSections[0]?.title ??
-      null
-    );
-  });
+  // Kelompokkan section ke cluster visual agar navigasi terstruktur
+  const clusteredSections = useMemo(() => {
+    const sectionMap = new Map(visibleSections.map((s) => [s.title, s]));
+    const assigned = new Set<string>();
+    const clusters: { label: string | null; sections: NavigationSection[] }[] =
+      [];
 
-  // Auto-select active section based on pathname
-  useEffect(() => {
-    const title = findActiveSectionTitle(visibleSections, pathname);
-    if (title) {
-      setActiveSectionTitle(title);
+    for (const cluster of SECTION_CLUSTERS) {
+      const matched = cluster.titles
+        .map((title) => sectionMap.get(title))
+        .filter((s): s is NavigationSection => Boolean(s));
+
+      if (matched.length > 0) {
+        matched.forEach((s) => assigned.add(s.title));
+        clusters.push({ label: cluster.label, sections: matched });
+      }
     }
-  }, [pathname, visibleSections]);
 
-  const activeSection = visibleSections.find((s) => s.title === activeSectionTitle) || visibleSections[0];
+    // Fallback jika ada section baru yang belum masuk SECTION_CLUSTERS
+    const unassigned = visibleSections.filter((s) => !assigned.has(s.title));
+    if (unassigned.length > 0) {
+      clusters.push({ label: "Lainnya", sections: unassigned });
+    }
 
+    return clusters;
+  }, [visibleSections]);
+
+  const activeMatch = useMemo(
+    () => findActiveMatch(visibleSections, pathname),
+    [visibleSections, pathname],
+  );
+
+  const [openSections, setOpenSections] = useState<Record<string, boolean>>(
+    () => {
+      const initialTitle =
+        activeMatch.sectionTitle ?? visibleSections[0]?.title ?? null;
+      return initialTitle ? { [initialTitle]: true } : {};
+    },
+  );
+
+  // Auto-buka section aktif ketika berpindah halaman
+  useEffect(() => {
+    if (activeMatch.sectionTitle) {
+      setOpenSections((prev) =>
+        prev[activeMatch.sectionTitle!]
+          ? prev
+          : { ...prev, [activeMatch.sectionTitle!]: true },
+      );
+    }
+  }, [activeMatch.sectionTitle]);
+
+  // Baca state collapse dari localStorage tanpa menyebabkan null flicker
   useEffect(() => {
     try {
-      setDesktopCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === "1");
+      const saved = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY);
+      if (saved === "1") {
+        setDesktopCollapsed(true);
+      }
     } catch {
-      setDesktopCollapsed(false);
+      // ignore
     } finally {
-      setHasLoadedCollapsedState(true);
+      hasLoadedCollapsedRef.current = true;
     }
   }, []);
 
   useEffect(() => {
-    if (!hasLoadedCollapsedState) return;
+    if (!hasLoadedCollapsedRef.current) return;
     try {
       if (desktopCollapsed) {
         window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, "1");
@@ -157,219 +254,648 @@ export function Sidebar({
     } catch {
       // ignore
     }
-  }, [desktopCollapsed, hasLoadedCollapsedState]);
+  }, [desktopCollapsed]);
 
-  if (!hasLoadedCollapsedState) return null;
+  // Tutup flyout saat berpindah rute, expand, atau tekan Escape
+  useEffect(() => {
+    setFlyout(null);
+  }, [pathname, desktopCollapsed]);
+
+  useEffect(() => {
+    if (!flyout) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFlyout(null);
+    };
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [flyout]);
+
+  const cancelFlyoutClose = useCallback(() => {
+    if (flyoutCloseTimerRef.current) {
+      clearTimeout(flyoutCloseTimerRef.current);
+      flyoutCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleFlyoutClose = useCallback(() => {
+    cancelFlyoutClose();
+    flyoutCloseTimerRef.current = setTimeout(() => {
+      setFlyout(null);
+    }, 150);
+  }, [cancelFlyoutClose]);
+
+  const openFlyoutFor = useCallback(
+    (section: NavigationSection, triggerEl: HTMLElement) => {
+      cancelFlyoutClose();
+      const rect = triggerEl.getBoundingClientRect();
+      // Estimasi tinggi flyout agar tidak keluar dari batas bawah layar
+      const estimatedHeight = Math.min(section.items.length * 40 + 72, 420);
+      const maxTop = Math.max(12, window.innerHeight - estimatedHeight - 16);
+      const top = Math.min(Math.max(12, rect.top - 8), maxTop);
+      setFlyout({ section, top });
+    },
+    [cancelFlyoutClose],
+  );
+
+  const toggleSection = useCallback((title: string) => {
+    setOpenSections((prev) => ({ ...prev, [title]: !prev[title] }));
+  }, []);
 
   return (
     <>
-      {/* DESKTOP SIDEBAR - DUAL TIER */}
-      <aside className="relative sticky top-0 hidden h-screen shrink-0 border-r border-border bg-card lg:flex">
-        <div
-          className="flex h-full transition-[width] duration-300 ease-in-out"
-          style={{
-            width: desktopCollapsed
-              ? MODULE_STRIP_WIDTH
-              : MODULE_STRIP_WIDTH + SUBMENU_PANEL_WIDTH,
-          }}
-        >
-          {/* TIER 1: Module Strip */}
-          <div className="z-10 flex w-[76px] shrink-0 flex-col items-center border-r border-sidebar-accent/30 bg-sidebar-bg pt-4 pb-14 backdrop-blur-xl">
-            {/* Logo */}
+      {/* DESKTOP SIDEBAR — IMMERSIVE INSET RAIL & SMART ACCORDION */}
+      <aside
+        className="sticky top-0 z-20 hidden h-screen shrink-0 select-none bg-sidebar-bg text-sidebar-foreground transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex lg:flex-col"
+        style={{ width: desktopCollapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH }}
+      >
+        <TooltipProvider delayDuration={180}>
+          {/* Brand Header */}
+          <div
+            className={cn(
+              "flex h-16 shrink-0 items-center",
+              desktopCollapsed
+                ? "justify-center px-2"
+                : "justify-between px-4",
+            )}
+          >
             <Link
               href="/dashboard"
               title={`${appName} — Dashboard`}
               className={cn(
-                "mb-5 flex h-11 w-12 shrink-0 items-center justify-center overflow-hidden rounded-2xl transition-transform hover:scale-105",
-                logoUrl
-                  ? "border border-border/80 bg-white p-1 shadow-xs ring-1 ring-primary/10"
-                  : "bg-primary text-primary-foreground shadow-sm",
+                "group flex items-center gap-2.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                desktopCollapsed && "justify-center",
               )}
             >
-              {logoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={logoUrl}
-                  alt={appName}
-                  className="h-full w-full scale-125 object-contain"
-                />
-              ) : (
-                <Landmark className="h-5 w-5" />
+              <div
+                className={cn(
+                  "flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl transition-transform duration-200 group-hover:scale-105",
+                  logoUrl
+                    ? "border border-sidebar-foreground/10 bg-white p-1 shadow-xs"
+                    : "bg-primary text-primary-foreground shadow-sm",
+                )}
+              >
+                {logoUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={logoUrl}
+                    alt={appName}
+                    className="h-full w-full scale-110 object-contain"
+                  />
+                ) : (
+                  <Landmark className="h-4.5 w-4.5" />
+                )}
+              </div>
+
+              {!desktopCollapsed && (
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-outfit text-[15px] font-semibold tracking-tight text-sidebar-foreground">
+                      {appName}
+                    </span>
+                  </div>
+                  <p className="truncate text-[11px] leading-tight text-sidebar-foreground/55">
+                    IAI Jakarta
+                  </p>
+                </div>
               )}
             </Link>
 
-            <div className="mb-3 h-px w-8 bg-border/70" />
-
-            {/* Icons List */}
-            <div className="no-scrollbar flex w-full flex-1 flex-col items-center gap-2 overflow-y-auto px-2.5">
-              {visibleSections.map((section) => {
-                const isActive = section.title === activeSectionTitle;
-                return (
+            {!desktopCollapsed && (
+              <Tooltip>
+                <TooltipTrigger asChild>
                   <button
-                    key={section.title}
-                    onClick={() => {
-                      setActiveSectionTitle(section.title);
-                      if (desktopCollapsed) setDesktopCollapsed(false);
-                    }}
-                    className={cn(
-                      "group relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-all duration-200 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar-bg focus-visible:outline-none",
-                      isActive
-                        ? "bg-primary text-white shadow-sm shadow-primary/25"
-                        : "text-sidebar-foreground/55 hover:bg-sidebar-accent/40 hover:text-sidebar-foreground",
-                    )}
-                    title={section.title}
-                    aria-label={section.title}
-                    aria-current={isActive ? "true" : undefined}
+                    type="button"
+                    onClick={() => setDesktopCollapsed(true)}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sidebar-foreground/50 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="Perkecil sidebar"
                   >
-                    <section.icon
-                      className="h-[19px] w-[19px]"
-                      strokeWidth={isActive ? 2.4 : 1.9}
-                    />
+                    <PanelLeftClose className="h-4 w-4" />
                   </button>
-                );
-              })}
-            </div>
-
-            {/* Expand Button when collapsed */}
-            {desktopCollapsed && (
-              <div className="mt-3 px-2.5">
-                <button
-                  onClick={() => setDesktopCollapsed(false)}
-                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-card text-primary shadow-xs ring-1 ring-border transition-colors hover:bg-primary hover:text-white"
-                  title="Tampilkan sub-menu"
-                  aria-label="Tampilkan sub-menu"
-                >
-                  <PanelLeftOpen className="h-4 w-4" />
-                </button>
-              </div>
+                </TooltipTrigger>
+                <TooltipContent side="right" className="text-xs">
+                  Perkecil sidebar
+                </TooltipContent>
+              </Tooltip>
             )}
           </div>
 
-          {/* TIER 2: Sub-menu Panel */}
-          <AnimatePresence initial={false}>
-            {!desktopCollapsed && (
-              <motion.div
-                initial={{ width: 0, opacity: 0 }}
-                animate={{ width: SUBMENU_PANEL_WIDTH, opacity: 1 }}
-                exit={{ width: 0, opacity: 0 }}
-                transition={{ duration: 0.3, ease: "easeInOut" }}
-                className="z-0 flex h-full flex-col overflow-hidden bg-sidebar-bg"
-              >
-                <div className="flex h-full w-[220px] flex-col">
-                  <div className="flex items-center justify-between px-5 py-4">
-                    <h2 className="font-outfit text-lg font-semibold tracking-tight text-sidebar-foreground">
-                      {activeSection?.title}
-                    </h2>
+          {/* Quick Search Trigger (Ctrl+K) */}
+          {onOpenSearch && (
+            <div className={cn("shrink-0 pb-3", desktopCollapsed ? "px-3" : "px-3.5")}>
+              {desktopCollapsed ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
                     <button
                       type="button"
-                      onClick={() => setDesktopCollapsed(true)}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-sidebar-foreground/45 transition-colors hover:bg-sidebar-accent/40 hover:text-sidebar-foreground"
-                      title="Sembunyikan sub-menu"
-                      aria-label="Sembunyikan sub-menu"
+                      onClick={onOpenSearch}
+                      className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-sidebar-foreground/10 bg-sidebar-accent/55 text-sidebar-foreground/70 transition-all hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label="Cari cepat (Ctrl+K)"
                     >
-                      <PanelLeftClose className="h-4 w-4" />
+                      <Search className="h-4 w-4" />
                     </button>
-                  </div>
-                  <nav className="flex-1 overflow-y-auto px-4 pb-5">
-                    <ul className="space-y-1">
-                      {(() => {
-                        // Compute best matching item once (longest href match)
-                        const matchingItems = (activeSection?.items ?? []).filter(
-                          (i) => i.active && (pathname === i.href || pathname.startsWith(`${i.href}/`))
-                        );
-                        const bestMatchHref = [...matchingItems].sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null;
+                  </TooltipTrigger>
+                  <TooltipContent side="right" className="text-xs">
+                    Cari cepat (Ctrl+K)
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenSearch}
+                  className="group flex w-full items-center gap-2.5 rounded-xl border border-sidebar-foreground/10 bg-sidebar-accent/50 px-3 py-2 text-left text-xs text-sidebar-foreground/60 transition-all hover:border-sidebar-foreground/20 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <Search className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/50 transition-colors group-hover:text-sidebar-foreground" />
+                  <span className="flex-1 truncate">Cari cepat...</span>
+                  <kbd className="rounded-md border border-sidebar-foreground/15 bg-sidebar-bg/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sidebar-foreground/60">
+                    Ctrl K
+                  </kbd>
+                </button>
+              )}
+            </div>
+          )}
 
-                        let lastGroup: string | undefined;
-                        return activeSection?.items.map((item) => {
-                          const isActive = bestMatchHref !== null && bestMatchHref === item.href;
-                          const unreadCount =
-                            (item.href === "/disposisi" ? unreadDisposisiCount : 0) +
-                            (item.href === "/pengumuman" ? unreadAnnouncementCount : 0);
-
-                          // Render group separator if group changed
-                          const showGroupLabel = item.group && item.group !== lastGroup;
-                          if (item.group) lastGroup = item.group;
-
-                        if (!item.active) {
-                          return (
-                            <li key={item.href}>
-                              {showGroupLabel && (
-                                <p className="mb-0.5 mt-2 px-4 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground first:mt-0">
-                                  {item.group}
-                                </p>
-                              )}
-                              <div className="flex items-center gap-3 rounded-2xl px-4 py-2.5 text-sm text-muted-foreground opacity-80">
-                                <item.icon className="h-[18px] w-[18px]" strokeWidth={2} />
-                                <span className="flex-1 font-normal">{item.label}</span>
-                                <LockKeyhole className="h-3.5 w-3.5" />
-                              </div>
-                            </li>
-                          );
-                        }
-
-                        return (
-                          <li key={item.href}>
-                              {showGroupLabel && (
-                                <p className="mb-0.5 mt-2 px-4 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground first:mt-0">
-                                  {item.group}
-                                </p>
-                              )}
-                            <Link
-                              href={item.href}
-                              aria-current={isActive ? "page" : undefined}
-                              className={cn(
-                                "group flex items-center gap-3 rounded-2xl px-4 py-2.5 text-sm font-normal transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-sidebar-bg",
-                                isActive
-                                  ? "bg-muted/80 font-medium text-primary"
-                                  : "text-sidebar-foreground/70 hover:bg-sidebar-accent/20 hover:text-sidebar-foreground"
-                              )}
-                            >
-                              <item.icon
-                                className={cn(
-                                  "h-[18px] w-[18px] transition-transform group-hover:scale-110",
-                                  isActive ? "text-primary" : "text-muted-foreground"
-                                )}
-                                strokeWidth={isActive ? 2.5 : 2}
-                              />
-                              <span className="flex-1">{item.label}</span>
-                              {unreadCount > 0 && (
-                                <Badge
-                                  variant={isActive ? "default" : "secondary"}
-                                  className={cn(
-                                    "rounded-full px-1.5 h-5 min-w-5 flex items-center justify-center text-[10px]",
-                                    isActive ? "bg-primary text-white" : ""
-                                  )}
-                                >
-                                  {unreadCount > 99 ? "99+" : unreadCount}
-                                </Badge>
-                              )}
-                            </Link>
-                          </li>
-                        );
-                      });
-                      })()}
-                    </ul>
-                  </nav>
-                  
-                  {/* Footer Identitas Sistem */}
-                  <div className="mt-auto border-t border-sidebar-accent/20 px-5 py-3.5">
-                    <div className="flex items-center justify-between text-xs text-sidebar-foreground/60">
-                      <span className="truncate font-medium text-sidebar-foreground/80">
-                        {appName}
-                      </span>
-                      <span className="font-mono text-[11px]">IAI Jakarta</span>
-                    </div>
-                    <p className="mt-0.5 truncate text-[11px] text-sidebar-foreground/50">
-                      {APP_BRAND_DESCRIPTION}
-                    </p>
-                  </div>
-
-                </div>
-              </motion.div>
+          {/* Main Scrollable Navigation */}
+          <nav
+            aria-label="Navigasi utama"
+            className={cn(
+              "no-scrollbar flex-1 overflow-y-auto pb-4",
+              desktopCollapsed ? "px-2.5" : "px-3",
             )}
-          </AnimatePresence>
-        </div>
+          >
+            {clusteredSections.map((cluster, clusterIdx) => (
+              <div
+                key={cluster.label ?? `cluster-${clusterIdx}`}
+                className={cn(clusterIdx > 0 && "mt-4")}
+              >
+                {/* Cluster Header / Divider */}
+                {cluster.label &&
+                  (desktopCollapsed ? (
+                    <div className="mx-auto my-2.5 h-px w-7 bg-sidebar-foreground/12" />
+                  ) : (
+                    <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-sidebar-foreground/45">
+                      {cluster.label}
+                    </p>
+                  ))}
+
+                <div className="space-y-1">
+                  {cluster.sections.map((section) => {
+                    const isSectionActive =
+                      activeMatch.sectionTitle === section.title;
+                    const sectionUnread = getSectionUnreadCount(
+                      section,
+                      unreadDisposisiCount,
+                      unreadAnnouncementCount,
+                    );
+                    const isSingleItem = section.items.length === 1;
+                    const singleItem = isSingleItem ? section.items[0] : null;
+
+                    // ── COLLAPSED MODE (Slim Icon Rail + Hover Flyout) ──
+                    if (desktopCollapsed) {
+                      if (singleItem && singleItem.active) {
+                        const isItemActive =
+                          isSectionActive &&
+                          activeMatch.href === singleItem.href;
+                        return (
+                          <Tooltip key={section.title}>
+                            <TooltipTrigger asChild>
+                              <Link
+                                href={singleItem.href}
+                                aria-label={singleItem.label}
+                                aria-current={isItemActive ? "page" : undefined}
+                                onMouseEnter={scheduleFlyoutClose}
+                                className={cn(
+                                  "relative mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                  isItemActive
+                                    ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
+                                    : "text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                                )}
+                              >
+                                <section.icon
+                                  className="h-[19px] w-[19px]"
+                                  strokeWidth={isItemActive ? 2.3 : 1.9}
+                                />
+                                {sectionUnread > 0 && (
+                                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-destructive ring-2 ring-sidebar-bg" />
+                                )}
+                              </Link>
+                            </TooltipTrigger>
+                            <TooltipContent side="right" className="text-xs">
+                              {singleItem.label}
+                            </TooltipContent>
+                          </Tooltip>
+                        );
+                      }
+
+                      const isFlyoutOpen =
+                        flyout?.section.title === section.title;
+
+                      return (
+                        <button
+                          key={section.title}
+                          type="button"
+                          onMouseEnter={(e) =>
+                            openFlyoutFor(section, e.currentTarget)
+                          }
+                          onMouseLeave={scheduleFlyoutClose}
+                          onClick={(e) =>
+                            openFlyoutFor(section, e.currentTarget)
+                          }
+                          aria-label={section.title}
+                          aria-expanded={isFlyoutOpen}
+                          className={cn(
+                            "relative mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            isSectionActive
+                              ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
+                              : isFlyoutOpen
+                                ? "bg-sidebar-accent text-sidebar-foreground"
+                                : "text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                          )}
+                        >
+                          <section.icon
+                            className="h-[19px] w-[19px]"
+                            strokeWidth={isSectionActive ? 2.3 : 1.9}
+                          />
+                          {sectionUnread > 0 && (
+                            <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-destructive ring-2 ring-sidebar-bg" />
+                          )}
+                        </button>
+                      );
+                    }
+
+                    // ── EXPANDED MODE: Single-Item Direct Link ──
+                    if (singleItem) {
+                      const isItemActive =
+                        isSectionActive && activeMatch.href === singleItem.href;
+
+                      if (!singleItem.active) {
+                        return (
+                          <div
+                            key={section.title}
+                            className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] text-sidebar-foreground/45"
+                          >
+                            <singleItem.icon className="h-4 w-4 shrink-0" />
+                            <span className="flex-1 truncate">
+                              {singleItem.label}
+                            </span>
+                            <LockKeyhole className="h-3.5 w-3.5 shrink-0" />
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <Link
+                          key={section.title}
+                          href={singleItem.href}
+                          aria-current={isItemActive ? "page" : undefined}
+                          className={cn(
+                            "group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            isItemActive
+                              ? "font-medium text-primary-foreground"
+                              : "font-medium text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
+                          )}
+                        >
+                          {isItemActive && (
+                            <motion.span
+                              layoutId="sidebar-active-pill"
+                              transition={{
+                                type: "spring",
+                                stiffness: 380,
+                                damping: 32,
+                              }}
+                              className="absolute inset-0 rounded-xl bg-primary shadow-sm shadow-primary/25"
+                            />
+                          )}
+                          <singleItem.icon
+                            className={cn(
+                              "relative z-10 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105",
+                              isItemActive
+                                ? "text-primary-foreground"
+                                : "text-sidebar-foreground/55 group-hover:text-sidebar-foreground",
+                            )}
+                            strokeWidth={isItemActive ? 2.3 : 1.9}
+                          />
+                          <span className="relative z-10 flex-1 truncate">
+                            {singleItem.label}
+                          </span>
+                          {sectionUnread > 0 && (
+                            <Badge
+                              variant={isItemActive ? "secondary" : "default"}
+                              className="relative z-10 flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[10px]"
+                            >
+                              {sectionUnread > 99 ? "99+" : sectionUnread}
+                            </Badge>
+                          )}
+                        </Link>
+                      );
+                    }
+
+                    // ── EXPANDED MODE: Smart Accordion Section ──
+                    const isOpen = Boolean(openSections[section.title]);
+
+                    return (
+                      <div key={section.title}>
+                        <button
+                          type="button"
+                          onClick={() => toggleSection(section.title)}
+                          aria-expanded={isOpen}
+                          className={cn(
+                            "group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13.5px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                            isSectionActive
+                              ? "font-semibold text-sidebar-foreground"
+                              : "font-medium text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
+                          )}
+                        >
+                          <section.icon
+                            className={cn(
+                              "h-4 w-4 shrink-0 transition-colors",
+                              isSectionActive
+                                ? "text-primary"
+                                : "text-sidebar-foreground/55 group-hover:text-sidebar-foreground",
+                            )}
+                            strokeWidth={isSectionActive ? 2.3 : 1.9}
+                          />
+                          <span className="flex-1 truncate">
+                            {section.title}
+                          </span>
+
+                          {!isOpen && sectionUnread > 0 && (
+                            <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-primary px-1.5 text-[10px] font-semibold text-primary-foreground">
+                              {sectionUnread > 99 ? "99+" : sectionUnread}
+                            </span>
+                          )}
+
+                          <ChevronDown
+                            className={cn(
+                              "h-3.5 w-3.5 shrink-0 text-sidebar-foreground/45 transition-transform duration-200",
+                              isOpen && "rotate-180 text-sidebar-foreground/70",
+                            )}
+                          />
+                        </button>
+
+                        <AnimatePresence initial={false}>
+                          {isOpen && (
+                            <motion.div
+                              initial={{ height: 0, opacity: 0 }}
+                              animate={{ height: "auto", opacity: 1 }}
+                              exit={{ height: 0, opacity: 0 }}
+                              transition={{
+                                duration: 0.22,
+                                ease: [0.22, 1, 0.36, 1],
+                              }}
+                              className="overflow-hidden"
+                            >
+                              <ul className="ml-4 mt-1 space-y-0.5 border-l border-sidebar-foreground/12 pb-1.5 pl-2.5">
+                                {(() => {
+                                  let lastGroup: string | undefined;
+                                  return section.items.map((item) => {
+                                    const isItemActive =
+                                      isSectionActive &&
+                                      activeMatch.href === item.href;
+                                    const unreadCount = getItemUnreadCount(
+                                      item.href,
+                                      unreadDisposisiCount,
+                                      unreadAnnouncementCount,
+                                    );
+                                    const showGroupLabel =
+                                      item.group && item.group !== lastGroup;
+                                    if (item.group) lastGroup = item.group;
+
+                                    if (!item.active) {
+                                      return (
+                                        <li key={item.href}>
+                                          {showGroupLabel && (
+                                            <p className="mb-1 mt-2.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/40 first:mt-1">
+                                              {item.group}
+                                            </p>
+                                          )}
+                                          <div className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-sidebar-foreground/40">
+                                            <item.icon className="h-3.5 w-3.5 shrink-0" />
+                                            <span className="flex-1 truncate">
+                                              {item.label}
+                                            </span>
+                                            <LockKeyhole className="h-3 w-3 shrink-0" />
+                                          </div>
+                                        </li>
+                                      );
+                                    }
+
+                                    return (
+                                      <li key={item.href}>
+                                        {showGroupLabel && (
+                                          <p className="mb-1 mt-2.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/40 first:mt-1">
+                                            {item.group}
+                                          </p>
+                                        )}
+                                        <Link
+                                          href={item.href}
+                                          aria-current={
+                                            isItemActive ? "page" : undefined
+                                          }
+                                          className={cn(
+                                            "group relative flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                            isItemActive
+                                              ? "font-medium text-primary-foreground"
+                                              : "text-sidebar-foreground/70 hover:bg-sidebar-accent/65 hover:text-sidebar-foreground",
+                                          )}
+                                        >
+                                          {isItemActive && (
+                                            <motion.span
+                                              layoutId="sidebar-active-pill"
+                                              transition={{
+                                                type: "spring",
+                                                stiffness: 380,
+                                                damping: 32,
+                                              }}
+                                              className="absolute inset-0 rounded-xl bg-primary shadow-sm shadow-primary/25"
+                                            />
+                                          )}
+                                          <item.icon
+                                            className={cn(
+                                              "relative z-10 h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:scale-105",
+                                              isItemActive
+                                                ? "text-primary-foreground"
+                                                : "text-sidebar-foreground/50 group-hover:text-sidebar-foreground",
+                                            )}
+                                            strokeWidth={
+                                              isItemActive ? 2.3 : 1.9
+                                            }
+                                          />
+                                          <span className="relative z-10 flex-1 truncate">
+                                            {item.label}
+                                          </span>
+                                          {unreadCount > 0 && (
+                                            <span
+                                              className={cn(
+                                                "relative z-10 flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 text-[10px] font-semibold",
+                                                isItemActive
+                                                  ? "bg-primary-foreground/20 text-primary-foreground"
+                                                  : "bg-primary text-primary-foreground",
+                                              )}
+                                            >
+                                              {unreadCount > 99
+                                                ? "99+"
+                                                : unreadCount}
+                                            </span>
+                                          )}
+                                        </Link>
+                                      </li>
+                                    );
+                                  });
+                                })()}
+                              </ul>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </nav>
+
+          {/* Footer */}
+          <div
+            className={cn(
+              "shrink-0 border-t border-sidebar-foreground/10",
+              desktopCollapsed ? "p-2.5" : "px-4 py-3",
+            )}
+          >
+            {desktopCollapsed ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    onClick={() => setDesktopCollapsed(false)}
+                    className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-sidebar-foreground/10 bg-sidebar-accent/55 text-sidebar-foreground/75 transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label="Perlebar sidebar"
+                  >
+                    <PanelLeftOpen className="h-4 w-4" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent side="right" className="text-xs">
+                  Perlebar sidebar
+                </TooltipContent>
+              </Tooltip>
+            ) : (
+              <div className="flex items-center justify-between text-[11px] text-sidebar-foreground/55">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500/90 shadow-[0_0_6px_rgba(16,185,129,0.5)]" />
+                  <span className="truncate font-medium text-sidebar-foreground/75">
+                    {appName} Workspace
+                  </span>
+                </div>
+                <span className="shrink-0 font-mono text-[10px] opacity-75">
+                  IAI JKT
+                </span>
+              </div>
+            )}
+          </div>
+        </TooltipProvider>
       </aside>
+
+      {/* FLOATING HOVER-FLYOUT PANEL (Collapsed Desktop Mode) */}
+      <AnimatePresence>
+        {desktopCollapsed && flyout && (
+          <motion.div
+            key={flyout.section.title}
+            initial={{ opacity: 0, x: -8, scale: 0.98 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -6, scale: 0.98 }}
+            transition={{ duration: 0.16, ease: "easeOut" }}
+            onMouseEnter={cancelFlyoutClose}
+            onMouseLeave={scheduleFlyoutClose}
+            style={{ top: flyout.top, left: COLLAPSED_WIDTH + 6 }}
+            className="fixed z-50 hidden max-h-[calc(100vh-24px)] w-60 flex-col overflow-hidden rounded-2xl border border-border/80 bg-popover/95 p-2 text-popover-foreground shadow-xl backdrop-blur-xl lg:flex"
+          >
+            <div className="flex items-center justify-between border-b border-border/60 px-2.5 pb-2 pt-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <flyout.section.icon className="h-4 w-4 shrink-0 text-primary" />
+                <span className="truncate font-outfit text-sm font-semibold text-foreground">
+                  {flyout.section.title}
+                </span>
+              </div>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" />
+            </div>
+
+            <ul className="no-scrollbar mt-1.5 flex-1 space-y-0.5 overflow-y-auto">
+              {(() => {
+                let lastGroup: string | undefined;
+                return flyout.section.items.map((item: NavigationItem) => {
+                  const isItemActive =
+                    activeMatch.sectionTitle === flyout.section.title &&
+                    activeMatch.href === item.href;
+                  const unreadCount = getItemUnreadCount(
+                    item.href,
+                    unreadDisposisiCount,
+                    unreadAnnouncementCount,
+                  );
+                  const showGroupLabel =
+                    item.group && item.group !== lastGroup;
+                  if (item.group) lastGroup = item.group;
+
+                  if (!item.active) {
+                    return (
+                      <li key={item.href}>
+                        {showGroupLabel && (
+                          <p className="mb-0.5 mt-2 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground first:mt-0.5">
+                            {item.group}
+                          </p>
+                        )}
+                        <div className="flex items-center gap-2 rounded-xl px-2.5 py-2 text-xs text-muted-foreground/60">
+                          <item.icon className="h-3.5 w-3.5 shrink-0" />
+                          <span className="flex-1 truncate">{item.label}</span>
+                          <LockKeyhole className="h-3 w-3 shrink-0" />
+                        </div>
+                      </li>
+                    );
+                  }
+
+                  return (
+                    <li key={item.href}>
+                      {showGroupLabel && (
+                        <p className="mb-0.5 mt-2 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground first:mt-0.5">
+                          {item.group}
+                        </p>
+                      )}
+                      <Link
+                        href={item.href}
+                        onClick={() => setFlyout(null)}
+                        aria-current={isItemActive ? "page" : undefined}
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13px] transition-colors",
+                          isItemActive
+                            ? "bg-primary font-medium text-primary-foreground shadow-xs"
+                            : "text-foreground/80 hover:bg-muted hover:text-foreground",
+                        )}
+                      >
+                        <item.icon
+                          className={cn(
+                            "h-3.5 w-3.5 shrink-0",
+                            isItemActive
+                              ? "text-primary-foreground"
+                              : "text-muted-foreground",
+                          )}
+                          strokeWidth={isItemActive ? 2.3 : 1.9}
+                        />
+                        <span className="flex-1 truncate">{item.label}</span>
+                        {unreadCount > 0 && (
+                          <Badge
+                            variant={isItemActive ? "secondary" : "default"}
+                            className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 text-[10px]"
+                          >
+                            {unreadCount > 99 ? "99+" : unreadCount}
+                          </Badge>
+                        )}
+                      </Link>
+                    </li>
+                  );
+                });
+              })()}
+            </ul>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* MOBILE DRAWER */}
       <Drawer open={mobileOpen} onOpenChange={onMobileOpenChange}>
@@ -381,7 +907,7 @@ export function Sidebar({
               <div className="flex items-center gap-2.5">
                 <div
                   className={cn(
-                    "flex h-8 w-9 items-center justify-center overflow-hidden rounded-xl",
+                    "flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl",
                     logoUrl
                       ? "border border-border/80 bg-white p-0.5 shadow-2xs"
                       : "bg-primary text-primary-foreground",
@@ -389,34 +915,63 @@ export function Sidebar({
                 >
                   {logoUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={logoUrl} alt={appName} className="h-full w-full scale-125 object-contain" />
+                    <img
+                      src={logoUrl}
+                      alt={appName}
+                      className="h-full w-full scale-110 object-contain"
+                    />
                   ) : (
                     <Landmark className="h-4 w-4" />
                   )}
                 </div>
-                <span className="font-outfit text-sm font-medium text-foreground">{appName}</span>
+                <div className="min-w-0">
+                  <p className="truncate font-outfit text-sm font-semibold text-foreground">
+                    {appName}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    IAI Jakarta
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={() => onMobileOpenChange?.(false)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 aria-label="Tutup navigasi"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
+            {/* Quick Search on Mobile */}
+            {onOpenSearch && (
+              <div className="border-b border-border/50 px-3 py-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onMobileOpenChange?.(false);
+                    onOpenSearch();
+                  }}
+                  className="flex w-full items-center gap-2 rounded-xl border border-border/80 bg-muted/50 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  <span>Cari surat, disposisi, atau menu...</span>
+                </button>
+              </div>
+            )}
+
             {/* Collapsible Sections */}
             <nav className="flex-1 overflow-y-auto py-3">
               {visibleSections.map((section) => {
-                const sectionHasActiveItem = section.items.some(
-                  (i) => i.active && (pathname === i.href || pathname.startsWith(`${i.href}/`))
-                );
+                const sectionHasActiveItem =
+                  activeMatch.sectionTitle === section.title;
                 return (
                   <MobileNavSection
                     key={section.title}
                     section={section}
-                    pathname={pathname}
+                    activeHref={
+                      sectionHasActiveItem ? activeMatch.href : null
+                    }
                     defaultOpen={sectionHasActiveItem}
                     unreadDisposisiCount={unreadDisposisiCount}
                     unreadAnnouncementCount={unreadAnnouncementCount}
@@ -429,11 +984,13 @@ export function Sidebar({
             {/* Footer */}
             <div className="border-t border-border/60 px-4 py-3">
               <div className="flex items-center gap-2.5 rounded-xl bg-muted/50 px-3 py-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-primary-foreground text-xs font-medium">
+                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-xs font-medium text-primary-foreground">
                   {userRole?.charAt(0).toUpperCase() || "A"}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-foreground truncate capitalize">{userRole || "Administrator"}</p>
+                  <p className="truncate text-xs font-medium capitalize text-foreground">
+                    {userRole || "Administrator"}
+                  </p>
                 </div>
               </div>
             </div>
@@ -448,7 +1005,7 @@ export function Sidebar({
 
 interface MobileNavSectionProps {
   section: NavigationSection;
-  pathname: string;
+  activeHref: string | null;
   defaultOpen: boolean;
   unreadDisposisiCount: number;
   unreadAnnouncementCount: number;
@@ -457,22 +1014,59 @@ interface MobileNavSectionProps {
 
 function MobileNavSection({
   section,
-  pathname,
+  activeHref,
   defaultOpen,
   unreadDisposisiCount,
   unreadAnnouncementCount,
   onNavigate,
 }: MobileNavSectionProps) {
   const [open, setOpen] = useState(defaultOpen);
-
-  // Compute best matching item for active state
-  const matchingItems = section.items.filter(
-    (i) => i.active && (pathname === i.href || pathname.startsWith(`${i.href}/`))
+  const sectionUnread = getSectionUnreadCount(
+    section,
+    unreadDisposisiCount,
+    unreadAnnouncementCount,
   );
-  const bestMatchHref = [...matchingItems].sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null;
+
+  // Direct link jika hanya 1 item
+  if (section.items.length === 1 && section.items[0]?.active) {
+    const item = section.items[0];
+    const isActive = activeHref === item.href;
+    return (
+      <div className="px-2 py-0.5">
+        <Link
+          href={item.href}
+          onClick={onNavigate}
+          aria-current={isActive ? "page" : undefined}
+          className={cn(
+            "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
+            isActive
+              ? "bg-primary text-primary-foreground shadow-xs"
+              : "text-foreground/80 hover:bg-muted/50 hover:text-foreground",
+          )}
+        >
+          <item.icon
+            className={cn(
+              "h-4 w-4 shrink-0",
+              isActive ? "text-primary-foreground" : "text-muted-foreground",
+            )}
+            strokeWidth={isActive ? 2.3 : 1.9}
+          />
+          <span className="flex-1 truncate">{item.label}</span>
+          {sectionUnread > 0 && (
+            <Badge
+              variant={isActive ? "secondary" : "default"}
+              className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 text-[10px]"
+            >
+              {sectionUnread > 99 ? "99+" : sectionUnread}
+            </Badge>
+          )}
+        </Link>
+      </div>
+    );
+  }
 
   return (
-    <div className="px-2">
+    <div className="px-2 py-0.5">
       <button
         type="button"
         onClick={() => setOpen(!open)}
@@ -485,11 +1079,18 @@ function MobileNavSection({
         <section.icon
           className={cn(
             "h-4 w-4 shrink-0",
-            bestMatchHref ? "text-primary" : "text-muted-foreground",
+            activeHref ? "text-primary" : "text-muted-foreground",
           )}
-          strokeWidth={bestMatchHref ? 2.5 : 2}
+          strokeWidth={activeHref ? 2.4 : 2}
         />
-        <span className="flex-1 text-sm font-medium text-foreground">{section.title}</span>
+        <span className="flex-1 text-sm font-medium text-foreground">
+          {section.title}
+        </span>
+        {!open && sectionUnread > 0 && (
+          <Badge className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 text-[10px]">
+            {sectionUnread > 99 ? "99+" : sectionUnread}
+          </Badge>
+        )}
         <ChevronDown
           className={cn(
             "h-3.5 w-3.5 text-muted-foreground transition-transform duration-200",
@@ -499,12 +1100,14 @@ function MobileNavSection({
       </button>
 
       {open && (
-        <ul className="mt-1 space-y-0.5 pb-2 pl-3">
+        <ul className="ml-4 mt-1 space-y-0.5 border-l border-border/70 pb-2 pl-2.5">
           {section.items.map((item) => {
-            const isActive = bestMatchHref === item.href;
-            const unreadCount =
-              (item.href === "/disposisi" ? unreadDisposisiCount : 0) +
-              (item.href === "/pengumuman" ? unreadAnnouncementCount : 0);
+            const isActive = activeHref === item.href;
+            const unreadCount = getItemUnreadCount(
+              item.href,
+              unreadDisposisiCount,
+              unreadAnnouncementCount,
+            );
 
             if (!item.active) {
               return (
@@ -528,22 +1131,24 @@ function MobileNavSection({
                     "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     isActive
-                      ? "bg-primary/10 font-medium text-primary"
-                      : "text-foreground/70 hover:bg-muted/50 hover:text-foreground",
+                      ? "bg-primary font-medium text-primary-foreground shadow-xs"
+                      : "text-foreground/75 hover:bg-muted/50 hover:text-foreground",
                   )}
                 >
                   <item.icon
                     className={cn(
                       "h-4 w-4 shrink-0",
-                      isActive ? "text-primary" : "text-muted-foreground",
+                      isActive
+                        ? "text-primary-foreground"
+                        : "text-muted-foreground",
                     )}
-                    strokeWidth={isActive ? 2.5 : 2}
+                    strokeWidth={isActive ? 2.4 : 2}
                   />
                   <span className="flex-1 truncate">{item.label}</span>
                   {unreadCount > 0 && (
                     <Badge
-                      variant={isActive ? "default" : "secondary"}
-                      className="rounded-full px-1.5 h-4.5 min-w-4.5 flex items-center justify-center text-[10px]"
+                      variant={isActive ? "secondary" : "default"}
+                      className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 text-[10px]"
                     >
                       {unreadCount > 99 ? "99+" : unreadCount}
                     </Badge>

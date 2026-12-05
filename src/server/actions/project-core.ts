@@ -51,6 +51,14 @@ export type ProjectSortBy =
   | "progress_desc"
   | "title_asc";
 
+export type ProjectListInsights = {
+  activeCount: number;
+  upcomingCount: number;
+  avgProgress: number;
+  completedCount: number;
+  nonCancelledCount: number;
+};
+
 export type ProjectListResult = {
   rows: ProjectListRow[];
   total: number;
@@ -58,6 +66,7 @@ export type ProjectListResult = {
   pageSize: number;
   totalPages: number;
   statusCounts: Record<ProjectStatus | "all", number>;
+  insights: ProjectListInsights;
 };
 
 export type ProjectDetailRow = ProjectListRow & {
@@ -155,13 +164,30 @@ export async function listProjects(
 
   const baseWhere = baseConditions.length > 0 ? and(...baseConditions) : undefined;
   const where = conditions.length > 0 ? and(...conditions) : undefined;
-  const [totalRow, statusGroupRows, rows] = await Promise.all([
+  const jakartaDateFmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  });
+  const nowJakarta = jakartaDateFmt.format(new Date());
+  const in14DaysJakarta = jakartaDateFmt.format(new Date(Date.now() + 14 * 24 * 60 * 60 * 1000));
+
+  const [totalRow, statusGroupRows, insightRows, rows] = await Promise.all([
     db.select({ total: count() }).from(projects).where(where),
     db
       .select({ status: projects.status, total: count() })
       .from(projects)
       .where(baseWhere)
       .groupBy(projects.status),
+    db
+      .select({
+        upcomingCount: sql<number>`count(*) filter (where ${projects.status} in ('not_started', 'in_progress') and ${projects.startDate} >= ${nowJakarta} and ${projects.startDate} <= ${in14DaysJakarta})`,
+        avgProgress: sql<number>`coalesce(round(avg(${projects.progress}) filter (where ${projects.status} <> 'cancelled')), 0)`,
+        nonCancelledCount: sql<number>`count(*) filter (where ${projects.status} <> 'cancelled')`,
+      })
+      .from(projects)
+      .where(baseWhere),
     db
       .select({
         id: projects.id,
@@ -217,6 +243,7 @@ export async function listProjects(
 
   const hydrated = await attachProjectMeta(rows.map(mapProjectBase));
   const total = Number(totalRow[0]?.total ?? 0);
+  const insight = insightRows[0];
   return {
     rows: hydrated,
     total,
@@ -224,6 +251,13 @@ export async function listProjects(
     pageSize,
     totalPages: Math.max(1, Math.ceil(total / pageSize)),
     statusCounts,
+    insights: {
+      activeCount: statusCounts.in_progress,
+      upcomingCount: Number(insight?.upcomingCount ?? 0),
+      avgProgress: Number(insight?.avgProgress ?? 0),
+      completedCount: statusCounts.completed,
+      nonCancelledCount: Number(insight?.nonCancelledCount ?? 0),
+    },
   };
 }
 
