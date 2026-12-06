@@ -79,7 +79,7 @@ export async function notifyHonorariumStatusTransition(params: {
 
   const actorName = actorRows[0]?.name ?? "System";
   const template = buildHonorariumTransitionText(params.from, params.to);
-  const message = `Batch ${params.documentNumber} ${template.actionText} oleh ${actorName}. Status: ${batchStatusLabel(params.from)} -> ${batchStatusLabel(params.to)}.`;
+  const message = `Batch **${params.documentNumber}** ${template.actionText} oleh **${actorName}** · **${batchStatusLabel(params.from)} → ${batchStatusLabel(params.to)}**`;
 
   await Promise.all(
     targetUserIds.map(async (userId) => {

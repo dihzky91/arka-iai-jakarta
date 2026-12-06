@@ -263,7 +263,7 @@ export async function createComment(projectId: string, data: unknown) {
             userId: member.userId,
             type: "mention",
             title: "Mention Project",
-            message: `${authorName} mention Anda di project ${project?.title ?? "Project"}`,
+            message: `**${authorName}** me-mention Anda di project **${project?.title ?? "Project"}**`,
             entitasId: parsedId,
           }),
         ),

@@ -198,7 +198,7 @@ export async function createProjectTask(projectId: string, data: unknown) {
         userId: parsed.assigneeId,
         type: "project_update",
         title: "Task Di-assign",
-        message: `${authorName} meng-assign task "${row.title}" di project ${project?.title ?? "Project"}`,
+        message: `**${authorName}** menugaskan **"${row.title}"** di project **${project?.title ?? "Project"}**`,
         entitasId: parsedId,
       });
     }
@@ -306,7 +306,7 @@ export async function updateProjectTask(id: string, data: unknown) {
         userId: existing.createdBy,
         type: "project_update",
         title: "Task Selesai",
-        message: `${actorName} menyelesaikan task "${row.title}" di project ${project?.title ?? "Project"}`,
+        message: `**${actorName}** menyelesaikan **"${row.title}"** di project **${project?.title ?? "Project"}**`,
         entitasId: row.projectId,
       });
     }
@@ -325,7 +325,7 @@ export async function updateProjectTask(id: string, data: unknown) {
         userId: parsed.assigneeId,
         type: "project_update",
         title: "Task Di-assign",
-        message: `${authorName} meng-assign task "${row.title}" di project ${project?.title ?? "Project"}`,
+        message: `**${authorName}** menugaskan **"${row.title}"** di project **${project?.title ?? "Project"}**`,
         entitasId: row.projectId,
       });
     }

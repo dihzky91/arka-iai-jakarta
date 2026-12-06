@@ -608,7 +608,7 @@ export async function addProjectMembers(
             userId,
             type: "project_invitation",
             title: "Undangan Project",
-            message: `Anda diundang ke project ${project?.title ?? "Project"} oleh ${actorName}`,
+            message: `**${actorName}** mengundang Anda ke project **${project?.title ?? "Project"}**`,
             entitasId: parsedId,
           }),
         ),

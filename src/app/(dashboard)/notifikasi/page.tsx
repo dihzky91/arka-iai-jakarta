@@ -1,21 +1,26 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { NotifikasiPageClient } from "./NotifikasiPageClient";
-import { getNotifications } from "@/server/actions/notifications";
+import { getNotificationsWithMeta } from "@/server/actions/notifications";
 
 export const metadata: Metadata = {
   title: "Notifikasi | ARKA",
 };
 
 export default async function NotifikasiPage() {
-  const initialData = await getNotifications({ limit: 50 });
+  const initialPage = await getNotificationsWithMeta({ limit: 50, offset: 0 });
 
   return (
     <PageWrapper
       title="Notifikasi"
-      description="Semua notifikasi disposisi, surat, project, dan honorarium Anda."
+      description="Pantau dan tindak lanjuti disposisi, surat, project, dan honorarium Anda."
     >
-      <NotifikasiPageClient initialData={initialData} />
+      <NotifikasiPageClient
+        initialData={initialPage.items}
+        initialTotal={initialPage.total}
+        initialUnreadCount={initialPage.unreadCount}
+        initialHasMore={initialPage.hasMore}
+      />
     </PageWrapper>
   );
 }

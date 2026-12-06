@@ -44,7 +44,53 @@ export async function createNotification(input: NotificationInput): Promise<Noti
   }
 
   revalidatePath("/dashboard");
+  revalidatePath("/notifikasi");
   return result[0];
+}
+
+export interface NotificationsPageResult {
+  items: Notification[];
+  total: number;
+  unreadCount: number;
+  hasMore: boolean;
+}
+
+export async function getNotificationsWithMeta(options?: {
+  limit?: number;
+  offset?: number;
+}): Promise<NotificationsPageResult> {
+  const session = await requireSession();
+  const userId = session.user.id;
+  const limit = options?.limit ?? 50;
+  const offset = options?.offset ?? 0;
+
+  const [items, totalRows, unreadRows] = await Promise.all([
+    db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt))
+      .limit(limit)
+      .offset(offset),
+    db
+      .select({ count: count() })
+      .from(notifications)
+      .where(eq(notifications.userId, userId)),
+    db
+      .select({ count: count() })
+      .from(notifications)
+      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false))),
+  ]);
+
+  const total = totalRows[0]?.count ?? 0;
+  const unreadCount = unreadRows[0]?.count ?? 0;
+
+  return {
+    items,
+    total,
+    unreadCount,
+    hasMore: offset + items.length < total,
+  };
 }
 
 export async function getNotifications(options?: {
@@ -101,6 +147,7 @@ export async function markNotificationAsRead(
     );
 
   revalidatePath("/dashboard");
+  revalidatePath("/notifikasi");
 }
 
 export async function markAllNotificationsAsRead(): Promise<void> {
@@ -116,6 +163,7 @@ export async function markAllNotificationsAsRead(): Promise<void> {
     .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false)));
 
   revalidatePath("/dashboard");
+  revalidatePath("/notifikasi");
 }
 
 export async function deleteNotification(
@@ -131,6 +179,21 @@ export async function deleteNotification(
     );
 
   revalidatePath("/dashboard");
+  revalidatePath("/notifikasi");
+}
+
+export async function deleteReadNotifications(): Promise<number> {
+  const session = await requireSession();
+  const userId = session.user.id;
+
+  const deleted = await db
+    .delete(notifications)
+    .where(and(eq(notifications.userId, userId), eq(notifications.isRead, true)))
+    .returning({ id: notifications.id });
+
+  revalidatePath("/dashboard");
+  revalidatePath("/notifikasi");
+  return deleted.length;
 }
 
 export async function pruneOldNotifications(daysOld: number = 90): Promise<number> {
@@ -182,7 +245,7 @@ export async function notifyDisposisiBaru(
     userId: kepadaUserId,
     type: "disposisi_baru",
     title: "Disposisi Baru",
-    message: `Anda menerima disposisi dari ${dariNama} untuk surat: ${suratPerihal}`,
+    message: `**${dariNama}** mengirim disposisi untuk surat **${suratPerihal}**`,
     entitasType: "disposisi",
     entitasId: disposisiId,
   });
@@ -206,7 +269,7 @@ export async function notifyDisposisiDeadline(
     userId,
     type: "disposisi_deadline",
     title: "Deadline Disposisi Mendekati",
-    message: `Disposisi untuk "${suratPerihal}" akan berakhir dalam ${daysLeft} hari`,
+    message: `Disposisi **"${suratPerihal}"** akan berakhir dalam **${daysLeft} hari**`,
     entitasType: "disposisi",
     entitasId: disposisiId,
   });
@@ -228,7 +291,7 @@ export async function notifySuratKeluarApproval(
       userId: pejabatUserId,
       type: "surat_keluar_approval",
       title: "Persetujuan Surat Keluar",
-      message: `${pengirimNama} meminta persetujuan untuk surat: ${perihal}`,
+      message: `**${pengirimNama}** meminta persetujuan surat **${perihal}**`,
       entitasType: "surat_keluar",
       entitasId: suratId,
     });
@@ -273,7 +336,7 @@ export async function notifySuratKeluarRevisi(
       userId: creatorUserId,
       type: "surat_keluar_revisi",
       title: "Revisi Surat Keluar Diperlukan",
-      message: `${pejabatNama} meminta revisi untuk "${perihal}". Catatan: ${catatan}`,
+      message: `**${pejabatNama}** meminta revisi **"${perihal}"** — ${catatan}`,
       entitasType: "surat_keluar",
       entitasId: suratId,
     });
@@ -317,7 +380,7 @@ export async function notifySuratKeluarSelesai(
       userId: creatorUserId,
       type: "surat_keluar_selesai",
       title: "Surat Keluar Selesai",
-      message: `Surat "${perihal}" telah selesai${nomorSurat ? ` dengan nomor ${nomorSurat}` : ""}`,
+      message: `Surat **"${perihal}"** telah selesai${nomorSurat ? ` dengan nomor **${nomorSurat}**` : ""}`,
       entitasType: "surat_keluar",
       entitasId: suratId,
     });
@@ -370,7 +433,7 @@ export async function notifySuratMasukBaru(
       userId: recipient.id,
       type: "surat_masuk_baru",
       title: "Surat Masuk Baru",
-      message: `Surat masuk baru "${suratPerihal}" dari ${pengirim}`,
+      message: `Surat masuk **"${suratPerihal}"** dari **${pengirim}**`,
       entitasType: "surat_masuk",
       entitasId: suratMasukId,
     });
