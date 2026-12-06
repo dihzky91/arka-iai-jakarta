@@ -129,222 +129,239 @@ export function LoginPageClient({
   const year = new Date().getFullYear();
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
+    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background px-4 py-8">
       {/* Pattern dot halus */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_1px_1px,_hsl(221_83%_53%_/_0.08)_1px,_transparent_0)] bg-[length:22px_22px]"
+        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_1px_1px,_rgba(27,54,126,0.07)_1px,_transparent_0)] bg-[length:24px_24px]"
       />
-      {/* Glow lembut di atas */}
+      {/* Ambient glow bernuansa IAI (navy & aksen merah sangat tipis) */}
       <div
         aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 bg-[radial-gradient(60%_60%_at_50%_0%,_hsl(221_83%_53%_/_0.18),_transparent_70%)]"
+        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-80 bg-[radial-gradient(60%_65%_at_50%_0%,_rgba(27,54,126,0.14),_transparent_72%)]"
+      />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute right-0 bottom-0 -z-10 h-72 w-72 bg-[radial-gradient(circle_at_100%_100%,_rgba(200,29,37,0.05),_transparent_70%)]"
       />
 
       <div className="w-full max-w-[420px]">
-        {/* Brand */}
-        <div className="mb-7 flex flex-col items-center text-center">
-          {systemIdentity.logoUrl ? (
-            <div className="flex h-20 w-32 items-center justify-center overflow-hidden rounded-2xl border border-border/80 bg-white p-1.5 shadow-md shadow-primary/8 ring-1 ring-primary/5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={systemIdentity.logoUrl}
-                alt={appName}
-                className="h-full w-full scale-115 object-contain"
-              />
-            </div>
-          ) : (
-            <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-linear-to-br from-primary to-sky-600 text-primary-foreground shadow-lg shadow-primary/25 ring-1 ring-primary/20">
-              <Building2 className="h-7 w-7" strokeWidth={2.2} />
-              <span className="absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-success text-success-foreground ring-2 ring-background">
-                <ShieldCheck className="h-3 w-3" />
-              </span>
-            </div>
-          )}
-          <h1 className="mt-4 text-xl font-semibold tracking-tight text-foreground">
-            {appName}
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {APP_BRAND_TAGLINE}
-          </p>
-        </div>
+        {/* Card utama dengan header brand terintegrasi */}
+        <div className="overflow-hidden rounded-2xl border border-border/80 bg-card/95 shadow-[0_20px_50px_-14px_rgba(15,23,42,0.10)] ring-1 ring-foreground/[0.02] backdrop-blur-sm">
+          {/* Garis aksen tipis khas warna IAI */}
+          <div
+            aria-hidden
+            className="h-1 w-full bg-linear-to-r from-[#1B367E] via-[#2B54B5] to-[#C81D25]"
+          />
 
-        {/* Card */}
-        <div className="rounded-2xl border border-border/90 bg-card p-7 shadow-xl shadow-primary/5 ring-1 ring-foreground/[0.02] sm:p-8">
-          <div>
-            <h2 className="text-lg font-semibold text-foreground">
-              Masuk ke akun Anda
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Gunakan email untuk akses.
-            </p>
-          </div>
+          <div className="p-6 sm:p-8">
+            {/* Brand Header */}
+            <div className="flex flex-col items-center text-center">
+              {systemIdentity.logoUrl ? (
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-white p-1.5 shadow-sm ring-1 ring-[#1B367E]/15">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={systemIdentity.logoUrl}
+                    alt={appName}
+                    className="h-full w-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-linear-to-br from-[#1B367E] to-[#2B54B5] text-white shadow-md shadow-[#1B367E]/25 ring-1 ring-[#1B367E]/20">
+                  <Building2 className="h-7 w-7" strokeWidth={2.2} />
+                  <span className="absolute -right-1 -bottom-1 flex h-5 w-5 items-center justify-center rounded-full bg-success text-success-foreground ring-2 ring-background">
+                    <ShieldCheck className="h-3 w-3" />
+                  </span>
+                </div>
+              )}
 
-          <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
-            <div className="space-y-2">
-              <Label htmlFor="email" className="font-medium text-foreground/90">
-                Email
-              </Label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  id="email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@email.com"
-                  autoComplete="email"
-                  aria-invalid={!!error || undefined}
-                  className="h-11 pl-10"
-                />
-              </div>
+              <h1 className="mt-3.5 text-xl font-bold tracking-tight text-foreground">
+                {appName}
+              </h1>
+              <p className="mt-0.5 text-xs font-medium text-muted-foreground">
+                {APP_BRAND_TAGLINE}
+              </p>
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <Label
-                  htmlFor="password"
-                  className="font-medium text-foreground/90"
-                >
-                  Kata Sandi
+            <div className="my-6 border-t border-border/70" />
+
+            <div>
+              <h2 className="text-base font-semibold text-foreground">
+                Masuk ke akun Anda
+              </h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Gunakan email terdaftar untuk mengakses ruang kerja.
+              </p>
+            </div>
+
+            <form onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
+              <div className="space-y-1.5">
+                <Label htmlFor="email" className="text-xs font-medium text-foreground/90">
+                  Email
                 </Label>
-                <a
-                  href="mailto:admin@iai-jakarta.or.id?subject=Permohonan%20Reset%20Kata%20Sandi"
-                  className="text-xs font-medium text-primary hover:underline"
-                >
-                  Lupa kata sandi?
-                </a>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="nama@email.com"
+                    autoComplete="email"
+                    aria-invalid={!!error || undefined}
+                    className="h-11 rounded-xl pl-10"
+                  />
+                </div>
               </div>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  id="password"
-                  ref={passwordInputRef}
-                  type={showPassword ? "text" : "password"}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  autoComplete="current-password"
-                  aria-invalid={!!error || undefined}
-                  className="h-11 pr-10 pl-10"
-                />
-                <button
-                  type="button"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={handleTogglePasswordVisibility}
-                  className="absolute top-1/2 right-1.5 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
-                  aria-label={
-                    showPassword
-                      ? "Sembunyikan kata sandi"
-                      : "Tampilkan kata sandi"
-                  }
-                  aria-pressed={showPassword}
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label
+                    htmlFor="password"
+                    className="text-xs font-medium text-foreground/90"
+                  >
+                    Kata Sandi
+                  </Label>
+                  <a
+                    href="mailto:admin@iai-jakarta.or.id?subject=Permohonan%20Reset%20Kata%20Sandi"
+                    className="text-xs font-medium text-[#1B367E] hover:underline dark:text-sky-400"
+                  >
+                    Lupa kata sandi?
+                  </a>
+                </div>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="password"
+                    ref={passwordInputRef}
+                    type={showPassword ? "text" : "password"}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    autoComplete="current-password"
+                    aria-invalid={!!error || undefined}
+                    className="h-11 rounded-xl pr-10 pl-10"
+                  />
+                  <button
+                    type="button"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleTogglePasswordVisibility}
+                    className="absolute top-1/2 right-1.5 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+                    aria-label={
+                      showPassword
+                        ? "Sembunyikan kata sandi"
+                        : "Tampilkan kata sandi"
+                    }
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-center pt-0.5">
+                <Label
+                  htmlFor="remember"
+                  className="flex cursor-pointer items-center gap-2 text-xs font-normal text-muted-foreground select-none hover:text-foreground"
                 >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4" />
-                  ) : (
-                    <Eye className="h-4 w-4" />
-                  )}
-                </button>
+                  <Checkbox
+                    id="remember"
+                    checked={remember}
+                    onCheckedChange={(v) => setRemember(v === true)}
+                  />
+                  Ingat email saya
+                </Label>
+              </div>
+
+              {error ? (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-sm text-destructive"
+                >
+                  {error}
+                </div>
+              ) : null}
+
+              <Button
+                type="submit"
+                disabled={loading}
+                className="h-11 w-full rounded-xl bg-[#1B367E] text-white shadow-sm shadow-[#1B367E]/25 transition-colors hover:bg-[#152B66]"
+                size="lg"
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Memproses...
+                  </>
+                ) : (
+                  <>
+                    Masuk
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </Button>
+            </form>
+
+            <div className="relative my-5">
+              <div className="absolute inset-0 flex items-center">
+                <span className="w-full border-t border-border/80" />
+              </div>
+              <div className="relative flex justify-center text-xs">
+                <span className="bg-card px-2.5 text-muted-foreground">
+                  atau
+                </span>
               </div>
             </div>
-
-            <div className="flex items-center pt-0.5">
-              <Label
-                htmlFor="remember"
-                className="cursor-pointer text-sm font-normal text-muted-foreground hover:text-foreground"
-              >
-                <Checkbox
-                  id="remember"
-                  checked={remember}
-                  onCheckedChange={(v) => setRemember(v === true)}
-                />
-                Ingat email saya
-              </Label>
-            </div>
-
-            {error ? (
-              <div
-                role="alert"
-                className="rounded-xl border border-destructive/30 bg-destructive/8 px-3.5 py-2.5 text-sm text-destructive"
-              >
-                {error}
-              </div>
-            ) : null}
 
             <Button
-              type="submit"
-              disabled={loading}
-              className="h-11 w-full rounded-xl shadow-sm shadow-primary/20"
+              type="button"
+              variant="outline"
+              disabled={dingtalkLoading || loading}
+              onClick={handleDingTalkLogin}
+              className="h-11 w-full rounded-xl border-border/90 text-foreground/90 hover:bg-muted/60"
               size="lg"
             >
-              {loading ? (
+              {dingtalkLoading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Memproses...
+                  Menghubungkan ke DingTalk...
                 </>
               ) : (
                 <>
-                  Masuk
-                  <ArrowRight className="h-4 w-4" />
+                  {/* DingTalk official mark */}
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4 shrink-0 text-[#0089FF]"
+                    aria-hidden="true"
+                    fill="currentColor"
+                  >
+                    <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm5.16 7.36c-.28.88-.93 2.09-1.78 3.16h1.27c.25 0 .37.29.2.48l-3.7 4.22c-.19.22-.55.08-.53-.21l.23-2.66h-1.15c-.26 0-.42-.28-.3-.51l.83-1.6c-1.56-.34-3.09-1.16-4.02-2.29-.18-.22-.02-.55.26-.53 1.4.09 2.91.02 4.35-.25-1.16-.51-2.26-1.26-3.06-2.16-.2-.22-.04-.57.26-.55 2.38.18 4.86.95 6.84 2.13.38.22.55.38.3.77z" />
+                  </svg>
+                  Login dengan DingTalk
                 </>
               )}
             </Button>
-          </form>
 
-          <div className="relative mt-6">
-            <div className="absolute inset-0 flex items-center">
-              <span className="w-full border-t border-border" />
+            <div className="mt-5 border-t border-border/70 pt-4 text-center text-xs text-muted-foreground">
+              Belum punya akses?{" "}
+              <a
+                href="mailto:admin@iai-jakarta.or.id?subject=Permohonan%20Akses%20Sistem"
+                className="font-medium text-foreground hover:text-[#1B367E] hover:underline dark:hover:text-sky-400"
+              >
+                Hubungi admin sistem
+              </a>
             </div>
-            <div className="relative flex justify-center text-xs">
-              <span className="bg-card px-2.5 text-muted-foreground">atau</span>
-            </div>
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            disabled={dingtalkLoading || loading}
-            onClick={handleDingTalkLogin}
-            className="mt-4 h-11 w-full rounded-xl border-border/90 text-foreground/85 hover:bg-muted/60"
-            size="lg"
-          >
-            {dingtalkLoading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Menghubungkan ke DingTalk...
-              </>
-            ) : (
-              <>
-                {/* DingTalk logo inline SVG */}
-                <svg
-                  viewBox="0 0 24 24"
-                  className="h-4 w-4"
-                  aria-hidden="true"
-                  fill="currentColor"
-                >
-                  <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm4.293 13.657c-.195.195-.512.195-.707 0l-2.586-2.586-2.586 2.586c-.195.195-.512.195-.707 0-.195-.195-.195-.512 0-.707L12.293 12 9.707 9.414c-.195-.195-.195-.512 0-.707.195-.195.512-.195.707 0L12 11.293l2.586-2.586c.195-.195.512-.195.707 0 .195.195.195.512 0 .707L12.707 12l2.586 2.586c.195.195.195.512 0 .707z" />
-                </svg>
-                Login dengan DingTalk
-              </>
-            )}
-          </Button>
-
-          <div className="mt-4 border-t border-border pt-4 text-center text-xs text-muted-foreground">
-            Belum punya akses?{" "}
-            <a
-              href="mailto:admin@iai-jakarta.or.id?subject=Permohonan%20Akses%20Sistem"
-              className="font-medium text-foreground hover:text-primary hover:underline"
-            >
-              Hubungi admin sistem
-            </a>
           </div>
         </div>
 
         {/* Footer */}
-        <div className="mt-6 flex items-center justify-between text-xs text-muted-foreground">
+        <div className="mt-5 flex items-center justify-between px-1 text-xs text-muted-foreground">
           <span>
             © {year} {APP_ORGANIZATION_NAME}
           </span>
