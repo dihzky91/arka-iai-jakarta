@@ -4,23 +4,43 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { id } from "date-fns/locale";
 import {
+  AlertCircle,
   ArrowRight,
   CalendarDays,
+  CalendarPlus,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Circle,
   Clock,
+  Copy,
+  ExternalLink,
+  ListChecks,
   Loader2,
+  Mic,
   Plus,
+  Wallet,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
 import { formatTanggal } from "@/lib/utils";
 import { formatSKP } from "@/lib/skp-calculator";
 import { PROJECT_TYPE_LABELS, type ProjectTaskStatus } from "@/lib/project-constants";
 import {
+  applyTaskTemplateToProject,
+  createProjectTask,
+  listProjectTemplates,
   updateProjectTask,
   type BrevetSummary,
   type HonorariumSummary,
@@ -29,8 +49,11 @@ import {
   type ProjectCertificateInfo,
   type ProjectDetailRow,
   type ProjectFileRow,
+  type ProjectFinancialSummary,
   type ProjectMemberRow,
+  type ProjectSpeakerRow,
   type ProjectTaskRow,
+  type ProjectTemplateRow,
 } from "@/server/actions/projects";
 import { Avatar } from "./ProjectAvatar";
 import { BrevetInfoCard } from "./BrevetInfoCard";
@@ -186,11 +209,106 @@ function CollapsibleDescription({ html }: { html: string }) {
   );
 }
 
+function isHttpUrl(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return /^https?:\/\//i.test(value.trim());
+}
+
+function buildIcsContent(project: ProjectDetailRow): string | null {
+  if (!project.startDate) return null;
+  const startClean = project.startDate.replace(/-/g, "");
+  const endClean = (project.endDate ?? project.startDate).replace(/-/g, "");
+
+  const parseTime = (t: string | null) => {
+    if (!t) return null;
+    const match = /^(\d{2}):(\d{2})/.exec(t.trim());
+    if (!match) return null;
+    return `${match[1]}${match[2]}00`;
+  };
+
+  const startTime = parseTime(project.waktuMulai);
+  const endTime = parseTime(project.waktuSelesai);
+
+  const dtStart = startTime
+    ? `DTSTART;TZID=Asia/Jakarta:${startClean}T${startTime}`
+    : `DTSTART;VALUE=DATE:${startClean}`;
+  const dtEnd = endTime
+    ? `DTEND;TZID=Asia/Jakarta:${endClean}T${endTime}`
+    : `DTEND;VALUE=DATE:${endClean}`;
+
+  const escapeIcs = (text: string) =>
+    text.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/,/g, "\\,").replace(/;/g, "\\;");
+
+  const summary = escapeIcs(project.title);
+  const location = project.lokasi ? escapeIcs(project.lokasi) : "";
+  const descriptionParts = [
+    `Tipe: ${PROJECT_TYPE_LABELS[project.type] ?? project.type}`,
+    project.skp ? `SKP: ${formatSKP(project.skp)}` : null,
+    project.tipePelaksanaan ? `Pelaksanaan: ${project.tipePelaksanaan}` : null,
+  ].filter(Boolean);
+
+  return [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//ARKA IAI Jakarta//Project Calendar//ID",
+    "BEGIN:VEVENT",
+    `UID:${project.id}@arka.iaijakarta.or.id`,
+    dtStart,
+    dtEnd,
+    `SUMMARY:${summary}`,
+    location ? `LOCATION:${location}` : null,
+    descriptionParts.length ? `DESCRIPTION:${escapeIcs(descriptionParts.join(" | "))}` : null,
+    "END:VEVENT",
+    "END:VCALENDAR",
+  ]
+    .filter(Boolean)
+    .join("\r\n");
+}
+
+function buildShareableEventText(project: ProjectDetailRow): string {
+  const lines: string[] = [
+    `*${project.title}*`,
+    `Tipe: ${PROJECT_TYPE_LABELS[project.type] ?? project.type}`,
+  ];
+  if (project.startDate) {
+    lines.push(
+      `Tanggal: ${formatTanggal(project.startDate)}${
+        project.endDate && project.endDate !== project.startDate
+          ? ` – ${formatTanggal(project.endDate)}`
+          : ""
+      }`,
+    );
+  }
+  if (project.waktuMulai && project.waktuSelesai) {
+    lines.push(`Waktu: ${project.waktuMulai} – ${project.waktuSelesai} WIB`);
+  }
+  if (project.skp) {
+    lines.push(`SKP: ${formatSKP(project.skp)}`);
+  }
+  if (project.lokasi) {
+    lines.push(`Lokasi: ${project.lokasi}`);
+  }
+  if (project.priceMember) {
+    lines.push(`Harga Anggota: Rp ${Number(project.priceMember).toLocaleString("id-ID")}`);
+  }
+  if (project.priceNonMember) {
+    lines.push(`Non-Anggota: Rp ${Number(project.priceNonMember).toLocaleString("id-ID")}`);
+  }
+  return lines.join("\n");
+}
+
+function formatRupiahCompact(amount: number): string {
+  if (amount === 0) return "Rp 0";
+  return `Rp ${amount.toLocaleString("id-ID")}`;
+}
+
 export function Overview({
   project,
   tasks,
   activity,
   members,
+  speakers = [],
+  financialSummary,
   brevetSummary,
   honorariumSummary,
   invoiceKuitansiSummary,
@@ -202,6 +320,7 @@ export function Overview({
   projectId,
   onRefresh,
   onRefreshTasks,
+  onOptimisticToggleTask,
   onNavigateTab,
 }: {
   project: ProjectDetailRow;
@@ -209,6 +328,8 @@ export function Overview({
   activity: ProjectActivityRow[];
   members: ProjectMemberRow[];
   files: ProjectFileRow[];
+  speakers?: ProjectSpeakerRow[];
+  financialSummary?: ProjectFinancialSummary;
   brevetSummary?: BrevetSummary | null;
   honorariumSummary?: HonorariumSummary | null;
   invoiceKuitansiSummary?: InvoiceKuitansiSummary;
@@ -232,9 +353,15 @@ export function Overview({
   projectId?: string;
   onRefresh?: () => void;
   onRefreshTasks?: () => void;
+  onOptimisticToggleTask?: (taskId: string, nextStatus: ProjectTaskStatus) => void;
   onNavigateTab?: (tab: string) => void;
 }) {
   const [togglingTaskId, setTogglingTaskId] = useState<string | null>(null);
+  const [quickTaskTitle, setQuickTaskTitle] = useState("");
+  const [isAddingQuickTask, setIsAddingQuickTask] = useState(false);
+  const [isApplyingTemplate, setIsApplyingTemplate] = useState(false);
+  const [savedTemplates, setSavedTemplates] = useState<ProjectTemplateRow[] | null>(null);
+  const [copiedInfo, setCopiedInfo] = useState(false);
   const [, startTransition] = useTransition();
 
   const doneCount = tasks.filter((t) => t.status === "done").length;
@@ -256,6 +383,7 @@ export function Overview({
   function toggleTask(task: ProjectTaskRow) {
     const nextStatus: ProjectTaskStatus = task.status === "done" ? "todo" : "done";
     setTogglingTaskId(task.id);
+    onOptimisticToggleTask?.(task.id, nextStatus);
     startTransition(async () => {
       const result = await updateProjectTask(task.id, {
         id: task.id,
@@ -273,10 +401,116 @@ export function Overview({
         );
         (onRefreshTasks ?? onRefresh)?.();
       } else {
+        onOptimisticToggleTask?.(task.id, task.status);
         toast.error(result.error);
       }
     });
   }
+
+  function handleQuickAddTask(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = quickTaskTitle.trim();
+    if (!trimmed || !projectId || isAddingQuickTask) return;
+    setIsAddingQuickTask(true);
+    startTransition(async () => {
+      const result = await createProjectTask(projectId, {
+        title: trimmed,
+        description: null,
+        assigneeId: null,
+        status: "todo",
+        dueDate: null,
+        milestoneId: null,
+      });
+      setIsAddingQuickTask(false);
+      if (result.ok) {
+        setQuickTaskTitle("");
+        toast.success("Tugas berhasil ditambahkan.");
+        (onRefreshTasks ?? onRefresh)?.();
+      } else {
+        toast.error(result.error);
+      }
+    });
+  }
+
+  async function handleTemplateDropdownOpen(open: boolean) {
+    if (open && savedTemplates === null) {
+      try {
+        const rows = await listProjectTemplates();
+        setSavedTemplates(rows.filter((r) => r.id !== projectId));
+      } catch {
+        setSavedTemplates([]);
+      }
+    }
+  }
+
+  function handleApplyTemplate(
+    source:
+      | { kind: "preset"; key: "workshop" | "seminar" | "brevet" }
+      | { kind: "template"; templateProjectId: string },
+  ) {
+    if (!projectId || isApplyingTemplate) return;
+    setIsApplyingTemplate(true);
+    startTransition(async () => {
+      const result = await applyTaskTemplateToProject(projectId, source);
+      setIsApplyingTemplate(false);
+      if (result.ok) {
+        toast.success(`${result.count} tugas berhasil ditambahkan dari template.`);
+        (onRefreshTasks ?? onRefresh)?.();
+      } else {
+        toast.error(result.error);
+      }
+    });
+  }
+
+  async function handleCopyEventInfo() {
+    try {
+      await navigator.clipboard.writeText(buildShareableEventText(project));
+      setCopiedInfo(true);
+      toast.success("Info event disalin ke clipboard.");
+      setTimeout(() => setCopiedInfo(false), 2000);
+    } catch {
+      toast.error("Gagal menyalin info event.");
+    }
+  }
+
+  function handleDownloadIcs() {
+    const ics = buildIcsContent(project);
+    if (!ics) {
+      toast.error("Tanggal project belum diisi.");
+      return;
+    }
+    const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${project.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "event"}.ics`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    toast.success("File kalender (.ics) diunduh.");
+  }
+
+  const readinessGaps = useMemo(() => {
+    if (project.status === "completed" || project.status === "cancelled") return [];
+    const gaps: { key: string; label: string; tab: string }[] = [];
+    if (tasks.length === 0) {
+      gaps.push({ key: "tasks", label: "Belum ada daftar tugas", tab: "tasks" });
+    }
+    if (speakers.length === 0) {
+      gaps.push({ key: "speakers", label: "Narasumber belum ditambahkan", tab: "admin" });
+    }
+    if (financialSummary && financialSummary.totalBudget === 0 && financialSummary.totalExpenses === 0) {
+      gaps.push({ key: "finance", label: "RAB / anggaran belum dibuat", tab: "admin" });
+    }
+    if (!project.lokasi) {
+      gaps.push({ key: "lokasi", label: "Lokasi / link meeting belum diisi", tab: "overview" });
+    }
+    if (certificateInfo !== undefined && !certificateInfo?.eventId) {
+      gaps.push({ key: "cert", label: "Sertifikat belum terhubung", tab: "overview" });
+    }
+    return gaps;
+  }, [project.status, project.lokasi, tasks.length, speakers.length, financialSummary, certificateInfo]);
 
   const hasPricingOrCapacity = Boolean(
     project.priceMember || project.priceNonMember || project.maxPeserta || project.isWaitlistEnabled,
@@ -294,9 +528,81 @@ export function Overview({
           <CollapsibleDescription html={project.description} />
         ) : null}
 
+        {/* Ringkasan Operasional & Kesiapan */}
+        {(speakers.length > 0 ||
+          (financialSummary && (financialSummary.totalBudget > 0 || financialSummary.totalExpenses > 0)) ||
+          readinessGaps.length > 0) ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => onNavigateTab?.("admin")}
+              className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-card px-4 py-3.5 text-left shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/20"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Mic className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Narasumber
+                  </p>
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {speakers.length > 0 ? `${speakers.length} Narasumber` : "Belum diisi"}
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab?.("admin")}
+              className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-card px-4 py-3.5 text-left shadow-sm transition-colors hover:border-primary/40 hover:bg-muted/20"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                  <Wallet className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Keuangan
+                  </p>
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {financialSummary && (financialSummary.totalBudget > 0 || financialSummary.totalExpenses > 0)
+                      ? `${formatRupiahCompact(financialSummary.totalExpenses)} / ${formatRupiahCompact(financialSummary.totalBudget)}`
+                      : "Belum ada RAB"}
+                  </p>
+                </div>
+              </div>
+              <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </button>
+
+            {readinessGaps.length > 0 ? (
+              <div className="rounded-xl border border-amber-200/70 bg-amber-50/40 px-4 py-3 sm:col-span-2 dark:border-amber-900/50 dark:bg-amber-950/20">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-300">
+                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                    Perlu dilengkapi ({readinessGaps.length}):
+                  </span>
+                  {readinessGaps.map((gap) => (
+                    <button
+                      key={gap.key}
+                      type="button"
+                      onClick={() => onNavigateTab?.(gap.tab)}
+                      className="rounded-full border border-amber-300/80 bg-background/80 px-2.5 py-0.5 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100/70 dark:border-amber-800/70 dark:text-amber-200 dark:hover:bg-amber-900/40"
+                    >
+                      {gap.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
         {/* Daftar Tugas Interaktif */}
         <div className="rounded-xl border border-border/60 bg-card p-5 shadow-sm">
-          <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Daftar Tugas
@@ -307,17 +613,93 @@ export function Overview({
                 </span>
               ) : null}
             </div>
-            {onNavigateTab ? (
-              <button
-                type="button"
-                onClick={() => onNavigateTab("tasks")}
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
-              >
-                {tasks.length > 0 ? "Lihat semua" : "Tambah tugas"}
-                <ArrowRight className="h-3 w-3" />
-              </button>
-            ) : null}
+            <div className="flex items-center gap-2">
+              {canManage ? (
+                <DropdownMenu onOpenChange={handleTemplateDropdownOpen}>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isApplyingTemplate}
+                      className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      {isApplyingTemplate ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <ListChecks className="h-3.5 w-3.5" />
+                      )}
+                      Muat Template
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuLabel className="text-xs">Checklist Standar IAI</DropdownMenuLabel>
+                    <DropdownMenuItem onSelect={() => handleApplyTemplate({ kind: "preset", key: "workshop" })}>
+                      Workshop / Pelatihan (7 tugas)
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleApplyTemplate({ kind: "preset", key: "seminar" })}>
+                      Seminar / Webinar (6 tugas)
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => handleApplyTemplate({ kind: "preset", key: "brevet" })}>
+                      Kelas Brevet / Ujian (5 tugas)
+                    </DropdownMenuItem>
+                    {savedTemplates && savedTemplates.length > 0 ? (
+                      <>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuLabel className="text-xs">Dari Template Project</DropdownMenuLabel>
+                        {savedTemplates.slice(0, 6).map((tpl) => (
+                          <DropdownMenuItem
+                            key={tpl.id}
+                            onSelect={() =>
+                              handleApplyTemplate({ kind: "template", templateProjectId: tpl.id })
+                            }
+                          >
+                            <span className="truncate">{tpl.title}</span>
+                          </DropdownMenuItem>
+                        ))}
+                      </>
+                    ) : null}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : null}
+              {onNavigateTab ? (
+                <button
+                  type="button"
+                  onClick={() => onNavigateTab("tasks")}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  {tasks.length > 0 ? "Lihat semua" : "Buka tab tugas"}
+                  <ArrowRight className="h-3 w-3" />
+                </button>
+              ) : null}
+            </div>
           </div>
+
+          {canManage ? (
+            <form onSubmit={handleQuickAddTask} className="mb-3 flex items-center gap-2">
+              <Input
+                value={quickTaskTitle}
+                onChange={(e) => setQuickTaskTitle(e.target.value)}
+                placeholder="Tambah tugas cepat... (tekan Enter)"
+                className="h-8 text-sm"
+                disabled={isAddingQuickTask}
+              />
+              <Button
+                type="submit"
+                size="sm"
+                variant="secondary"
+                className="h-8 shrink-0 px-3 text-xs"
+                disabled={isAddingQuickTask || !quickTaskTitle.trim()}
+              >
+                {isAddingQuickTask ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5" />
+                )}
+                Tambah
+              </Button>
+            </form>
+          ) : null}
 
           {prioritizedTasks.length > 0 ? (
             <div className="divide-y divide-border/40">
@@ -543,9 +925,37 @@ export function Overview({
       <aside className="space-y-4">
         {/* Detail Project (Primary Info at Top) */}
         <div className="rounded-xl border border-border/60 bg-card p-5 shadow-sm">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            Detail Project
-          </h3>
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Detail Project
+            </h3>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={handleCopyEventInfo}
+                title="Salin info event (WhatsApp/share)"
+                className="inline-flex h-7 items-center gap-1 rounded-md border border-border/60 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                {copiedInfo ? (
+                  <Check className="h-3 w-3 text-emerald-600" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                {copiedInfo ? "Disalin" : "Salin"}
+              </button>
+              {project.startDate ? (
+                <button
+                  type="button"
+                  onClick={handleDownloadIcs}
+                  title="Tambahkan ke kalender (.ics)"
+                  className="inline-flex h-7 items-center gap-1 rounded-md border border-border/60 px-2 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <CalendarPlus className="h-3 w-3" />
+                  .ics
+                </button>
+              ) : null}
+            </div>
+          </div>
 
           <dl className="mt-3.5 space-y-2.5">
             <InfoRow label="Tipe" value={PROJECT_TYPE_LABELS[project.type] ?? project.type} />
@@ -560,7 +970,26 @@ export function Overview({
             {formattedTipePelaksanaan ? (
               <InfoRow label="Pelaksanaan" value={formattedTipePelaksanaan} />
             ) : null}
-            {project.lokasi ? <InfoRow label="Lokasi" value={project.lokasi} /> : null}
+            {project.lokasi ? (
+              isHttpUrl(project.lokasi) ? (
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <dt className="shrink-0 text-muted-foreground">Lokasi</dt>
+                  <dd className="min-w-0 text-right font-medium">
+                    <a
+                      href={project.lokasi}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex max-w-full items-center gap-1 text-primary hover:underline"
+                    >
+                      <span className="truncate">Buka Link Meeting</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                    </a>
+                  </dd>
+                </div>
+              ) : (
+                <InfoRow label="Lokasi" value={project.lokasi} />
+              )
+            ) : null}
           </dl>
 
           {hasPricingOrCapacity ? (

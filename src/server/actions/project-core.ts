@@ -1062,3 +1062,48 @@ export async function toggleProjectTemplate(id: string) {
     return { ok: false as const, error: `Gagal mengubah status template: ${message}` };
   }
 }
+
+export async function updateProjectLabels(projectId: string, labelIds: string[]) {
+  try {
+    const parsedProjectId = uuidSchema.parse(projectId);
+    const parsedLabelIds = z.array(uuidSchema).parse(Array.from(new Set(labelIds)));
+    const { session } = await requireProjectRole(parsedProjectId, ["owner", "manager"]);
+
+    await db.delete(projectToLabels).where(eq(projectToLabels.projectId, parsedProjectId));
+    if (parsedLabelIds.length > 0) {
+      await db.insert(projectToLabels).values(
+        parsedLabelIds.map((labelId) => ({ projectId: parsedProjectId, labelId })),
+      );
+    }
+
+    const updatedLabels = parsedLabelIds.length
+      ? await db
+          .select({
+            id: projectLabels.id,
+            name: projectLabels.name,
+            color: projectLabels.color,
+            group: projectLabels.group,
+          })
+          .from(projectLabels)
+          .innerJoin(projectToLabels, eq(projectToLabels.labelId, projectLabels.id))
+          .where(eq(projectToLabels.projectId, parsedProjectId))
+          .orderBy(asc(projectLabels.name))
+      : [];
+
+    await logProjectActivity(
+      parsedProjectId,
+      session.user.id,
+      "labels_updated",
+      `Label project diperbarui (${updatedLabels.length} label).`,
+    );
+    revalidatePath("/projects");
+    revalidatePath(`/projects/${parsedProjectId}`);
+    return { ok: true as const, data: updatedLabels };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message === "Forbidden") {
+      return { ok: false as const, error: "Anda tidak memiliki izin mengubah label project." };
+    }
+    return { ok: false as const, error: `Gagal memperbarui label: ${message}` };
+  }
+}

@@ -892,3 +892,116 @@ export async function getProjectCapacityStatus(projectId: string): Promise<Proje
     isWaitlistEnabled: project.isWaitlistEnabled,
   };
 }
+
+const PRESET_TASK_CHECKLISTS: Record<
+  "workshop" | "seminar" | "brevet",
+  { label: string; tasks: { title: string; description: string }[] }
+> = {
+  workshop: {
+    label: "Checklist Standar Workshop / Pelatihan",
+    tasks: [
+      { title: "Finalisasi TOR, silabus & jadwal kegiatan", description: "Susun kerangka acuan, materi, dan durasi SKP." },
+      { title: "Konfirmasi narasumber & pengumpulan CV/materi", description: "Kirim undangan resmi narasumber dan kumpulkan slide presentasi." },
+      { title: "Buat flyer promosi & buka pendaftaran peserta", description: "Publikasikan poster dan tautan registrasi peserta." },
+      { title: "Siapkan ruang Zoom / venue & daftar hadir", description: "Buat link meeting atau konfirmasi venue beserta link absensi." },
+      { title: "Kirim reminder & link akses ke peserta (H-1)", description: "Broadcast email/WhatsApp pengingat jadwal dan materi." },
+      { title: "Pelaksanaan, dokumentasi & penyebaran kuesioner evaluasi", description: "Pantau jalannya acara, dokumentasi, dan form evaluasi PPL." },
+      { title: "Generate sertifikat, rekap evaluasi & proses honorarium", description: "Terbitkan sertifikat SKP, rekap hasil evaluasi, dan ajukan honor narasumber." },
+    ],
+  },
+  seminar: {
+    label: "Checklist Standar Seminar / Webinar",
+    tasks: [
+      { title: "Susun konsep acara & rundown seminar", description: "Tentukan tema, moderator, dan susunan acara." },
+      { title: "Konfirmasi pembicara & moderator", description: "Pastikan kesediaan pembicara serta pengiriman materi." },
+      { title: "Publikasi flyer & registrasi peserta", description: "Sebarkan pengumuman ke anggota dan non-anggota." },
+      { title: "Gladi bersih & pengecekan teknis", description: "Uji audio/video, share screen, dan link absensi." },
+      { title: "Kirim pengingat peserta & pelaksanaan acara", description: "Pastikan peserta menerima akses dan acara berjalan lancar." },
+      { title: "Distribusi sertifikat & laporan rekap kegiatan", description: "Kirim e-sertifikat dan selesaikan laporan evaluasi." },
+    ],
+  },
+  brevet: {
+    label: "Checklist Standar Kelas Brevet / Ujian",
+    tasks: [
+      { title: "Siapkan jadwal sesi & penugasan instruktur", description: "Finalisasi jadwal kelas dan konfirmasi pengajar tiap modul." },
+      { title: "Distribusi modul & akses kelas ke peserta", description: "Bagikan bahan ajar dan informasi tata tertib kelas." },
+      { title: "Monitoring presensi & pelaksanaan kelas", description: "Pantau kehadiran peserta dan catatan operasional sesi." },
+      { title: "Koordinasi jadwal ujian & penugasan pengawas", description: "Hubungkan jadwal ujian dan pastikan pengawas terkonfirmasi." },
+      { title: "Rekap nilai, kelulusan & penerbitan sertifikat", description: "Finalisasi nilai ujian dan proses sertifikat peserta." },
+    ],
+  },
+};
+
+export async function applyTaskTemplateToProject(
+  projectId: string,
+  source:
+    | { kind: "preset"; key: "workshop" | "seminar" | "brevet" }
+    | { kind: "template"; templateProjectId: string },
+) {
+  try {
+    const parsedProjectId = uuidSchema.parse(projectId);
+    const { session } = await requireProjectRole(parsedProjectId, ["owner", "manager"]);
+
+    let rowsToInsert: { title: string; description: string | null }[] = [];
+    let sourceLabel = "";
+
+    if (source.kind === "preset") {
+      const preset = PRESET_TASK_CHECKLISTS[source.key];
+      if (!preset) return { ok: false as const, error: "Template checklist tidak ditemukan." };
+      rowsToInsert = preset.tasks.map((t) => ({ title: t.title, description: t.description }));
+      sourceLabel = preset.label;
+    } else {
+      const parsedTemplateId = uuidSchema.parse(source.templateProjectId);
+      const [template] = await db
+        .select({ id: projects.id, title: projects.title })
+        .from(projects)
+        .where(and(eq(projects.id, parsedTemplateId), eq(projects.isTemplate, true)))
+        .limit(1);
+
+      if (!template) return { ok: false as const, error: "Project template tidak ditemukan." };
+
+      const templateTasks = await db
+        .select({ title: projectTasks.title, description: projectTasks.description })
+        .from(projectTasks)
+        .where(eq(projectTasks.projectId, parsedTemplateId))
+        .orderBy(asc(projectTasks.createdAt));
+
+      if (templateTasks.length === 0) {
+        return { ok: false as const, error: "Template tersebut belum memiliki daftar tugas." };
+      }
+
+      rowsToInsert = templateTasks;
+      sourceLabel = `template "${template.title}"`;
+    }
+
+    await db.insert(projectTasks).values(
+      rowsToInsert.map((t) => ({
+        projectId: parsedProjectId,
+        title: t.title,
+        description: t.description,
+        assigneeId: null,
+        status: "todo" as const,
+        dueDate: null,
+        milestoneId: null,
+        createdBy: session.user.id,
+        updatedAt: new Date(),
+      })),
+    );
+
+    await recalculateProjectProgress(parsedProjectId);
+    await logProjectActivity(
+      parsedProjectId,
+      session.user.id,
+      "task_template_applied",
+      `${rowsToInsert.length} tugas ditambahkan dari ${sourceLabel}.`,
+    );
+    revalidatePath(`/projects/${parsedProjectId}`);
+    return { ok: true as const, count: rowsToInsert.length };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (message === "Forbidden") {
+      return { ok: false as const, error: "Anda tidak memiliki izin menambahkan template tugas." };
+    }
+    return { ok: false as const, error: `Gagal menerapkan template tugas: ${message}` };
+  }
+}

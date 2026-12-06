@@ -28,6 +28,12 @@ export const metadata: Metadata = {
   title: "Detail Project | ARKA",
 };
 
+const EMPTY_TIMESHEET_SUMMARY = {
+  totalMinutes: 0,
+  activeTimer: null,
+  byUser: [],
+};
+
 export default async function Page({
   params,
   searchParams,
@@ -37,47 +43,57 @@ export default async function Page({
 }) {
   const { id } = await params;
   const { tab } = await searchParams;
+  const activeTab = tab ?? "overview";
+
   const [project, session] = await Promise.all([getProjectById(id), requireSession()]);
   if (!project) notFound();
 
+  const initialLoadedTabs: string[] = ["overview", "members", "activity"];
+  if (["tasks", "notes", "comments", "files", "admin"].includes(activeTab)) {
+    initialLoadedTabs.push(activeTab);
+  }
+
   const [
     members,
-    comments,
-    files,
     activity,
     tasks,
-    milestones,
-    notes,
     speakers,
-    budgetItems,
-    expenses,
     financialSummary,
-    timesheets,
-    timesheetSummary,
     brevetSummary,
     honorariumSummary,
     invoiceKuitansiSummary,
     certificateInfo,
     pplSummary,
+    milestones,
+    notes,
+    comments,
+    files,
+    budgetItems,
+    expenses,
+    timesheets,
+    timesheetSummary,
   ] = await Promise.all([
     getProjectMembers(id),
-    listComments(id),
-    listProjectFiles(id),
     listProjectActivity(id),
     listProjectTasks(id),
-    listProjectMilestones(id),
-    listProjectNotes(id),
     listProjectSpeakers(id),
-    listProjectBudgetItems(id),
-    listProjectExpenses(id),
     getProjectFinancialSummary(id),
-    listProjectTimesheets(id),
-    getProjectTimesheetSummary(id),
     project.kelasUjianId ? getBrevetSummaryByProject(id) : Promise.resolve(null),
     getHonorariumSummaryByProject(id).catch(() => null),
     getInvoicesByProject(id),
     getProjectCertificateInfo(id).catch(() => null),
     getPplSummaryByProject(id).catch(() => null),
+    // Lazy-loaded tab datasets: only fetched during SSR when that tab is directly opened
+    activeTab === "tasks" ? listProjectMilestones(id) : Promise.resolve([]),
+    activeTab === "notes" ? listProjectNotes(id) : Promise.resolve([]),
+    activeTab === "comments" ? listComments(id) : Promise.resolve([]),
+    activeTab === "files" ? listProjectFiles(id) : Promise.resolve([]),
+    activeTab === "admin" ? listProjectBudgetItems(id) : Promise.resolve([]),
+    activeTab === "admin" ? listProjectExpenses(id) : Promise.resolve([]),
+    activeTab === "admin" ? listProjectTimesheets(id) : Promise.resolve([]),
+    activeTab === "admin"
+      ? getProjectTimesheetSummary(id)
+      : Promise.resolve(EMPTY_TIMESHEET_SUMMARY),
   ]);
 
   return (
@@ -102,7 +118,8 @@ export default async function Page({
       initialInvoiceKuitansiSummary={invoiceKuitansiSummary}
       initialCertificateInfo={certificateInfo}
       initialPplSummary={pplSummary}
-      defaultTab={tab ?? "overview"}
+      initialLoadedTabs={initialLoadedTabs}
+      defaultTab={activeTab}
     />
   );
 }

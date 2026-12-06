@@ -18,6 +18,16 @@ import {
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -98,6 +108,9 @@ export function TaskSection({
   currentUserId,
   onRefresh,
   pending,
+  statusFilter = "all",
+  onStatusFilterChange,
+  onOptimisticToggle,
 }: {
   projectId: string;
   tasks: ProjectTaskRow[];
@@ -107,9 +120,13 @@ export function TaskSection({
   currentUserId: string;
   onRefresh: () => void;
   pending: boolean;
+  statusFilter?: "all" | ProjectTaskStatus;
+  onStatusFilterChange?: (status: "all" | ProjectTaskStatus) => void;
+  onOptimisticToggle?: (taskId: string, nextStatus: ProjectTaskStatus) => void;
 }) {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<ProjectTaskRow | null>(null);
+  const [deletingTask, setDeletingTask] = useState<ProjectTaskRow | null>(null);
   const [isPending, startTransition] = useTransition();
   const [view, setView] = useState<"list" | "kanban">("list");
 
@@ -178,6 +195,7 @@ export function TaskSection({
 
   function toggleStatus(task: ProjectTaskRow) {
     const nextStatus: ProjectTaskStatus = task.status === "done" ? "todo" : "done";
+    onOptimisticToggle?.(task.id, nextStatus);
     startTransition(async () => {
       const result = await updateProjectTask(task.id, {
         id: task.id,
@@ -192,15 +210,22 @@ export function TaskSection({
         toast.success(nextStatus === "done" ? "Task diselesaikan." : "Task dibuka kembali.");
         onRefresh();
       } else {
+        onOptimisticToggle?.(task.id, task.status);
         toast.error(result.error);
       }
     });
   }
 
-  function remove(task: ProjectTaskRow) {
-    if (!window.confirm(`Hapus task "${task.title}"?`)) return;
+  function requestDelete(task: ProjectTaskRow) {
+    setDeletingTask(task);
+  }
+
+  function confirmDelete() {
+    if (!deletingTask) return;
+    const target = deletingTask;
+    setDeletingTask(null);
     startTransition(async () => {
-      const result = await deleteProjectTask(task.id);
+      const result = await deleteProjectTask(target.id);
       if (result.ok) {
         toast.success("Task berhasil dihapus.");
         onRefresh();
@@ -213,20 +238,62 @@ export function TaskSection({
   const todoTasks = tasks.filter((t) => t.status === "todo");
   const inProgressTasks = tasks.filter((t) => t.status === "in_progress");
   const doneTasks = tasks.filter((t) => t.status === "done");
+  const visibleTasks =
+    statusFilter === "all" ? tasks : tasks.filter((t) => t.status === statusFilter);
+
+  function handleFilterClick(next: "all" | ProjectTaskStatus) {
+    if (!onStatusFilterChange) return;
+    onStatusFilterChange(statusFilter === next ? "all" : next);
+  }
 
   return (
     <section className="space-y-4 rounded-xl border border-border/60 bg-card p-5 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <h2 className="text-base font-semibold">Tasks</h2>
-          <div className="flex gap-1.5">
-            <Badge variant="outline">{todoTasks.length} To Do</Badge>
-            <Badge variant="outline" className="border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900/70 dark:bg-blue-950/30 dark:text-blue-300">
+          <div className="flex flex-wrap gap-1.5">
+            {statusFilter !== "all" ? (
+              <button
+                type="button"
+                onClick={() => onStatusFilterChange?.("all")}
+                className="inline-flex items-center rounded-md border border-border bg-muted/60 px-2 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+              >
+                Semua ({tasks.length})
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => handleFilterClick("todo")}
+              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
+                statusFilter === "todo"
+                  ? "border-foreground bg-foreground text-background"
+                  : "border-border bg-background text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {todoTasks.length} To Do
+            </button>
+            <button
+              type="button"
+              onClick={() => handleFilterClick("in_progress")}
+              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
+                statusFilter === "in_progress"
+                  ? "border-blue-600 bg-blue-600 text-white"
+                  : "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100/80 dark:border-blue-900/70 dark:bg-blue-950/30 dark:text-blue-300"
+              }`}
+            >
               {inProgressTasks.length} In Progress
-            </Badge>
-            <Badge variant="outline" className="border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-300">
+            </button>
+            <button
+              type="button"
+              onClick={() => handleFilterClick("done")}
+              className={`inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
+                statusFilter === "done"
+                  ? "border-emerald-600 bg-emerald-600 text-white"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/80 dark:border-emerald-900/70 dark:bg-emerald-950/30 dark:text-emerald-300"
+              }`}
+            >
               {doneTasks.length} Done
-            </Badge>
+            </button>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -270,13 +337,13 @@ export function TaskSection({
           onRefresh={onRefresh}
           pending={isPending || pending}
           onEditTask={openEdit}
-          onDeleteTask={remove}
+          onDeleteTask={requestDelete}
           onToggleStatus={toggleStatus}
           onAddTask={openCreate}
         />
       ) : (
         <div className="space-y-2">
-          {tasks.map((task) => {
+          {visibleTasks.map((task) => {
             const canEdit =
               canManage ||
               task.assigneeId === currentUserId ||
@@ -359,7 +426,7 @@ export function TaskSection({
                       </DropdownMenuItem>
                       <DropdownMenuItem
                         className="text-destructive"
-                        onClick={() => remove(task)}
+                        onClick={() => requestDelete(task)}
                       >
                         <Trash2 className="mr-2 h-4 w-4" />
                         Hapus
@@ -384,6 +451,19 @@ export function TaskSection({
                 ) : null
               }
             />
+          ) : visibleTasks.length === 0 ? (
+            <div className="flex items-center justify-between rounded-lg border border-dashed border-border/70 bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+              <span>Tidak ada task dengan status {taskStatusLabel(statusFilter as ProjectTaskStatus)}.</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="text-xs"
+                onClick={() => onStatusFilterChange?.("all")}
+              >
+                Tampilkan Semua
+              </Button>
+            </div>
           ) : null}
         </div>
       )}
@@ -498,6 +578,31 @@ export function TaskSection({
           </form>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={Boolean(deletingTask)}
+        onOpenChange={(open) => {
+          if (!open) setDeletingTask(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus Task?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Task &ldquo;{deletingTask?.title}&rdquo; akan dihapus permanen dari project ini.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              Hapus
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }
