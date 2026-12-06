@@ -210,6 +210,52 @@ export function KelasManager({ initialData, canManage, programOptions, tipeOptio
             searchColumnId="namaKelas"
             searchPlaceholder="Cari nama kelas..."
             emptyMessage="Belum ada kelas. Klik 'Tambah Kelas' untuk memulai."
+            renderMobileCard={(k) => (
+              <div className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold">{k.namaKelas}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {k.tipe}
+                      {k.lokasi ? ` · ${k.lokasi}` : ""}
+                    </p>
+                  </div>
+                  <Badge variant={MODE_COLORS[k.mode] ?? "outline"}>
+                    {k.mode}
+                  </Badge>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                  <div className="flex items-center gap-1.5">
+                    <Badge variant="secondary" className="text-[11px]">
+                      {k.program}
+                    </Badge>
+                    <span>{k.jumlahUjian} ujian</span>
+                  </div>
+                  {canManage && (
+                    <div className="flex gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 px-2.5 text-xs"
+                        onClick={() =>
+                          setFormState({ open: true, mode: "edit", row: k })
+                        }
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 px-2.5 text-xs text-destructive"
+                        onClick={() => setDeleteTarget(k)}
+                      >
+                        Hapus
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           />
         </CardContent>
       </Card>

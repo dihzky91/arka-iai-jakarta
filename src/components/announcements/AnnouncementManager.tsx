@@ -505,6 +505,65 @@ export function AnnouncementManager({
               searchColumnId="title"
               searchPlaceholder="Cari judul pengumuman..."
               emptyMessage="Belum ada pengumuman dibuat."
+              renderMobileCard={(item) => (
+                <div className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        {item.isPinned ? (
+                          <Pin className="h-3.5 w-3.5 shrink-0 text-primary" />
+                        ) : null}
+                        <p className="line-clamp-2 text-sm font-semibold text-foreground">
+                          {item.title}
+                        </p>
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {formatTanggal(item.startDate)} – {formatTanggal(item.endDate)}
+                      </p>
+                    </div>
+                    <Badge
+                      variant={
+                        isActiveAnnouncement(item.startDate, item.endDate)
+                          ? "default"
+                          : "secondary"
+                      }
+                      className="shrink-0 text-[11px]"
+                    >
+                      {isActiveAnnouncement(item.startDate, item.endDate)
+                        ? "Aktif"
+                        : "Nonaktif"}
+                    </Badge>
+                  </div>
+                  <p className="line-clamp-2 text-xs text-muted-foreground">
+                    {announcementHtmlToText(item.description)}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs text-muted-foreground">
+                    <span>
+                      Dibaca: <strong>{item.readCount}</strong>
+                      {item.requiresAck ? ` · Konfirmasi: ${item.acknowledgedCount}` : ""}
+                    </span>
+                    <div className="flex gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 px-2.5 text-xs"
+                        onClick={() => setFormState({ open: true, mode: "edit", row: item })}
+                      >
+                        <Edit className="mr-1 h-3 w-3" />
+                        Edit
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8 px-2.5 text-xs text-destructive"
+                        onClick={() => setDeleteTarget(item)}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              )}
             />
           </CardContent>
         </Card>

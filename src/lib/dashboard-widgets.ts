@@ -30,6 +30,7 @@ export const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   { key: "antrean_persuratan", label: "Antrean Persuratan", category: "persuratan", mode: "admin", requiredCapability: "surat_masuk:view" },
 
   // General widgets
+  { key: "clock_in_out", label: "Absensi Harian (Clock In/Out)", category: "kepegawaian", mode: "both" },
   { key: "quick_actions", label: "Aksi Cepat", category: "general", mode: "both" },
 ];
 
@@ -39,6 +40,7 @@ export type WidgetKey = (typeof DASHBOARD_WIDGETS)[number]["key"];
  * Default widget keys untuk project-centric view (staff/pejabat).
  */
 export const DEFAULT_PROJECT_CENTRIC_WIDGETS: string[] = [
+  "clock_in_out",
   "quick_stats",
   "projects_overview",
   "tasks_overview",
@@ -51,6 +53,7 @@ export const DEFAULT_PROJECT_CENTRIC_WIDGETS: string[] = [
  * Default widget keys untuk admin/superadmin view.
  */
 export const DEFAULT_ADMIN_WIDGETS: string[] = [
+  "clock_in_out",
   "metric_persuratan",
   "metric_kepegawaian",
   "metric_sertifikat",

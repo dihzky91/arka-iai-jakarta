@@ -15,7 +15,10 @@ export type AbsensiRow = {
   jamMasuk: Date | null;
   jamPulang: Date | null;
   status: string;
+  modeKerja: string;
   keterlambatanMenit: number | null;
+  jarakMasukMeter: number | null;
+  jarakPulangMeter: number | null;
   sumber: string;
   catatan: string | null;
 };
@@ -59,7 +62,10 @@ export async function listAbsensiKaryawan(opts?: {
         jamMasuk: absensiKaryawan.jamMasuk,
         jamPulang: absensiKaryawan.jamPulang,
         status: absensiKaryawan.status,
+        modeKerja: absensiKaryawan.modeKerja,
         keterlambatanMenit: absensiKaryawan.keterlambatanMenit,
+        jarakMasukMeter: absensiKaryawan.jarakMasukMeter,
+        jarakPulangMeter: absensiKaryawan.jarakPulangMeter,
         sumber: absensiKaryawan.sumber,
         catatan: absensiKaryawan.catatan,
       })

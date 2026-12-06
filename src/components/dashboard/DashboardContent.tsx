@@ -29,6 +29,8 @@ import { DashboardActivityList } from "@/components/dashboard/DashboardActivityL
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { ProjectCentricRingkasan } from "@/components/dashboard/ProjectCentricRingkasan";
 import { DashboardCustomizeDrawer } from "@/components/dashboard/DashboardCustomizeDrawer";
+import { ClockInOutCard } from "@/components/absensi/ClockInOutCard";
+import type { TodayClockStatus } from "@/server/actions/absensi-clock";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import {
   resolveVisibleWidgets,
@@ -44,6 +46,7 @@ interface DashboardContentProps {
   data: RoleDashboardData;
   projectData?: ProjectCentricData | null;
   preferences?: UserWidgetPreference[] | null;
+  clockStatus?: TodayClockStatus | null;
   userName: string | null;
 }
 
@@ -51,6 +54,7 @@ export function DashboardContent({
   data,
   projectData,
   preferences,
+  clockStatus,
   userName,
 }: DashboardContentProps) {
   const { capabilities, isSuperAdmin } = useDashboard();
@@ -73,6 +77,7 @@ export function DashboardContent({
             data={data}
             projectData={projectData ?? null}
             preferences={preferences ?? null}
+            clockStatus={clockStatus ?? null}
             userName={userName}
           />
         }
@@ -130,11 +135,13 @@ function RingkasanTab({
   data,
   projectData,
   preferences,
+  clockStatus,
   userName,
 }: {
   data: RoleDashboardData;
   projectData: ProjectCentricData | null;
   preferences: UserWidgetPreference[] | null;
+  clockStatus: TodayClockStatus | null;
   userName: string | null;
 }) {
   const { capabilities, isSuperAdmin } = useDashboard();
@@ -154,6 +161,9 @@ function RingkasanTab({
   if (projectData) {
     return (
       <div className="space-y-6">
+        {visibleKeys.has("clock_in_out") && clockStatus && (
+          <ClockInOutCard initialStatus={clockStatus} compact />
+        )}
         <ProjectCentricRingkasan
           data={projectData}
           userName={userName}
@@ -236,6 +246,9 @@ function RingkasanTab({
   // Admin/SuperAdmin → overview layout
   return (
     <div className="space-y-6">
+      {visibleKeys.has("clock_in_out") && clockStatus && (
+        <ClockInOutCard initialStatus={clockStatus} compact />
+      )}
       {/* Hero metric cards */}
       {orderedMetrics.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">

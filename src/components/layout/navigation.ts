@@ -172,6 +172,13 @@ export const navigationSections: NavigationSection[] = [
         requiredCapability: "cuti:view",
       },
       {
+        href: "/lembur",
+        label: "Pengajuan Lembur",
+        icon: Timer,
+        active: true,
+        requiredCapability: "lembur:view",
+      },
+      {
         href: "/cuti/kelola",
         label: "Kelola Saldo Cuti",
         icon: CalendarOff,

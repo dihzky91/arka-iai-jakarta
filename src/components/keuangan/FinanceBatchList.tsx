@@ -602,7 +602,67 @@ export function FinanceBatchList({
           </div>
 
           <TabsContent value="table" className="mt-4 space-y-3">
-            <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
+            {/* Mobile Card List */}
+            <div className="space-y-2.5 md:hidden">
+              {table.getRowModel().rows.length > 0 ? (
+                table.getRowModel().rows.map((row) => {
+                  const b = row.original;
+                  return (
+                    <div
+                      key={row.id}
+                      className="space-y-2.5 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold">{b.documentNumber}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {formatTanggalPendek(b.periodStart)} s.d.{" "}
+                            {formatTanggalPendek(b.periodEnd)}
+                          </p>
+                        </div>
+                        <Badge variant={statusVariant(b.status)}>
+                          {statusLabel(b.status)}
+                        </Badge>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 px-2.5 py-2 text-xs">
+                        <div>
+                          <span className="block text-muted-foreground">Total Net</span>
+                          <span className="font-semibold tabular-nums">
+                            {formatCurrency(b.netAmount)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-muted-foreground">Sesi / SLA</span>
+                          <span className="font-semibold tabular-nums">
+                            {b.itemCount} sesi
+                            {b.status === "dikirim_ke_keuangan"
+                              ? ` · ${b.waitingDays} hr`
+                              : ""}
+                          </span>
+                        </div>
+                      </div>
+                      <Button asChild variant="outline" size="sm" className="h-9 w-full">
+                        <Link href={`/keuangan/honorarium/${b.id}`}>
+                          <Eye className="mr-1.5 h-4 w-4" />
+                          Buka Detail Batch
+                        </Link>
+                      </Button>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="rounded-xl border border-border/60 bg-card p-4">
+                  <EmptyState
+                    icon={WalletCards}
+                    title="Belum ada batch honorarium"
+                    description="Batch yang dikirim ke keuangan akan muncul di antrian ini."
+                    className="min-h-40"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="hidden overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm md:block">
               <Table className="min-w-[58rem]">
                 <TableHeader>
                   {table.getHeaderGroups().map((headerGroup) => (

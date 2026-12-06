@@ -364,6 +364,46 @@ export function SuratMasukManager({
               searchColumnId="perihal"
               searchPlaceholder="Cari perihal surat masuk..."
               emptyMessage="Belum ada surat masuk yang tercatat."
+              renderMobileCard={(item) => (
+                <div className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <Link
+                        href={`/surat-masuk/${item.id}`}
+                        className="line-clamp-2 text-sm font-semibold text-foreground hover:text-primary hover:underline"
+                      >
+                        {item.perihal}
+                      </Link>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {item.pengirim} · {item.nomorSuratAsal ?? "-"}
+                      </p>
+                    </div>
+                    <StatusBadge status={item.status} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <Badge variant="secondary" className="text-[11px]">
+                      {JENIS_SURAT_LABEL[item.jenisSurat] ?? item.jenisSurat}
+                    </Badge>
+                    <span>Terima: {formatTanggalPendek(item.tanggalDiterima)}</span>
+                    <span>· {timelineBySuratId[item.id]?.length ?? 0} disposisi</span>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <Button variant="outline" size="sm" className="h-9 flex-1" asChild>
+                      <Link href={`/surat-masuk/${item.id}`}>
+                        <Eye className="mr-1.5 h-3.5 w-3.5" />
+                        Detail
+                      </Link>
+                    </Button>
+                    {item.fileUrl ? (
+                      <Button variant="outline" size="sm" className="h-9 flex-1" asChild>
+                        <a href={item.fileUrl} target="_blank" rel="noreferrer">
+                          Buka File
+                        </a>
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              )}
               filterSlot={
                 <>
                   <Select value={jenisFilter} onValueChange={setJenisFilter}>

@@ -154,6 +154,21 @@
 
   html {
     font-size: 14.4px;
+    -webkit-tap-highlight-color: transparent;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  /* Cegah iOS Safari auto-zoom saat tap input di layar mobile */
+  @media (max-width: 768px) {
+    input,
+    textarea,
+    select {
+      font-size: 16px !important;
+    }
   }
 
   :root {

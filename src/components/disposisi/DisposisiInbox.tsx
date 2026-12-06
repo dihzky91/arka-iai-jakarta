@@ -365,6 +365,91 @@ export function DisposisiInbox({
             searchColumnId="surat"
             searchPlaceholder="Cari perihal disposisi..."
             emptyMessage="Tidak ada disposisi pada filter ini."
+            renderMobileCard={(item) => {
+              const isUrgent =
+                !!item.batasWaktu &&
+                item.batasWaktu <= todayKey &&
+                item.status !== "selesai";
+              return (
+                <div className="space-y-2.5 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      {item.suratMasukId ? (
+                        <Link
+                          href={`/surat-masuk/${item.suratMasukId}`}
+                          className="line-clamp-2 text-sm font-semibold text-foreground hover:text-primary hover:underline"
+                        >
+                          {item.suratPerihal ?? "-"}
+                        </Link>
+                      ) : (
+                        <p className="line-clamp-2 text-sm font-semibold">
+                          {item.suratPerihal ?? "-"}
+                        </p>
+                      )}
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Dari: {item.dariNama ?? "-"}
+                        {item.batasWaktu ? (
+                          <span className={isUrgent ? " font-medium text-rose-700" : ""}>
+                            {" "}· Batas: {formatTanggalPendek(item.batasWaktu)}
+                          </span>
+                        ) : null}
+                      </p>
+                    </div>
+                    <StatusBadge status={item.status} />
+                  </div>
+                  {item.instruksi ? (
+                    <p className="rounded-lg bg-muted/40 px-2.5 py-2 text-xs text-foreground">
+                      {item.instruksi}
+                    </p>
+                  ) : null}
+                  <div className="flex flex-wrap gap-2 pt-0.5">
+                    {item.suratMasukId ? (
+                      <Button variant="outline" size="sm" className="h-9 flex-1" asChild>
+                        <Link href={`/surat-masuk/${item.suratMasukId}`}>
+                          <ExternalLink className="mr-1 h-3.5 w-3.5" />
+                          Surat
+                        </Link>
+                      </Button>
+                    ) : null}
+                    {item.status === "belum_dibaca" ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-9 flex-1"
+                        onClick={() => handleStatus(item.id, "dibaca")}
+                        disabled={isPending}
+                      >
+                        <Eye className="mr-1 h-3.5 w-3.5" />
+                        Baca
+                      </Button>
+                    ) : null}
+                    {item.status !== "diproses" && item.status !== "selesai" ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-9 flex-1"
+                        onClick={() => handleStatus(item.id, "diproses")}
+                        disabled={isPending}
+                      >
+                        <Clock3 className="mr-1 h-3.5 w-3.5" />
+                        Proses
+                      </Button>
+                    ) : null}
+                    {item.status !== "selesai" ? (
+                      <Button
+                        size="sm"
+                        className="h-9 flex-1"
+                        onClick={() => handleStatus(item.id, "selesai")}
+                        disabled={isPending}
+                      >
+                        <CheckCheck className="mr-1 h-3.5 w-3.5" />
+                        Selesai
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              );
+            }}
           />
           {isPending ? (
             <div className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">

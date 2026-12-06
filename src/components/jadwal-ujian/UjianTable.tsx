@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Archive, CalendarX, Eye, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Select,
@@ -261,7 +262,65 @@ export function UjianTable({
               />
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
+            {/* Mobile Grouped Card List */}
+            <div className="space-y-4 md:hidden">
+              {groupedData.length > 0 ? (
+                groupedData.map(([kelasName, rows]) => (
+                  <div key={kelasName} className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-muted/60 px-3 py-2">
+                      <span className="text-sm font-semibold text-primary">
+                        {kelasName}
+                      </span>
+                      <span className="text-xs text-muted-foreground">
+                        {rows[0]?.program} · {rows[0]?.mode}
+                      </span>
+                    </div>
+                    {rows.map((row) => {
+                      const d = parseIsoDateInJakarta(row.tanggalUjian);
+                      return (
+                        <div
+                          key={row.id}
+                          className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold">
+                                {row.mataPelajaran.join(", ")}
+                              </p>
+                              <p className="mt-0.5 text-xs text-muted-foreground">
+                                {d.toLocaleDateString("id-ID", {
+                                  day: "2-digit",
+                                  month: "short",
+                                  year: "numeric",
+                                  timeZone: APP_TIME_ZONE,
+                                })}{" "}
+                                · {row.jamMulai}–{row.jamSelesai}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Badge variant="outline" className="text-[11px]">
+                                {row.jumlahPengawas} pengawas
+                              </Badge>
+                              {row.adaKonflik && <ConflictBadge />}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ))
+              ) : (
+                <div className="rounded-xl border border-border/60 bg-card p-4">
+                  <EmptyState
+                    icon={CalendarX}
+                    title="Belum ada jadwal ujian"
+                    description="Tidak ada jadwal ujian yang cocok dengan filter saat ini."
+                  />
+                </div>
+              )}
+            </div>
+
+            <div className="hidden overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm md:block">
               <Table className="min-w-[56rem]">
                 <TableHeader>
                   <TableRow>

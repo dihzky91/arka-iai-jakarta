@@ -33,6 +33,8 @@ interface DataTableProps<TData, TValue> {
   emptyMessage?: string;
   pageSize?: number;
   filterSlot?: React.ReactNode;
+  /** Jika diisi, layar mobile (< md) menampilkan kartu vertikal alih-alih tabel lebar */
+  renderMobileCard?: (row: TData) => React.ReactNode;
 }
 
 export function DataTable<TData, TValue>({
@@ -43,6 +45,7 @@ export function DataTable<TData, TValue>({
   emptyMessage = "Tidak ada data.",
   pageSize = 10,
   filterSlot,
+  renderMobileCard,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -64,13 +67,15 @@ export function DataTable<TData, TValue>({
     ? table.getColumn(searchColumnId)
     : undefined;
 
+  const pageRows = table.getRowModel().rows;
+
   return (
     <div className="space-y-3">
       {searchCol || filterSlot ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {searchCol ? (
             <div className="relative w-full sm:max-w-xs">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={(searchCol.getFilterValue() as string) ?? ""}
                 onChange={(e) => searchCol.setFilterValue(e.target.value)}
@@ -89,7 +94,34 @@ export function DataTable<TData, TValue>({
         </div>
       ) : null}
 
-      <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
+      {/* Mobile Card View (jika disediakan) */}
+      {renderMobileCard ? (
+        <div className="space-y-2.5 md:hidden">
+          {pageRows.length > 0 ? (
+            pageRows.map((row) => (
+              <div key={row.id}>{renderMobileCard(row.original)}</div>
+            ))
+          ) : (
+            <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
+              <EmptyState
+                icon={TableProperties}
+                title="Tidak ada data"
+                description={emptyMessage}
+                className="min-h-40"
+              />
+            </div>
+          )}
+        </div>
+      ) : null}
+
+      {/* Desktop Table (atau fallback di semua ukuran jika tidak ada renderMobileCard) */}
+      <div
+        className={
+          renderMobileCard
+            ? "hidden overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm md:block"
+            : "overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm"
+        }
+      >
         <Table className="min-w-[42rem]">
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -108,9 +140,12 @@ export function DataTable<TData, TValue>({
             ))}
           </TableHeader>
           <TableBody>
-            {table.getRowModel().rows.length > 0 ? (
-              table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id} className="transition-colors hover:bg-muted/30">
+            {pageRows.length > 0 ? (
+              pageRows.map((row) => (
+                <TableRow
+                  key={row.id}
+                  className="transition-colors hover:bg-muted/30"
+                >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>
                       {flexRender(

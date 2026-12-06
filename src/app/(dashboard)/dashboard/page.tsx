@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { getRoleDashboardData, getProjectCentricData } from "@/server/actions/statistics";
 import { getUserDashboardPreferences } from "@/server/actions/dashboard-preferences";
+import { getTodayClockStatus } from "@/server/actions/absensi-clock";
 import { DashboardContent } from "@/components/dashboard/DashboardContent";
 
 export const metadata: Metadata = {
@@ -23,12 +24,13 @@ export default async function DashboardPage() {
   const isProjectCentric =
     !isSuperAdmin && capabilities.includes("projects:view");
 
-  const [data, projectData, preferences] = await Promise.all([
+  const [data, projectData, preferences, clockStatus] = await Promise.all([
     getRoleDashboardData(capabilities, isSuperAdmin, userId),
     isProjectCentric && userId
       ? getProjectCentricData(userId)
       : Promise.resolve(null),
     getUserDashboardPreferences(),
+    userId ? getTodayClockStatus() : Promise.resolve(null),
   ]);
 
   return (
@@ -36,6 +38,7 @@ export default async function DashboardPage() {
       data={data}
       projectData={projectData}
       preferences={preferences}
+      clockStatus={clockStatus}
       userName={userName}
     />
   );

@@ -426,7 +426,52 @@ export function EventManager({
           ))}
         </div>
       ) : (
-        <Card className="rounded-[24px]">
+        <>
+          {/* Mobile Card List (otomatis tampil di < md walau mode tabel) */}
+          <div className="space-y-2.5 md:hidden">
+            {filteredEvents.map((event) => (
+              <div
+                key={event.id}
+                className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-mono text-[11px] text-muted-foreground">
+                      {event.kodeEvent}
+                    </p>
+                    <p className="line-clamp-2 text-sm font-semibold">
+                      {event.namaKegiatan}
+                    </p>
+                  </div>
+                  <StatusBadge status={event.statusEvent} />
+                </div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                  <span>{event.kategori}</span>
+                  <span>· {formatTanggal(event.tanggalMulai)}</span>
+                  <span>· {event.participantCount} peserta</span>
+                </div>
+                <div className="flex gap-2 pt-1">
+                  <Button asChild variant="outline" size="sm" className="h-9 flex-1">
+                    <Link href={`/sertifikat/kegiatan/${event.id}`}>
+                      <Eye className="mr-1.5 h-3.5 w-3.5" />
+                      Detail
+                    </Link>
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 flex-1"
+                    onClick={() => openEditDialog(event)}
+                  >
+                    <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                    Edit
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <Card className="hidden rounded-[24px] md:block">
           <CardContent>
             <Table>
               <TableHeader>
@@ -493,6 +538,7 @@ export function EventManager({
             </Table>
           </CardContent>
         </Card>
+        </>
       )}
 
       {filteredEvents.length === 0 ? (

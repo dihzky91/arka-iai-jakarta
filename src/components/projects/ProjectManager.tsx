@@ -958,12 +958,112 @@ export function ProjectManager({
 
       {/* Content Area */}
       {viewMode === "table" ? (
-        <div
-          className={cn(
-            "overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm transition-opacity",
-            isPending && "opacity-70",
-          )}
-        >
+        <>
+          {/* Mobile Card List (otomatis tampil di < md walau mode tabel) */}
+          <div className={cn("space-y-3 md:hidden", isPending && "opacity-70")}>
+            {data.rows.map((project) => {
+              const typeAccent =
+                PROJECT_TYPE_ACCENTS[project.type] ?? PROJECT_TYPE_ACCENTS.Lainnya;
+              const countdown = getScheduleCountdown(
+                project.startDate,
+                project.endDate,
+                project.status,
+              );
+              return (
+                <div
+                  key={project.id}
+                  onClick={() => router.push(`/projects/${project.id}`)}
+                  className="cursor-pointer space-y-3 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs transition-colors active:bg-muted/40"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-start gap-2">
+                      <span
+                        className={cn(
+                          "mt-1.5 h-2 w-2 shrink-0 rounded-full",
+                          typeAccent.dot,
+                        )}
+                      />
+                      <div className="min-w-0">
+                        <Link
+                          href={`/projects/${project.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="line-clamp-2 text-sm font-semibold leading-snug text-foreground"
+                        >
+                          {project.title}
+                        </Link>
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant="secondary"
+                            className={cn(
+                              "h-5 border-0 px-1.5 text-[10px] font-medium",
+                              typeAccent.badge,
+                            )}
+                          >
+                            {PROJECT_TYPE_LABELS[project.type]}
+                          </Badge>
+                          <Badge
+                            variant="outline"
+                            className={cn("h-5 text-[10px]", statusClass(project.status))}
+                          >
+                            {statusLabel(project.status)}
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+                    <div onClick={(e) => e.stopPropagation()}>
+                      {renderActionMenu(project)}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+                        {formatProjectDateRange(project.startDate, project.endDate)}
+                      </span>
+                      <span className="font-semibold tabular-nums text-foreground">
+                        {project.progress}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                      <div
+                        className={cn(
+                          "h-full rounded-full transition-all",
+                          project.progress >= 100
+                            ? "bg-emerald-500"
+                            : project.progress > 0
+                              ? "bg-primary"
+                              : "bg-muted-foreground/30",
+                        )}
+                        style={{ width: `${project.progress}%` }}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between pt-0.5 text-[11px] text-muted-foreground">
+                      <span>
+                        {formatTaskSummary(project.taskCount, project.completedTaskCount)}
+                        {countdown ? (
+                          <span className={cn("ml-1.5", countdown.tone)}>
+                            · {countdown.label}
+                          </span>
+                        ) : null}
+                      </span>
+                      <MemberAvatarStack
+                        members={project.memberPreviews}
+                        total={project.memberCount}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div
+            className={cn(
+              "hidden overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm transition-opacity md:block",
+              isPending && "opacity-70",
+            )}
+          >
           <Table>
             <TableHeader>
               <TableRow className="bg-muted/30 hover:bg-muted/30">
@@ -1150,6 +1250,7 @@ export function ProjectManager({
             </div>
           ) : null}
         </div>
+        </>
       ) : (
         <div className={cn("transition-opacity", isPending && "opacity-70")}>
           {hasProjects ? (

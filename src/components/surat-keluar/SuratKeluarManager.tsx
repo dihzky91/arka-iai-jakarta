@@ -609,6 +609,49 @@ export function SuratKeluarManager({
               searchColumnId="perihal"
               searchPlaceholder="Cari perihal surat..."
               emptyMessage="Belum ada surat keluar. Klik 'Catat Surat' untuk pencatatan cepat, atau 'Surat Workflow' untuk surat dengan proses approval. (Ctrl+Shift+N)"
+              renderMobileCard={(r) => (
+                <div className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="line-clamp-2 text-sm font-semibold text-foreground">
+                        {r.perihal}
+                      </p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {r.nomorSurat ?? "Belum bernomor"} · {r.tujuan}
+                      </p>
+                    </div>
+                    <StatusBadge status={r.status ?? "draft"} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <Badge variant="secondary" className="text-[11px]">
+                      {JENIS_SURAT_LABEL[r.jenisSurat] ?? r.jenisSurat}
+                    </Badge>
+                    <span>{formatTanggalPendek(r.tanggalSurat)}</span>
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-9 flex-1"
+                      onClick={() => setDetailState({ open: true, row: r })}
+                    >
+                      <Eye className="mr-1.5 h-3.5 w-3.5" />
+                      Lihat Detail
+                    </Button>
+                    {r.status === "draft" ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-9 flex-1"
+                        onClick={() => setFormState({ open: true, mode: "edit", row: r })}
+                      >
+                        <Pencil className="mr-1.5 h-3.5 w-3.5" />
+                        Edit
+                      </Button>
+                    ) : null}
+                  </div>
+                </div>
+              )}
               filterSlot={
                 <>
                   <Select

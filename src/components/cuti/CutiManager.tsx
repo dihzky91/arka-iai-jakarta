@@ -154,7 +154,55 @@ export function CutiManager({
             </div>
           ) : (
             <div className="space-y-4">
-              <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
+              {/* Mobile Card View */}
+              <div className="space-y-2.5 md:hidden">
+                {data?.rows.length === 0 ? (
+                  <div className="rounded-xl border border-border/60 bg-card p-6">
+                    <EmptyState
+                      icon={ListChecks}
+                      title="Belum ada pengajuan cuti"
+                      description="Pengajuan cuti Anda akan tampil di sini setelah dibuat."
+                    />
+                  </div>
+                ) : (
+                  data?.rows.map((row) => (
+                    <div
+                      key={row.id}
+                      className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-semibold">
+                            {JENIS_LABEL[row.jenisCuti] ?? row.jenisCuti}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {row.tanggalMulai} — {row.tanggalSelesai} ({row.jumlahHari} hari)
+                          </p>
+                        </div>
+                        <Badge className={STATUS_BADGE[row.status] ?? ""}>
+                          {row.status}
+                        </Badge>
+                      </div>
+                      {row.alasan && (
+                        <p className="text-xs text-muted-foreground">{row.alasan}</p>
+                      )}
+                      {row.status === "disetujui" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-9 w-full"
+                          onClick={() => window.open(`/api/cuti/${row.id}/pdf`, "_blank")}
+                        >
+                          <FileDown className="mr-1.5 h-4 w-4" />
+                          Unduh Surat Cuti (PDF)
+                        </Button>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <div className="hidden overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm md:block">
               <Table>
                 <TableHeader>
                   <TableRow>

@@ -6,10 +6,11 @@ import {
   startOfMonth,
   endOfMonth,
   eachDayOfInterval,
+  getDay,
   isSameDay,
 } from "date-fns";
 import { id } from "date-fns/locale";
-import { CalendarDays, List } from "lucide-react";
+import { CalendarDays } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -100,9 +101,11 @@ export function AbsensiCalendar({
   }
 
   if (viewMode === "calendar") {
+    const startOffset = getDay(startOfMonth(month));
+
     return (
       <div>
-        <div className="flex items-center justify-between mb-4">
+        <div className="mb-4 flex items-center justify-between gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -110,9 +113,9 @@ export function AbsensiCalendar({
               setMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1))
             }
           >
-            &larr; Sebelumnya
+            &larr; <span className="ml-1 hidden sm:inline">Sebelumnya</span>
           </Button>
-          <span className="font-semibold capitalize">
+          <span className="text-sm font-semibold capitalize sm:text-base">
             {format(month, "MMMM yyyy", { locale: id })}
           </span>
           <Button
@@ -122,15 +125,21 @@ export function AbsensiCalendar({
               setMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1))
             }
           >
-            Berikutnya &rarr;
+            <span className="mr-1 hidden sm:inline">Berikutnya</span> &rarr;
           </Button>
         </div>
 
-        <div className="grid grid-cols-7 gap-1 text-center text-sm">
+        <div className="grid grid-cols-7 gap-1 text-center text-xs sm:text-sm">
           {["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"].map((d) => (
-            <div key={d} className="py-2 text-muted-foreground font-medium">
+            <div
+              key={d}
+              className="py-1.5 font-medium text-muted-foreground sm:py-2"
+            >
               {d}
             </div>
+          ))}
+          {Array.from({ length: startOffset }).map((_, idx) => (
+            <div key={`empty-${idx}`} className="min-h-[52px] sm:min-h-[60px]" />
           ))}
           {days.map((day) => {
             const absen = data.find((r) =>
@@ -141,15 +150,19 @@ export function AbsensiCalendar({
             return (
               <div
                 key={day.toISOString()}
-                className={`p-2 border rounded-lg min-h-[60px] transition-colors hover:bg-muted/35 ${
+                className={`min-h-[52px] rounded-lg border p-1 transition-colors hover:bg-muted/35 sm:min-h-[60px] sm:p-2 ${
                   isToday ? "border-primary bg-primary/5" : "border-border/60"
                 }`}
               >
-                <div className="text-xs font-medium mb-1">
+                <div className="mb-1 text-[11px] font-medium sm:text-xs">
                   {format(day, "d")}
                 </div>
                 {absen && (
-                  <Badge className={`text-[10px] px-1 py-0 ${STATUS_BADGE[absen.status] ?? ""}`}>
+                  <Badge
+                    className={`max-w-full truncate px-1 py-0 text-[9px] sm:text-[10px] ${
+                      STATUS_BADGE[absen.status] ?? ""
+                    }`}
+                  >
                     {STATUS_LABEL[absen.status] ?? absen.status}
                   </Badge>
                 )}
@@ -163,7 +176,7 @@ export function AbsensiCalendar({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
+      <div className="mb-4 flex items-center justify-between">
         <div className="flex gap-2">
           <Button
             variant="outline"
@@ -174,7 +187,7 @@ export function AbsensiCalendar({
           >
             &larr;
           </Button>
-          <span className="font-semibold self-center">
+          <span className="self-center text-sm font-semibold capitalize sm:text-base">
             {format(month, "MMMM yyyy", { locale: id })}
           </span>
           <Button
@@ -189,66 +202,142 @@ export function AbsensiCalendar({
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Tanggal</TableHead>
-            <TableHead>Nama</TableHead>
-            <TableHead>Jam Masuk</TableHead>
-            <TableHead>Jam Pulang</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Keterlambatan</TableHead>
-            <TableHead>Catatan DingTalk</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {data.length === 0 ? (
-            <TableRow>
-              <TableCell colSpan={7} className="p-6">
-                <EmptyState
-                  icon={CalendarDays}
-                  title="Belum ada data absensi"
-                  description="Data absensi bulan ini akan tampil setelah tersinkron dari DingTalk atau input manual tersedia."
-                />
-              </TableCell>
-            </TableRow>
-          ) : (
-            data.map((row) => (
-              <TableRow key={row.id} className="transition-colors hover:bg-muted/40">
-                <TableCell>{row.tanggal}</TableCell>
-                <TableCell>
-                  {row.namaUser ?? row.dingtalkNama ?? "-"}
-                  {!row.userId && (
-                    <span className="ml-1 text-xs text-muted-foreground">(DingTalk)</span>
+      {/* Mobile Card List */}
+      <div className="space-y-2.5 md:hidden">
+        {data.length === 0 ? (
+          <div className="rounded-xl border border-border/60 bg-card p-6">
+            <EmptyState
+              icon={CalendarDays}
+              title="Belum ada data absensi"
+              description="Data absensi bulan ini akan tampil setelah karyawan melakukan Clock In/Out."
+            />
+          </div>
+        ) : (
+          data.map((row) => (
+            <div
+              key={row.id}
+              className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-sm font-medium">
+                    {row.namaUser ?? row.dingtalkNama ?? "-"}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{row.tanggal}</p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {row.modeKerja && (
+                    <Badge variant="outline" className="text-[10px] uppercase">
+                      {row.modeKerja.replace("_", " ")}
+                    </Badge>
                   )}
-                </TableCell>
-                <TableCell>
-                  {row.jamMasuk
-                    ? format(new Date(row.jamMasuk), "HH:mm")
-                    : "-"}
-                </TableCell>
-                <TableCell>
-                  {row.jamPulang
-                    ? format(new Date(row.jamPulang), "HH:mm")
-                    : "-"}
-                </TableCell>
-                <TableCell>
                   <Badge className={STATUS_BADGE[row.status] ?? ""}>
                     {STATUS_LABEL[row.status] ?? row.status}
                   </Badge>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2 rounded-lg bg-muted/40 px-2.5 py-2 text-xs">
+                <div>
+                  <span className="block text-muted-foreground">Masuk</span>
+                  <span className="font-semibold tabular-nums">
+                    {row.jamMasuk ? format(new Date(row.jamMasuk), "HH:mm") : "-"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-muted-foreground">Pulang</span>
+                  <span className="font-semibold tabular-nums">
+                    {row.jamPulang ? format(new Date(row.jamPulang), "HH:mm") : "-"}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-muted-foreground">Terlambat</span>
+                  <span className="font-semibold">
+                    {row.keterlambatanMenit ? `${row.keterlambatanMenit} mnt` : "-"}
+                  </span>
+                </div>
+              </div>
+              {row.catatan && (
+                <p className="text-xs text-muted-foreground">{row.catatan}</p>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm md:block">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Tanggal</TableHead>
+              <TableHead>Nama</TableHead>
+              <TableHead>Mode</TableHead>
+              <TableHead>Jam Masuk</TableHead>
+              <TableHead>Jam Pulang</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Keterlambatan</TableHead>
+              <TableHead>Catatan</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.length === 0 ? (
+              <TableRow>
+                <TableCell colSpan={8} className="p-6">
+                  <EmptyState
+                    icon={CalendarDays}
+                    title="Belum ada data absensi"
+                    description="Data absensi bulan ini akan tampil setelah karyawan melakukan Clock In/Out."
+                  />
                 </TableCell>
-                <TableCell>
-                  {row.keterlambatanMenit
-                    ? `${row.keterlambatanMenit} mnt`
-                    : "-"}
-                </TableCell>
-                <TableCell>{row.catatan ?? "-"}</TableCell>
               </TableRow>
-            ))
-          )}
-        </TableBody>
-      </Table>
+            ) : (
+              data.map((row) => (
+                <TableRow
+                  key={row.id}
+                  className="transition-colors hover:bg-muted/40"
+                >
+                  <TableCell className="whitespace-nowrap">
+                    {row.tanggal}
+                  </TableCell>
+                  <TableCell>
+                    {row.namaUser ?? row.dingtalkNama ?? "-"}
+                    {!row.userId && (
+                      <span className="ml-1 text-xs text-muted-foreground">
+                        (DingTalk)
+                      </span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <Badge variant="outline" className="text-[10px] uppercase">
+                      {(row.modeKerja ?? "wfo").replace("_", " ")}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {row.jamMasuk
+                      ? format(new Date(row.jamMasuk), "HH:mm")
+                      : "-"}
+                  </TableCell>
+                  <TableCell className="tabular-nums">
+                    {row.jamPulang
+                      ? format(new Date(row.jamPulang), "HH:mm")
+                      : "-"}
+                  </TableCell>
+                  <TableCell>
+                    <Badge className={STATUS_BADGE[row.status] ?? ""}>
+                      {STATUS_LABEL[row.status] ?? row.status}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    {row.keterlambatanMenit
+                      ? `${row.keterlambatanMenit} mnt`
+                      : "-"}
+                  </TableCell>
+                  <TableCell>{row.catatan ?? "-"}</TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
       </div>
     </div>
   );

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { Header } from "@/components/layout/Header";
 import { Sidebar } from "@/components/layout/Sidebar";
+import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { ThemeApplicator } from "@/components/theme/ThemeApplicator";
 import type { NavRole } from "@/components/layout/navigation";
 import type { Capability } from "@/lib/rbac/capabilities";
@@ -93,13 +94,18 @@ export function DashboardShell({
           <main
             id="konten-utama"
             tabIndex={-1}
-            className="flex-1 bg-linear-to-b from-background via-muted/25 to-background px-4 py-5 outline-none sm:px-5 sm:py-6 lg:px-6"
+            className="flex-1 bg-linear-to-b from-background via-muted/25 to-background px-4 pt-5 pb-24 outline-none sm:px-5 sm:pt-6 lg:px-6 lg:pb-6"
           >
             {children}
           </main>
         </div>
       </div>
     </div>
+    <MobileBottomNav
+      capabilities={userCapabilities}
+      isSuperAdmin={isSuperAdmin}
+      onOpenSidebar={() => setMobileSidebarOpen(true)}
+    />
     <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
     </>
   );

@@ -28,7 +28,7 @@ export function PageWrapper({
               Kembali
             </Link>
           )}
-          <h1 className="text-2xl font-medium tracking-tight text-foreground">{title}</h1>
+          <h1 className="text-xl font-medium tracking-tight text-foreground sm:text-2xl">{title}</h1>
           {description ? (
             <p className="mt-1 text-sm leading-6 text-muted-foreground">{description}</p>
           ) : null}

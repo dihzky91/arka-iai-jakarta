@@ -5,6 +5,7 @@ import {
   boolean,
   date,
   integer,
+  doublePrecision,
   numeric,
   serial,
   pgEnum,
@@ -2640,7 +2641,20 @@ export const statusAbsensiEnum = pgEnum("status_absensi", [
   "sakit",
 ]);
 
-export const sumberAbsensiEnum = pgEnum("sumber_absensi", ["dingtalk", "manual"]);
+export const sumberAbsensiEnum = pgEnum("sumber_absensi", ["dingtalk", "manual", "arka"]);
+
+export const modeKerjaAbsensiEnum = pgEnum("mode_kerja_absensi", [
+  "wfo",
+  "wfh",
+  "dinas_luar",
+]);
+
+export const statusLemburEnum = pgEnum("status_lembur", [
+  "diajukan",
+  "disetujui",
+  "ditolak",
+  "dibatalkan",
+]);
 
 export const jenisCutiEnum = pgEnum("jenis_cuti", [
   "tahunan",
@@ -2681,6 +2695,13 @@ export const absensiKaryawan = pgTable(
     status: statusAbsensiEnum("status").notNull().default("hadir"),
     keterlambatanMenit: integer("keterlambatan_menit").default(0),
     sumber: sumberAbsensiEnum("sumber").notNull().default("dingtalk"),
+    modeKerja: modeKerjaAbsensiEnum("mode_kerja").notNull().default("wfo"),
+    latMasuk: doublePrecision("lat_masuk"),
+    lngMasuk: doublePrecision("lng_masuk"),
+    jarakMasukMeter: integer("jarak_masuk_meter"),
+    latPulang: doublePrecision("lat_pulang"),
+    lngPulang: doublePrecision("lng_pulang"),
+    jarakPulangMeter: integer("jarak_pulang_meter"),
     dingtalkRecordId: text("dingtalk_record_id"),
     catatan: text("catatan"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -2742,6 +2763,74 @@ export const dingtalkConfig = pgTable("dingtalk_config", {
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
+
+// ─── KONFIGURASI ABSENSI MANDIRI (PWA GPS & SHIFT) ───────────────────────────
+
+export const absensiConfig = pgTable("absensi_config", {
+  id: serial("id").primaryKey(),
+  namaLokasi: varchar("nama_lokasi", { length: 150 })
+    .notNull()
+    .default("Kantor IAI Wilayah DKI Jakarta"),
+  officeLat: doublePrecision("office_lat").notNull().default(-6.2088),
+  officeLng: doublePrecision("office_lng").notNull().default(106.8456),
+  radiusMeter: integer("radius_meter").notNull().default(150),
+  wajibGpsWfo: boolean("wajib_gps_wfo").notNull().default(true),
+  weekdayJamMasuk: varchar("weekday_jam_masuk", { length: 5 })
+    .notNull()
+    .default("09:00"),
+  weekdayJamPulang: varchar("weekday_jam_pulang", { length: 5 })
+    .notNull()
+    .default("18:00"),
+  weekendJamMasuk: varchar("weekend_jam_masuk", { length: 5 })
+    .notNull()
+    .default("09:00"),
+  weekendJamPulang: varchar("weekend_jam_pulang", { length: 5 })
+    .notNull()
+    .default("17:00"),
+  toleransiTerlambatMenit: integer("toleransi_terlambat_menit")
+    .notNull()
+    .default(0),
+  updatedBy: text("updated_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+// ─── PENGAJUAN LEMBUR (OVERTIME) ─────────────────────────────────────────────
+
+export const pengajuanLembur = pgTable(
+  "pengajuan_lembur",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    tanggal: date("tanggal").notNull(),
+    jamMulai: varchar("jam_mulai", { length: 5 }).notNull(),
+    jamSelesai: varchar("jam_selesai", { length: 5 }).notNull(),
+    durasiMenit: integer("durasi_menit").notNull(),
+    alasan: text("alasan").notNull(),
+    status: statusLemburEnum("status").notNull().default("diajukan"),
+    approvedBy: text("approved_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }),
+    rejectedReason: text("rejected_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => ({
+    idxLemburUserId: index("idx_lembur_user_id").on(t.userId),
+    idxLemburStatus: index("idx_lembur_status").on(t.status),
+    idxLemburTanggal: index("idx_lembur_tanggal").on(t.tanggal),
+  }),
+);
 
 // ─── SALDO CUTI KARYAWAN ──────────────────────────────────────────────────────
 
@@ -2977,6 +3066,10 @@ export type PengajuanCuti = typeof pengajuanCuti.$inferSelect;
 export type NewPengajuanCuti = typeof pengajuanCuti.$inferInsert;
 export type DingtalkConfig = typeof dingtalkConfig.$inferSelect;
 export type NewDingtalkConfig = typeof dingtalkConfig.$inferInsert;
+export type AbsensiConfig = typeof absensiConfig.$inferSelect;
+export type NewAbsensiConfig = typeof absensiConfig.$inferInsert;
+export type PengajuanLembur = typeof pengajuanLembur.$inferSelect;
+export type NewPengajuanLembur = typeof pengajuanLembur.$inferInsert;
 
 // ─── TYPE EXPORTS (Saldo Cuti) ────────────────────────────────────────────────
 

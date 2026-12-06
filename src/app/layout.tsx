@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { ThemeProvider } from "next-themes";
 import { Toaster } from "@/components/ui/sonner";
@@ -29,14 +29,32 @@ const outfit = localFont({
   display: "swap",
 });
 
+export const viewport: Viewport = {
+  themeColor: "#0f4c81",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSystemSettings();
+  const iconUrl = settings.faviconUrl || "/iai-logo.png";
   return {
     title: settings.namaSistem,
     description: APP_BRAND_DESCRIPTION,
-    ...(settings.faviconUrl && {
-      icons: { icon: settings.faviconUrl },
-    }),
+    applicationName: "ARKA",
+    appleWebApp: {
+      capable: true,
+      statusBarStyle: "default",
+      title: "ARKA",
+    },
+    formatDetection: {
+      telephone: false,
+    },
+    icons: {
+      icon: iconUrl,
+      apple: "/iai-logo.png",
+    },
   };
 }
 

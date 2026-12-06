@@ -618,7 +618,7 @@ export function ProjectDetail({
 
       {/* Tabs with Sticky Context Bar */}
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-        <div className="sticky top-0 z-10 -mx-1 bg-background/95 px-1 pt-1 backdrop-blur supports-[backdrop-filter]:bg-background/85">
+        <div className="sticky top-14 z-10 -mx-1 bg-background/95 px-1 pt-1 backdrop-blur supports-[backdrop-filter]:bg-background/85">
           {isHeaderSticky ? (
             <div className="mb-2 flex items-center justify-between gap-3 border-b border-border/40 pb-2">
               <div className="flex min-w-0 items-center gap-2">

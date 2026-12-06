@@ -103,7 +103,10 @@ export function Header({
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center border-b border-border/70 bg-card/85 px-4 backdrop-blur-md lg:px-6">
+    <header
+      className="sticky top-0 z-30 flex min-h-14 shrink-0 items-center border-b border-border/70 bg-card/85 px-4 backdrop-blur-md lg:px-6"
+      style={{ paddingTop: "env(safe-area-inset-top)" }}
+    >
       <div className="flex w-full items-center justify-between gap-3">
         {/* Left: Mobile Trigger + Compact Breadcrumb */}
         <div className="flex min-w-0 items-center gap-2.5">
