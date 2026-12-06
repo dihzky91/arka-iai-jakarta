@@ -1401,6 +1401,12 @@ export type AnnouncementAttachment = {
   size?: number;
 };
 
+export type AnnouncementLinkedSchedule = {
+  kelasIds: string[];
+  includePengawas: boolean;
+  includeAdminJaga: boolean;
+};
+
 export const announcements = pgTable("announcements", {
   id: text("id").primaryKey(),
   title: varchar("title", { length: 220 }).notNull(),
@@ -1412,6 +1418,9 @@ export const announcements = pgTable("announcements", {
     .$type<AnnouncementAttachment[]>()
     .notNull()
     .default([]),
+  linkedSchedule: jsonb("linked_schedule")
+    .$type<AnnouncementLinkedSchedule | null>()
+    .default(null),
   isPinned: boolean("is_pinned").default(false).notNull(),
   requiresAck: boolean("requires_ack").default(false).notNull(),
   status: text("status", { enum: ["draft", "published"] })

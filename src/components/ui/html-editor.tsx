@@ -29,6 +29,7 @@ interface HtmlEditorProps {
   placeholder?: string;
   minHeight?: number;
   maxHeight?: number;
+  defaultMode?: EditorMode;
 }
 
 function ToolbarButton({
@@ -112,14 +113,21 @@ export function HtmlEditor({
   placeholder = "Tulis isi pengumuman...",
   minHeight = 220,
   maxHeight = 320,
+  defaultMode = "visual",
 }: HtmlEditorProps) {
-  const [mode, setMode] = useState<EditorMode>("visual");
+  const [mode, setMode] = useState<EditorMode>(defaultMode);
+
+  useEffect(() => {
+    setMode(defaultMode);
+  }, [defaultMode]);
 
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2] },
+        link: false,
+        underline: false,
       }),
       Underline,
       Link.configure({

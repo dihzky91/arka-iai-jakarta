@@ -21,6 +21,20 @@ const dateStringSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal wajib YYYY-MM-DD");
 
+export const announcementLinkedScheduleSchema = z
+  .object({
+    kelasIds: z
+      .array(z.string().trim().min(1))
+      .min(1, "Pilih minimal satu kelas.")
+      .max(20, "Maksimal 20 kelas dalam satu pengumuman."),
+    includePengawas: z.boolean(),
+    includeAdminJaga: z.boolean(),
+  })
+  .refine((value) => value.includePengawas || value.includeAdminJaga, {
+    message: "Pilih minimal satu jenis jadwal (Pengawas Ujian atau Lembur Admin).",
+    path: ["includePengawas"],
+  });
+
 const announcementBaseSchema = z.object({
   title: z.string().trim().min(3, "Judul minimal 3 karakter.").max(220),
   description: z.string().trim().min(1, "Deskripsi wajib diisi."),
@@ -38,6 +52,7 @@ const announcementBaseSchema = z.object({
     )
     .max(10, "Lampiran maksimal 10 file.")
     .default([]),
+  linkedSchedule: announcementLinkedScheduleSchema.nullable().optional(),
   isPinned: z.boolean().default(false),
   requiresAck: z.boolean().default(false),
   status: z.enum(["draft", "published"]).default("published"),

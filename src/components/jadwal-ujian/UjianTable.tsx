@@ -1,8 +1,9 @@
 "use client";
 
 import { Fragment, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Archive, CalendarX, Eye, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { Archive, CalendarX, Eye, Megaphone, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +31,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
   Table,
@@ -59,6 +61,7 @@ interface UjianTableProps {
   materiList: Pick<MateriRow, "id" | "nama" | "program">[];
   canManage: boolean;
   canExport: boolean;
+  announcedKelasIds?: string[];
   programOptions: string[];
   systemIdentity: {
     namaSistem: string;
@@ -78,6 +81,7 @@ export function UjianTable({
   materiList,
   canManage,
   canExport,
+  announcedKelasIds = [],
   programOptions,
   systemIdentity,
 }: UjianTableProps) {
@@ -92,6 +96,17 @@ export function UjianTable({
   const [filterTanggalSelesai, setFilterTanggalSelesai] = useState("");
   const [showPastExams, setShowPastExams] = useState(() => !!initialKelasFilter);
   const [searchQuery, setSearchQuery] = useState(initialKelasFilter);
+  const [selectedKelasIds, setSelectedKelasIds] = useState<string[]>([]);
+
+  const announcedSet = useMemo(() => new Set(announcedKelasIds), [announcedKelasIds]);
+
+  function toggleSelectKelas(kelasId: string, checked: boolean) {
+    setSelectedKelasIds((prev) =>
+      checked
+        ? Array.from(new Set([...prev, kelasId]))
+        : prev.filter((id) => id !== kelasId),
+    );
+  }
 
   const today = useMemo(() => getTodayIsoInJakarta(), []);
 
@@ -197,13 +212,33 @@ export function UjianTable({
                 />
               )}
               {canManage && (
-                <Button
-                  onClick={() => setFormState({ open: true, mode: "create" })}
-                  className="w-full sm:w-auto"
-                >
-                  <Plus className="h-4 w-4" />
-                  Tambah Ujian
-                </Button>
+                <>
+                  <Button
+                    variant={selectedKelasIds.length > 0 ? "secondary" : "outline"}
+                    asChild
+                    className="w-full sm:w-auto"
+                  >
+                    <Link
+                      href={
+                        selectedKelasIds.length > 0
+                          ? `/pengumuman?createSchedule=1&kelasIds=${encodeURIComponent(selectedKelasIds.join(","))}`
+                          : "/pengumuman?createSchedule=1&type=pengawas"
+                      }
+                    >
+                      <Megaphone className="h-4 w-4" />
+                      {selectedKelasIds.length > 0
+                        ? `Umumkan Jadwal (${selectedKelasIds.length} kelas)`
+                        : "Umumkan Jadwal"}
+                    </Link>
+                  </Button>
+                  <Button
+                    onClick={() => setFormState({ open: true, mode: "create" })}
+                    className="w-full sm:w-auto"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Tambah Ujian
+                  </Button>
+                </>
               )}
             </div>
           </div>
@@ -265,12 +300,44 @@ export function UjianTable({
             {/* Mobile Grouped Card List */}
             <div className="space-y-4 md:hidden">
               {groupedData.length > 0 ? (
-                groupedData.map(([kelasName, rows]) => (
+                groupedData.map(([kelasName, rows]) => {
+                  const kelasId = rows[0]?.kelasId;
+                  const hasUpcoming = rows.some((r) => r.tanggalUjian >= today);
+                  const isAnnounced = kelasId ? announcedSet.has(kelasId) : false;
+                  return (
                   <div key={kelasName} className="space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-1 rounded-lg bg-muted/60 px-3 py-2">
-                      <span className="text-sm font-semibold text-primary">
-                        {kelasName}
-                      </span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        {canManage && kelasId && hasUpcoming ? (
+                          <Checkbox
+                            checked={selectedKelasIds.includes(kelasId)}
+                            onCheckedChange={(v) =>
+                              toggleSelectKelas(kelasId, v === true)
+                            }
+                            aria-label={`Pilih ${kelasName} untuk diumumkan`}
+                          />
+                        ) : null}
+                        <span className="text-sm font-semibold text-primary">
+                          {kelasName}
+                        </span>
+                        {hasUpcoming ? (
+                          isAnnounced ? (
+                            <Badge
+                              variant="secondary"
+                              className="bg-emerald-500/15 text-[10px] text-emerald-700 dark:text-emerald-300"
+                            >
+                              Sudah Diumumkan
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="secondary"
+                              className="bg-amber-500/15 text-[10px] text-amber-700 dark:text-amber-300"
+                            >
+                              Belum Diumumkan
+                            </Badge>
+                          )
+                        ) : null}
+                      </div>
                       <span className="text-xs text-muted-foreground">
                         {rows[0]?.program} · {rows[0]?.mode}
                       </span>
@@ -308,7 +375,8 @@ export function UjianTable({
                       );
                     })}
                   </div>
-                ))
+                  );
+                })
               ) : (
                 <div className="rounded-xl border border-border/60 bg-card p-4">
                   <EmptyState
@@ -334,12 +402,42 @@ export function UjianTable({
                 </TableHeader>
                 <TableBody>
                   {groupedData.length > 0 ? (
-                    groupedData.map(([kelasName, rows]) => (
+                    groupedData.map(([kelasName, rows]) => {
+                      const kelasId = rows[0]?.kelasId;
+                      const hasUpcoming = rows.some((r) => r.tanggalUjian >= today);
+                      const isAnnounced = kelasId ? announcedSet.has(kelasId) : false;
+                      return (
                       <Fragment key={kelasName}>
                         <TableRow className="bg-muted/50 hover:bg-muted/50">
                           <TableCell colSpan={7} className="py-3 font-semibold text-primary">
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                              {canManage && kelasId && hasUpcoming ? (
+                                <Checkbox
+                                  checked={selectedKelasIds.includes(kelasId)}
+                                  onCheckedChange={(v) =>
+                                    toggleSelectKelas(kelasId, v === true)
+                                  }
+                                  aria-label={`Pilih ${kelasName} untuk diumumkan`}
+                                />
+                              ) : null}
                               <span>{kelasName}</span>
+                              {hasUpcoming ? (
+                                isAnnounced ? (
+                                  <Badge
+                                    variant="secondary"
+                                    className="bg-emerald-500/15 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                                  >
+                                    Sudah Diumumkan
+                                  </Badge>
+                                ) : (
+                                  <Badge
+                                    variant="secondary"
+                                    className="bg-amber-500/15 text-[11px] font-medium text-amber-700 dark:text-amber-300"
+                                  >
+                                    Belum Diumumkan
+                                  </Badge>
+                                )
+                              ) : null}
                               <span className="text-xs font-normal text-muted-foreground">
                                 {rows[0]?.program} - {rows[0]?.mode}
                               </span>
@@ -422,7 +520,8 @@ export function UjianTable({
                           );
                         })}
                       </Fragment>
-                    ))
+                      );
+                    })
                   ) : (
                     <TableRow>
                       <TableCell colSpan={7} className="p-4">

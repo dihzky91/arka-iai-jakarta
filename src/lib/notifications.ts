@@ -164,6 +164,8 @@ export function getNotificationTargetUrl(
       return `/keuangan/honorarium/pengajuan/${entitasId}`;
     case "project":
       return `/projects/${entitasId}`;
+    case "announcement":
+      return `/pengumuman?open=${encodeURIComponent(entitasId)}`;
     default:
       return null;
   }

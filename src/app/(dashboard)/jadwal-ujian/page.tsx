@@ -8,6 +8,7 @@ import { listPengawas } from "@/server/actions/jadwal-ujian/pengawas";
 import { listMateri } from "@/server/actions/jadwal-ujian/materi";
 import { getAllKonfig } from "@/server/actions/jadwal-ujian/config";
 import { getSystemSettings } from "@/server/actions/systemSettings";
+import { getAnnouncedScheduleClassIds } from "@/server/actions/announcements";
 
 export const metadata: Metadata = {
   title: "Jadwal Ujian | ARKA",
@@ -24,6 +25,7 @@ export default async function Page() {
     materiList,
     konfig,
     systemSettings,
+    announcedKelasIds,
   ] = await Promise.all([
     getCurrentUserAccess(),
     listUjian(),
@@ -32,6 +34,7 @@ export default async function Page() {
     listMateri(),
     getAllKonfig(),
     getSystemSettings(),
+    getAnnouncedScheduleClassIds(),
   ]);
 
   const canManage =
@@ -66,6 +69,7 @@ export default async function Page() {
         }))}
         canManage={canManage}
         canExport={canExport}
+        announcedKelasIds={announcedKelasIds}
         programOptions={konfig.program}
         systemIdentity={{
           namaSistem: systemSettings.namaSistem,

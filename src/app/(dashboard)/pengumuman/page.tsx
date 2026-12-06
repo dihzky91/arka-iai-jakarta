@@ -4,9 +4,11 @@ import { AnnouncementManager } from "@/components/announcements/AnnouncementMana
 import { getSession } from "@/server/actions/auth";
 import {
   getAnnouncementAudienceOptions,
+  getAnnouncementScheduleClassOptions,
   listAnnouncementInbox,
   listAnnouncementManage,
 } from "@/server/actions/announcements";
+import { getSystemSettings } from "@/server/actions/systemSettings";
 
 export const metadata: Metadata = {
   title: "Pengumuman | ARKA",
@@ -17,11 +19,14 @@ export default async function Page() {
   const role = (session?.user as { role?: string } | undefined)?.role ?? null;
   const canManage = role === "admin";
 
-  const [inboxRows, manageRows, divisiOptions] = await Promise.all([
-    listAnnouncementInbox(),
-    canManage ? listAnnouncementManage() : Promise.resolve([]),
-    getAnnouncementAudienceOptions(),
-  ]);
+  const [inboxRows, manageRows, divisiOptions, scheduleKelasOptions, systemSettings] =
+    await Promise.all([
+      listAnnouncementInbox(),
+      canManage ? listAnnouncementManage() : Promise.resolve([]),
+      getAnnouncementAudienceOptions(),
+      canManage ? getAnnouncementScheduleClassOptions() : Promise.resolve([]),
+      getSystemSettings(),
+    ]);
 
   return (
     <PageWrapper
@@ -33,6 +38,8 @@ export default async function Page() {
         initialInbox={inboxRows}
         initialManage={manageRows}
         divisiOptions={divisiOptions}
+        scheduleKelasOptions={scheduleKelasOptions}
+        systemLogoUrl={systemSettings.logoUrl}
       />
     </PageWrapper>
   );

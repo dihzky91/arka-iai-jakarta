@@ -92,11 +92,11 @@ export function NotificationItem({
           <NotificationIcon type={notification.type} />
         </div>
 
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="min-w-0 flex-1 overflow-hidden">
+          <div className="flex items-center gap-x-2">
             <p
               className={cn(
-                "truncate text-sm leading-5",
+                "min-w-0 flex-1 truncate text-sm leading-5",
                 isUnread
                   ? "font-semibold text-foreground"
                   : "font-medium text-foreground/80",
@@ -117,7 +117,7 @@ export function NotificationItem({
             )}
 
             <span
-              className="ml-auto shrink-0 text-[11px] leading-4 text-muted-foreground"
+              className="shrink-0 text-[11px] leading-4 text-muted-foreground"
               title={formatFullJakartaDateTime(notification.createdAt)}
             >
               {formatRelativeTime(notification.createdAt)}
@@ -126,7 +126,7 @@ export function NotificationItem({
 
           <p
             className={cn(
-              "mt-1 text-xs leading-relaxed text-muted-foreground",
+              "mt-1 break-words text-xs leading-relaxed text-muted-foreground",
               isDropdown ? "line-clamp-2" : "line-clamp-2 sm:line-clamp-none",
             )}
           >

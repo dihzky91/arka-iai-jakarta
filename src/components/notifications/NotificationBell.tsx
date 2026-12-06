@@ -187,7 +187,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
           </div>
         </div>
 
-        <ScrollArea className="h-[28rem] max-h-[calc(100vh-11rem)]">
+        <ScrollArea className="h-[28rem] max-h-[calc(100vh-11rem)] [&_[data-radix-scroll-area-viewport]>div]:!block">
           {visibleNotifications.length === 0 ? (
             <NotificationEmptyState
               title={

@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { type ColumnDef } from "@tanstack/react-table";
 import {
   BookOpen,
+  CalendarClock,
   CheckCheck,
   ChevronDown,
   Copy,
   Edit,
+  Eye,
   MoreHorizontal,
   Paperclip,
   Pin,
@@ -50,6 +52,7 @@ import {
   markAnnouncementAsRead,
   type AnnouncementInboxRow,
   type AnnouncementManageRow,
+  type AnnouncementScheduleClassOption,
 } from "@/server/actions/announcements";
 import { formatTanggal, formatTanggalWaktuJakarta } from "@/lib/utils";
 import {
@@ -57,12 +60,16 @@ import {
   sanitizeAnnouncementHtml,
 } from "@/lib/html/announcementHtml";
 import { AnnouncementDisplay } from "@/components/ui/announcement-display";
-import { AnnouncementForm } from "./AnnouncementForm";
+import {
+  AnnouncementForm,
+  type AnnouncementSchedulePreset,
+} from "./AnnouncementForm";
 import { AnnouncementReadersDialog } from "./AnnouncementReadersDialog";
+import { AnnouncementScheduleSection } from "./AnnouncementScheduleSection";
 
 type FormState =
   | { open: false }
-  | { open: true; mode: "create" }
+  | { open: true; mode: "create"; schedulePreset?: AnnouncementSchedulePreset | null }
   | { open: true; mode: "edit"; row: AnnouncementManageRow };
 
 type ReadDialogState = {
@@ -75,6 +82,8 @@ interface AnnouncementManagerProps {
   initialInbox: AnnouncementInboxRow[];
   initialManage: AnnouncementManageRow[];
   divisiOptions: Array<{ id: number; nama: string }>;
+  scheduleKelasOptions?: AnnouncementScheduleClassOption[];
+  systemLogoUrl?: string | null;
 }
 
 function isActiveAnnouncement(startDate: string, endDate: string) {
@@ -109,8 +118,12 @@ export function AnnouncementManager({
   initialInbox,
   initialManage,
   divisiOptions,
+  scheduleKelasOptions = [],
+  systemLogoUrl = null,
 }: AnnouncementManagerProps) {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const handledQueryRef = useRef(false);
   const [formState, setFormState] = useState<FormState>({ open: false });
   const [deleteTarget, setDeleteTarget] = useState<AnnouncementManageRow | null>(null);
   const [readDialog, setReadDialog] = useState<ReadDialogState>({ open: false, row: null });
@@ -151,20 +164,39 @@ export function AnnouncementManager({
         accessorKey: "title",
         header: "Judul",
         cell: ({ row }) => (
-          <div className="min-w-55">
-            <div className="flex items-center gap-1.5">
+          <div className="min-w-55 max-w-md whitespace-normal">
+            <div className="flex flex-wrap items-center gap-1.5">
               {row.original.isPinned ? (
                 <Pin className="h-3.5 w-3.5 shrink-0 text-primary" />
               ) : null}
-              <p className="font-medium text-foreground">{row.original.title}</p>
+              <button
+                type="button"
+                onClick={() => openManagePreview(row.original)}
+                className="text-left font-medium text-foreground hover:text-primary hover:underline"
+              >
+                {row.original.title}
+              </button>
+              {row.original.linkedSchedule ? (
+                <Badge variant="secondary" className="gap-1 text-[11px]">
+                  <CalendarClock className="h-3 w-3" />
+                  Jadwal Live
+                </Badge>
+              ) : null}
               {row.original.requiresAck ? (
                 <Badge variant="outline" className="text-[11px]">
                   Wajib Konfirmasi
                 </Badge>
               ) : null}
             </div>
-            <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
-              {announcementHtmlToText(row.original.description)}
+            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
+              {row.original.linkedSchedule
+                ? `Jadwal ${[
+                    row.original.linkedSchedule.includePengawas ? "Pengawas Ujian" : null,
+                    row.original.linkedSchedule.includeAdminJaga ? "Lembur Admin" : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" & ")} • ${row.original.linkedSchedule.kelasIds.length} kelas tertaut`
+                : announcementHtmlToText(row.original.description)}
             </p>
           </div>
         ),
@@ -250,6 +282,12 @@ export function AnnouncementManager({
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem
+                  onClick={() => openManagePreview(row.original)}
+                >
+                  <Eye className="mr-2 h-4 w-4" />
+                  Lihat Detail
+                </DropdownMenuItem>
+                <DropdownMenuItem
                   onClick={() =>
                     setFormState({ open: true, mode: "edit", row: row.original })
                   }
@@ -285,6 +323,25 @@ export function AnnouncementManager({
     [isDuplicating],
   );
 
+  function openManagePreview(row: AnnouncementManageRow) {
+    const inboxMatch = inboxRows.find((item) => item.id === row.id);
+    if (inboxMatch) {
+      openReadDialog(inboxMatch);
+      return;
+    }
+    setReadDialog({
+      open: true,
+      row: {
+        ...row,
+        readAt: null,
+        acknowledgedAt: null,
+        isRead: true,
+        isAcknowledged: false,
+        needsAcknowledgement: false,
+      },
+    });
+  }
+
   function openReadDialog(row: AnnouncementInboxRow) {
     setReadDialog({ open: true, row });
     if (row.isRead) return;
@@ -301,6 +358,47 @@ export function AnnouncementManager({
       );
     });
   }
+
+  useEffect(() => {
+    if (handledQueryRef.current) return;
+    const openId = searchParams.get("open");
+    const createSchedule = searchParams.get("createSchedule");
+
+    if (openId) {
+      const target = inboxRows.find((r) => r.id === openId);
+      if (target) {
+        handledQueryRef.current = true;
+        setIsInboxOpen(true);
+        openReadDialog(target);
+      }
+      return;
+    }
+
+    if (createSchedule === "1" && canManage) {
+      handledQueryRef.current = true;
+      const typeParam = searchParams.get("type");
+      const kelasIdParam = searchParams.get("kelasId");
+      const kelasIdsParam = searchParams.get("kelasIds");
+      const parsedKelasIds = kelasIdsParam
+        ? kelasIdsParam.split(",").map((id) => id.trim()).filter(Boolean)
+        : kelasIdParam
+          ? [kelasIdParam]
+          : [];
+
+      setFormState({
+        open: true,
+        mode: "create",
+        schedulePreset: {
+          kelasIds: parsedKelasIds,
+          includePengawas:
+            typeParam === "admin_jaga" ? false : typeParam === "pengawas" ? true : undefined,
+          includeAdminJaga:
+            typeParam === "admin_jaga" || typeParam === "both" ? true : undefined,
+        },
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams, canManage, inboxRows]);
 
   function handleMarkAll() {
     startMarkAllTransition(async () => {
@@ -441,14 +539,27 @@ export function AnnouncementManager({
                   >
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                       <div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {row.isPinned ? (
                             <Pin className="h-3.5 w-3.5 shrink-0 text-primary" />
                           ) : null}
                           <p className="font-medium text-foreground">{row.title}</p>
+                          {row.linkedSchedule ? (
+                            <Badge variant="secondary" className="gap-1 text-[11px]">
+                              <CalendarClock className="h-3 w-3" />
+                              Jadwal Live
+                            </Badge>
+                          ) : null}
                         </div>
                         <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
-                          {announcementHtmlToText(row.description)}
+                          {row.linkedSchedule
+                            ? `Jadwal ${[
+                                row.linkedSchedule.includePengawas ? "Pengawas Ujian" : null,
+                                row.linkedSchedule.includeAdminJaga ? "Lembur Admin" : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" & ")} • ${row.linkedSchedule.kelasIds.length} kelas tertaut — klik untuk lihat tabel live & unduh PDF.`
+                            : announcementHtmlToText(row.description)}
                         </p>
                         <p className="mt-2 text-xs text-muted-foreground">
                           {formatTanggal(row.startDate)} - {formatTanggal(row.endDate)}
@@ -576,6 +687,12 @@ export function AnnouncementManager({
         mode={formState.open ? formState.mode : "create"}
         initialData={formState.open && formState.mode === "edit" ? formState.row : null}
         divisiOptions={divisiOptions}
+        scheduleKelasOptions={scheduleKelasOptions}
+        initialSchedulePreset={
+          formState.open && formState.mode === "create"
+            ? (formState.schedulePreset ?? null)
+            : null
+        }
         onSuccess={() => router.refresh()}
       />
 
@@ -622,8 +739,12 @@ export function AnnouncementManager({
           setReadDialog({ open, row: open ? readDialog.row : null })
         }
       >
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
+        <DialogContent
+          className={`flex max-h-[90dvh] flex-col ${
+            activeReadRow?.linkedSchedule ? "sm:max-w-4xl" : "sm:max-w-2xl"
+          }`}
+        >
+          <DialogHeader className="shrink-0">
             <DialogTitle>{activeReadRow?.title ?? "Detail Pengumuman"}</DialogTitle>
             <DialogDescription>
               {activeReadRow
@@ -631,12 +752,18 @@ export function AnnouncementManager({
                 : ""}
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
             <div className="rounded-2xl border border-border/60 bg-muted/25 p-4">
               <AnnouncementDisplay
                 html={sanitizeAnnouncementHtml(activeReadRow?.description ?? "")}
               />
             </div>
+            {activeReadRow?.linkedSchedule ? (
+              <AnnouncementScheduleSection
+                announcementId={activeReadRow.id}
+                systemLogoUrl={systemLogoUrl}
+              />
+            ) : null}
             {activeReadRow?.requiresAck ? (
               <div className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-muted/25 p-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>

@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Download,
   FileSpreadsheet,
   FileText,
+  Megaphone,
   Pencil,
   Plus,
   Sparkles,
@@ -1245,6 +1247,18 @@ export function AdminJagaView({
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+              <Button variant="outline" asChild className="w-full sm:w-auto">
+                <Link
+                  href={
+                    filterKelasId !== "__all__"
+                      ? `/pengumuman?createSchedule=1&type=admin_jaga&kelasId=${encodeURIComponent(filterKelasId)}`
+                      : "/pengumuman?createSchedule=1&type=admin_jaga"
+                  }
+                >
+                  <Megaphone className="h-4 w-4" />
+                  Umumkan Jadwal
+                </Link>
+              </Button>
             </div>
           </div>
         </CardHeader>
