@@ -837,6 +837,34 @@ export const eventSignatories = pgTable(
   }),
 );
 
+export type SemnasProjectSnapshot = {
+  isPublished: boolean;
+  isRegistrationOpen: boolean;
+  format: string | null;
+  skpLabel: string | null;
+  zoomLink: string | null;
+  materialUrl: string | null;
+  adminUrl: string;
+  publicUrl: string;
+  ticketTiers: Array<{
+    id: number;
+    name: string;
+    price: number;
+    requiresMemberValidation: boolean;
+    quota: number | null;
+    soldCount: number;
+    attendanceType: string;
+  }>;
+  metrics: {
+    totalRegistered: number;
+    confirmedPaid: number;
+    checkedIn: number;
+    totalRevenue: number;
+    sponsorCount: number;
+    evaluationCount: number;
+  };
+};
+
 // Project collaboration workspace: planning, discussion, files, and members.
 export const projects = pgTable(
   "projects",
@@ -868,6 +896,10 @@ export const projects = pgTable(
     pplKegiatanId: integer("ppl_kegiatan_id").references(() => pplKegiatan.id, {
       onDelete: "set null",
     }),
+    semnasEventId: integer("semnas_event_id"),
+    semnasEventSlug: varchar("semnas_event_slug", { length: 255 }),
+    semnasLastSyncedAt: timestamp("semnas_last_synced_at"),
+    semnasSnapshot: jsonb("semnas_snapshot").$type<SemnasProjectSnapshot | null>(),
     progress: integer("progress").notNull().default(0),
     isTemplate: boolean("is_template").notNull().default(false),
     templateSourceId: uuid("template_source_id").references((): AnyPgColumn => projects.id, {
@@ -891,6 +923,10 @@ export const projects = pgTable(
     pplKegiatanUniq: uniqueIndex("projects_ppl_kegiatan_unique_idx")
       .on(t.pplKegiatanId)
       .where(sql`ppl_kegiatan_id IS NOT NULL`),
+    semnasEventIdx: index("projects_semnas_event_idx").on(t.semnasEventId),
+    semnasEventUniq: uniqueIndex("projects_semnas_event_unique_idx")
+      .on(t.semnasEventId)
+      .where(sql`semnas_event_id IS NOT NULL`),
   }),
 );
 
@@ -1119,12 +1155,39 @@ export const projectSpeakers = pgTable(
     durasiMenit: integer("durasi_menit"),
     skp: numeric("skp", { precision: 5, scale: 2 }),
     isExternal: boolean("is_external").notNull().default(false),
+    semnasSpeakerId: integer("semnas_speaker_id"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (t) => ({
     projectIdx: index("project_speakers_project_idx").on(t.projectId),
     userIdx: index("project_speakers_user_idx").on(t.userId),
+    semnasSpeakerIdx: index("project_speakers_semnas_speaker_idx").on(
+      t.projectId,
+      t.semnasSpeakerId,
+    ),
+  }),
+);
+
+export const semnasWebhookLogs = pgTable(
+  "semnas_webhook_logs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    deliveryId: varchar("delivery_id", { length: 120 }).notNull().unique(),
+    eventType: varchar("event_type", { length: 50 }).notNull(),
+    semnasEventId: integer("semnas_event_id").notNull(),
+    projectId: uuid("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
+    status: varchar("status", { length: 30 }).notNull(),
+    errorMessage: text("error_message"),
+    payload: jsonb("payload"),
+    receivedAt: timestamp("received_at").defaultNow().notNull(),
+  },
+  (t) => ({
+    eventIdx: index("semnas_webhook_logs_event_idx").on(t.semnasEventId),
+    projectIdx: index("semnas_webhook_logs_project_idx").on(t.projectId),
+    receivedAtIdx: index("semnas_webhook_logs_received_at_idx").on(t.receivedAt),
   }),
 );
 

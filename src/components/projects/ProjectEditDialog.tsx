@@ -142,6 +142,8 @@ export function ProjectEditDialog({
     });
   }
 
+  const isSemnasManaged = project.semnasEventId != null;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -152,6 +154,13 @@ export function ProjectEditDialog({
           </DialogDescription>
         </DialogHeader>
 
+        {isSemnasManaged ? (
+          <div className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-3.5 py-2.5 text-xs text-indigo-800 dark:border-indigo-800/60 dark:bg-indigo-950/30 dark:text-indigo-200">
+            Project ini tersinkronisasi dari <strong>Semnas JKT</strong> (Event #{project.semnasEventId}).
+            Judul, jadwal, lokasi, pelaksanaan, SKP, kapasitas, dan harga tiket otomatis mengikuti perubahan di Semnas.
+          </div>
+        ) : null}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="edit-project-title">Judul Project</Label>
@@ -160,6 +169,7 @@ export function ProjectEditDialog({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Judul project"
+              disabled={isSemnasManaged}
               required
             />
           </div>
@@ -206,6 +216,7 @@ export function ProjectEditDialog({
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
+                disabled={isSemnasManaged}
               />
             </div>
             <div className="space-y-2">
@@ -215,6 +226,7 @@ export function ProjectEditDialog({
                 type="date"
                 value={endDate}
                 onChange={(e) => setEndDate(e.target.value)}
+                disabled={isSemnasManaged}
               />
             </div>
           </div>
@@ -227,6 +239,7 @@ export function ProjectEditDialog({
                 type="time"
                 value={waktuMulai}
                 onChange={(e) => setWaktuMulai(e.target.value)}
+                disabled={isSemnasManaged}
               />
             </div>
             <div className="space-y-2">
@@ -236,6 +249,7 @@ export function ProjectEditDialog({
                 type="time"
                 value={waktuSelesai}
                 onChange={(e) => setWaktuSelesai(e.target.value)}
+                disabled={isSemnasManaged}
               />
             </div>
           </div>
@@ -243,7 +257,11 @@ export function ProjectEditDialog({
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-2">
               <Label>Pelaksanaan</Label>
-              <Select value={tipePelaksanaan} onValueChange={setTipePelaksanaan}>
+              <Select
+                value={tipePelaksanaan}
+                onValueChange={setTipePelaksanaan}
+                disabled={isSemnasManaged}
+              >
                 <SelectTrigger>
                   <SelectValue placeholder="Pilih pelaksanaan" />
                 </SelectTrigger>
@@ -265,6 +283,7 @@ export function ProjectEditDialog({
                 value={lokasi}
                 onChange={(e) => setLokasi(e.target.value)}
                 placeholder="Zoom, URL meeting, atau alamat venue"
+                disabled={isSemnasManaged}
               />
             </div>
           </div>
@@ -275,6 +294,7 @@ export function ProjectEditDialog({
               <Select
                 value={skpMode}
                 onValueChange={(v) => setSkpMode(v as "auto" | "manual")}
+                disabled={isSemnasManaged}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -297,12 +317,17 @@ export function ProjectEditDialog({
                   value={skp}
                   onChange={(e) => setSkp(e.target.value)}
                   placeholder="Contoh: 7"
+                  disabled={isSemnasManaged}
                 />
               </div>
             ) : (
               <div className="space-y-2 sm:col-span-2">
                 <Label>Opsi Half-Day SKP</Label>
-                <Select value={halfDaySkp} onValueChange={setHalfDaySkp}>
+                <Select
+                  value={halfDaySkp}
+                  onValueChange={setHalfDaySkp}
+                  disabled={isSemnasManaged}
+                >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -326,6 +351,7 @@ export function ProjectEditDialog({
                 value={priceMember}
                 onChange={(e) => setPriceMember(e.target.value)}
                 placeholder="700000"
+                disabled={isSemnasManaged}
               />
             </div>
             <div className="space-y-2">
@@ -337,6 +363,7 @@ export function ProjectEditDialog({
                 value={priceNonMember}
                 onChange={(e) => setPriceNonMember(e.target.value)}
                 placeholder="900000"
+                disabled={isSemnasManaged}
               />
             </div>
             <div className="space-y-2">
@@ -348,6 +375,7 @@ export function ProjectEditDialog({
                 value={maxPeserta}
                 onChange={(e) => setMaxPeserta(e.target.value)}
                 placeholder="50"
+                disabled={isSemnasManaged}
               />
             </div>
           </div>

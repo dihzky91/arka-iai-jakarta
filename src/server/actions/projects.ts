@@ -5,6 +5,7 @@ export * from "./project-content";
 export * from "./project-tasks";
 export * from "./project-resources";
 export * from "./project-integrations";
+export * from "./project-integrations-semnas";
 export * from "./project-global";
 
 // Re-export shared types directly so they are resolvable without going

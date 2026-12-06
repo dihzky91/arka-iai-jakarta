@@ -150,15 +150,15 @@ export async function listProjects(
     switch (filters.sortBy) {
       case "date_asc":
         return [sql`${projects.startDate} asc nulls last`, asc(projects.title)];
-      case "date_desc":
-        return [sql`${projects.startDate} desc nulls last`, desc(projects.createdAt)];
       case "progress_desc":
         return [desc(projects.progress), desc(projects.updatedAt)];
       case "title_asc":
         return [asc(projects.title)];
       case "updated_desc":
-      default:
         return [desc(projects.updatedAt), desc(projects.createdAt)];
+      case "date_desc":
+      default:
+        return [sql`${projects.startDate} desc nulls last`, desc(projects.createdAt)];
     }
   })();
 
@@ -210,6 +210,10 @@ export async function listProjects(
         halfDaySkp: projects.halfDaySkp,
         progress: projects.progress,
         kelasUjianId: projects.kelasUjianId,
+        semnasEventId: projects.semnasEventId,
+        semnasEventSlug: projects.semnasEventSlug,
+        semnasLastSyncedAt: projects.semnasLastSyncedAt,
+        semnasSnapshot: projects.semnasSnapshot,
         isTemplate: projects.isTemplate,
         templateSourceId: projects.templateSourceId,
         createdBy: projects.createdBy,
@@ -291,6 +295,10 @@ export async function getProjectById(id: string): Promise<ProjectDetailRow | nul
       eventId: projects.eventId,
       eventName: events.namaKegiatan,
       kelasUjianId: projects.kelasUjianId,
+      semnasEventId: projects.semnasEventId,
+      semnasEventSlug: projects.semnasEventSlug,
+      semnasLastSyncedAt: projects.semnasLastSyncedAt,
+      semnasSnapshot: projects.semnasSnapshot,
       createdBy: projects.createdBy,
       createdByName: users.namaLengkap,
       createdAt: projects.createdAt,
@@ -413,25 +421,37 @@ export async function updateProject(id: string, data: unknown) {
       if (conflict) return { ok: false as const, error: conflict };
     }
 
+    const [existingMeta] = await db
+      .select({ semnasEventId: projects.semnasEventId })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1);
+
+    const isSemnasManaged = existingMeta?.semnasEventId != null;
+
     const [row] = await db
       .update(projects)
       .set({
-        title: parsed.title,
+        ...(isSemnasManaged
+          ? {}
+          : {
+              title: parsed.title,
+              startDate: parsed.startDate ?? null,
+              endDate: parsed.endDate ?? null,
+              priceMember: numberToNumeric(parsed.priceMember),
+              priceNonMember: numberToNumeric(parsed.priceNonMember),
+              tipePelaksanaan: parsed.tipePelaksanaan ?? null,
+              waktuMulai: parsed.waktuMulai ?? null,
+              waktuSelesai: parsed.waktuSelesai ?? null,
+              lokasi: parsed.lokasi ?? null,
+              maxPeserta: parsed.maxPeserta ?? null,
+              skpMode: parsed.skpMode,
+              skp: resolveSkp(parsed),
+            }),
         type: parsed.type,
         description: sanitizeDescription(parsed.description),
-        startDate: parsed.startDate ?? null,
-        endDate: parsed.endDate ?? null,
-        priceMember: numberToNumeric(parsed.priceMember),
-        priceNonMember: numberToNumeric(parsed.priceNonMember),
-        tipePelaksanaan: parsed.tipePelaksanaan ?? null,
-        waktuMulai: parsed.waktuMulai ?? null,
-        waktuSelesai: parsed.waktuSelesai ?? null,
-        lokasi: parsed.lokasi ?? null,
-        maxPeserta: parsed.maxPeserta ?? null,
         isWaitlistEnabled: parsed.isWaitlistEnabled ?? false,
         status: parsed.status,
-        skpMode: parsed.skpMode,
-        skp: resolveSkp(parsed),
         halfDaySkp: parsed.halfDaySkp ?? null,
         eventId: parsed.eventId ?? null,
         kelasUjianId: parsed.kelasUjianId ?? null,

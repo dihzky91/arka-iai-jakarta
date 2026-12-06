@@ -116,4 +116,8 @@ export const env = {
   DINGTALK_APP_SECRET: readEnv("DINGTALK_APP_SECRET"),
   DINGTALK_BASE_URL: readEnvOptional("DINGTALK_BASE_URL") || "https://api.dingtalk.com",
   FONNTE_TOKEN: readEnvOptional("FONNTE_TOKEN"),
+  SEMNAS_API_BASE_URL: readEnvOptional("SEMNAS_API_BASE_URL").replace(/\/+$/, ""),
+  SEMNAS_INTERNAL_API_KEY: readEnvOptional("SEMNAS_INTERNAL_API_KEY"),
+  SEMNAS_WEBHOOK_SECRET: readEnvOptional("SEMNAS_WEBHOOK_SECRET"),
+  SEMNAS_SYSTEM_USER_ID: readEnvOptional("SEMNAS_SYSTEM_USER_ID"),
 };

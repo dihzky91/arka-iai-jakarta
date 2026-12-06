@@ -12,6 +12,7 @@ import {
   projectTasks,
   projectToLabels,
   users,
+  type SemnasProjectSnapshot,
 } from "@/server/db/schema";
 import { createNotification } from "@/server/actions/notifications";
 import { checkNotificationPreference } from "@/server/actions/notificationPreferences";
@@ -104,6 +105,10 @@ export type ProjectListRow = {
   halfDaySkp: string | null;
   progress: number;
   kelasUjianId: string | null;
+  semnasEventId: number | null;
+  semnasEventSlug: string | null;
+  semnasLastSyncedAt: Date | null;
+  semnasSnapshot: SemnasProjectSnapshot | null;
   isTemplate: boolean;
   templateSourceId: string | null;
   createdBy: string;
@@ -348,6 +353,10 @@ export function mapProjectBase(row: {
   halfDaySkp: string | null;
   progress: number;
   kelasUjianId: string | null;
+  semnasEventId?: number | null;
+  semnasEventSlug?: string | null;
+  semnasLastSyncedAt?: Date | null;
+  semnasSnapshot?: SemnasProjectSnapshot | null;
   isTemplate: boolean;
   templateSourceId: string | null;
   createdBy: string;
@@ -361,6 +370,10 @@ export function mapProjectBase(row: {
     status: row.status as ProjectStatus,
     tipePelaksanaan: row.tipePelaksanaan as TipePelaksanaan | null,
     kelasUjianId: row.kelasUjianId,
+    semnasEventId: row.semnasEventId ?? null,
+    semnasEventSlug: row.semnasEventSlug ?? null,
+    semnasLastSyncedAt: row.semnasLastSyncedAt ?? null,
+    semnasSnapshot: row.semnasSnapshot ?? null,
     isTemplate: row.isTemplate,
     templateSourceId: row.templateSourceId,
   };

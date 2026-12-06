@@ -21,6 +21,7 @@ import {
   Pencil,
   PlayCircle,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Tag,
@@ -87,6 +88,7 @@ import {
   listLabels,
   listProjectTemplates,
   listProjects,
+  syncAllEventsFromSemnas,
   updateProject,
   type ProjectLabelRow,
   type ProjectListResult,
@@ -143,13 +145,13 @@ const defaultFilters: Filters = {
   type: "all",
   status: "all",
   labelId: "all",
-  sortBy: "updated_desc",
+  sortBy: "date_desc",
 };
 
 const SORT_OPTIONS: Array<{ value: ProjectSortBy; label: string }> = [
+  { value: "date_desc", label: "Jadwal terbaru" },
+  { value: "date_asc", label: "Jadwal terlama" },
   { value: "updated_desc", label: "Terbaru diubah" },
-  { value: "date_asc", label: "Tanggal terdekat" },
-  { value: "date_desc", label: "Tanggal terjauh" },
   { value: "progress_desc", label: "Progress tertinggi" },
   { value: "title_asc", label: "Judul (A–Z)" },
 ];
@@ -457,7 +459,7 @@ export function ProjectManager({
     filters.type !== "all" ||
     filters.status !== "all" ||
     filters.labelId !== "all" ||
-    filters.sortBy !== "updated_desc";
+    filters.sortBy !== "date_desc";
 
   function refreshLabels() {
     startTransition(async () => {
@@ -503,6 +505,18 @@ export function ProjectManager({
         fetchProjects();
       } else {
         toast.error(result.error);
+      }
+    });
+  }
+
+  function handleSyncSemnas() {
+    startTransition(async () => {
+      const result = await syncAllEventsFromSemnas();
+      if (result.ok) {
+        toast.success(result.message);
+        fetchProjects();
+      } else {
+        toast.error(result.message);
       }
     });
   }
@@ -634,7 +648,7 @@ export function ProjectManager({
       onClick: () =>
         fetchProjects({
           status: "all",
-          sortBy: filters.sortBy === "date_asc" ? "updated_desc" : "date_asc",
+          sortBy: filters.sortBy === "date_asc" ? "date_desc" : "date_asc",
           page: 1,
         }),
     },
@@ -649,7 +663,7 @@ export function ProjectManager({
       progressBar: insights.avgProgress,
       onClick: () =>
         fetchProjects({
-          sortBy: filters.sortBy === "progress_desc" ? "updated_desc" : "progress_desc",
+          sortBy: filters.sortBy === "progress_desc" ? "date_desc" : "progress_desc",
           page: 1,
         }),
     },
@@ -849,6 +863,21 @@ export function ProjectManager({
               type="button"
               variant="outline"
               size="sm"
+              onClick={handleSyncSemnas}
+              disabled={isPending}
+              title="Tarik dan sinkronkan event dari Semnas JKT"
+            >
+              {isPending ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              Sync Semnas
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
               onClick={() => setLabelManagerOpen(true)}
             >
               <Tag className="h-4 w-4" />
@@ -1007,6 +1036,14 @@ export function ProjectManager({
                           >
                             {statusLabel(project.status)}
                           </Badge>
+                          {project.semnasEventId ? (
+                            <Badge
+                              variant="outline"
+                              className="h-5 border-indigo-200 bg-indigo-50 px-1.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/30 dark:text-indigo-300"
+                            >
+                              Semnas
+                            </Badge>
+                          ) : null}
                         </div>
                       </div>
                     </div>
@@ -1118,6 +1155,14 @@ export function ProjectManager({
                             >
                               {PROJECT_TYPE_LABELS[project.type]}
                             </Badge>
+                            {project.semnasEventId ? (
+                              <Badge
+                                variant="outline"
+                                className="h-5 border-indigo-200 bg-indigo-50 px-1.5 text-[11px] font-medium text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/30 dark:text-indigo-300"
+                              >
+                                Semnas
+                              </Badge>
+                            ) : null}
                             {project.skp ? (
                               <Badge
                                 variant="outline"
@@ -1293,6 +1338,14 @@ export function ProjectManager({
                             <Badge variant="outline" className={statusClass(project.status)}>
                               {statusLabel(project.status)}
                             </Badge>
+                            {project.semnasEventId ? (
+                              <Badge
+                                variant="outline"
+                                className="border-indigo-200 bg-indigo-50 text-[11px] font-medium text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/30 dark:text-indigo-300"
+                              >
+                                Semnas
+                              </Badge>
+                            ) : null}
                             {project.tipePelaksanaan ? (
                               <Badge
                                 variant="outline"

@@ -60,6 +60,7 @@ import { BrevetInfoCard } from "./BrevetInfoCard";
 import { HonorariumCard } from "./HonorariumCard";
 import { CertificateSection } from "./CertificateSection";
 import { InvoiceKuitansiSection } from "./InvoiceKuitansiSection";
+import { SemnasIntegrationCard } from "./SemnasIntegrationCard";
 
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
@@ -1022,6 +1023,10 @@ export function Overview({
         </div>
 
         {/* Active Integrations */}
+        {project.semnasEventId ? (
+          <SemnasIntegrationCard project={project} onRefresh={onRefresh} />
+        ) : null}
+
         {brevetSummary && projectId && onRefresh ? (
           <BrevetInfoCard
             projectId={projectId}
