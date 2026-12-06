@@ -796,7 +796,7 @@ export function ProjectManager({
       {/* Status Tabs + Primary Actions */}
       <div className="flex flex-col gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex w-full items-center gap-1.5 overflow-x-auto pb-0.5 sm:w-auto sm:flex-wrap sm:overflow-visible sm:pb-0">
             {statusTabs.map((tab) => {
               const active = filters.status === tab.value;
               return (
@@ -805,7 +805,7 @@ export function ProjectManager({
                   type="button"
                   onClick={() => fetchProjects({ status: tab.value, page: 1 })}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                    "inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
                     active
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
@@ -827,7 +827,7 @@ export function ProjectManager({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto sm:justify-end">
             <div className="inline-flex items-center rounded-lg border border-border/60 bg-muted/40 p-0.5">
               <button
                 type="button"
@@ -859,44 +859,51 @@ export function ProjectManager({
               </button>
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleSyncSemnas}
-              disabled={isPending}
-              title="Tarik dan sinkronkan event dari Semnas JKT"
-            >
-              {isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              Sync Semnas
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setLabelManagerOpen(true)}
-            >
-              <Tag className="h-4 w-4" />
-              Kelola Label
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={openFromTemplate}>
-              <Copy className="h-4 w-4" />
-              Dari Template
-            </Button>
-            <Button type="button" size="sm" onClick={openCreate}>
-              <Plus className="h-4 w-4" />
-              Project Baru
-            </Button>
+            <div className="flex items-center gap-2">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isPending}
+                  >
+                    {isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <MoreVertical className="h-4 w-4" />
+                    )}
+                    Lainnya
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem onClick={handleSyncSemnas} disabled={isPending}>
+                    <RefreshCw className="mr-2 h-4 w-4" />
+                    Sync Semnas
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => setLabelManagerOpen(true)}>
+                    <Tag className="mr-2 h-4 w-4" />
+                    Kelola Label
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={openFromTemplate}>
+                    <Copy className="mr-2 h-4 w-4" />
+                    Dari Template
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <Button type="button" size="sm" onClick={openCreate}>
+                <Plus className="h-4 w-4" />
+                Project Baru
+              </Button>
+            </div>
           </div>
         </div>
 
         {/* Search, Filter & Sort Row */}
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-[1fr_180px_180px_190px_auto]">
-          <div className="relative">
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-[1fr_180px_180px_190px_auto]">
+          <div className="relative col-span-2 lg:col-span-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               className="pl-9 pr-8"
@@ -955,7 +962,7 @@ export function ProjectManager({
             value={filters.sortBy}
             onValueChange={(value) => fetchProjects({ sortBy: value as ProjectSortBy, page: 1 })}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="col-span-2 w-full lg:col-span-1">
               <div className="flex items-center gap-1.5 truncate">
                 <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <SelectValue placeholder="Urutkan" />
