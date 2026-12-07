@@ -43,6 +43,17 @@ function rateSourceVariant(v: "override_instructor" | "matrix_standard" | "missi
   return "destructive";
 }
 
+function buildPendingReason(pending: OutstandingHonorariumResult["pendingUpToToday"]) {
+  const parts: string[] = [];
+  if (pending.notCompletedCount > 0) {
+    parts.push(`${pending.notCompletedCount} belum berstatus completed`);
+  }
+  if (pending.notAcceptedCount > 0) {
+    parts.push(`${pending.notAcceptedCount} belum Diterima (WA)`);
+  }
+  return parts.join(", ");
+}
+
 export function OutstandingHonorariumSection({ data }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -119,16 +130,28 @@ export function OutstandingHonorariumSection({ data }: Props) {
     });
   }
 
+  const pendingUpToToday = data.pendingUpToToday;
+  const pendingReason = buildPendingReason(pendingUpToToday);
+
   if (data.sessions.length === 0) {
     return (
       <Card className="rounded-[24px]">
         <CardContent className="pt-6">
-          <EmptyState
-            icon={CheckCircle2}
-            title="Semua sesi sudah masuk batch"
-            description="Tidak ada sesi outstanding. Semua sesi yang selesai sudah diproses ke batch honorarium."
-            className="min-h-32"
-          />
+          {pendingUpToToday.totalCount > 0 ? (
+            <EmptyState
+              icon={AlertTriangle}
+              title="Belum ada sesi siap bayar"
+              description={`Ada ${pendingUpToToday.totalCount} sesi s.d. hari ini yang belum memenuhi syarat pengajuan (${pendingReason}). Ubah Status Sesi menjadi "completed" dan Status WA menjadi "Diterima" di halaman Jadwal Kelas agar sesi masuk daftar siap bayar.`}
+              className="min-h-32"
+            />
+          ) : (
+            <EmptyState
+              icon={CheckCircle2}
+              title="Semua sesi siap bayar sudah masuk batch"
+              description="Tidak ada sesi selesai & terkonfirmasi WA yang belum diproses ke batch honorarium."
+              className="min-h-32"
+            />
+          )}
         </CardContent>
       </Card>
     );
@@ -177,6 +200,14 @@ export function OutstandingHonorariumSection({ data }: Props) {
           <div className="rounded-lg bg-destructive/5 border border-destructive/20 px-4 py-2 text-sm text-destructive">
             <AlertTriangle className="h-4 w-4 inline mr-1.5 -mt-0.5" />
             {missingSessions.length} sesi belum punya tarif dan tidak bisa di-generate. Lengkapi tarif di halaman Instruktur.
+          </div>
+        )}
+
+        {/* Unready sessions up to today info */}
+        {pendingUpToToday.totalCount > 0 && (
+          <div className="rounded-lg bg-amber-50/70 dark:bg-amber-950/20 border border-amber-300/60 dark:border-amber-700/40 px-4 py-2 text-sm text-amber-800 dark:text-amber-300">
+            <AlertTriangle className="h-4 w-4 inline mr-1.5 -mt-0.5" />
+            Ada {pendingUpToToday.totalCount} sesi lain s.d. hari ini yang belum tampil di sini karena belum memenuhi syarat ({pendingReason}).
           </div>
         )}
 

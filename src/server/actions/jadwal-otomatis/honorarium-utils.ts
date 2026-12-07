@@ -456,6 +456,32 @@ export function getEligibleRows<
   );
 }
 
+export function summarizeEligibility<
+  T extends { sessionStatus: string; availabilityStatus: string },
+>(rows: T[]) {
+  let eligibleCount = 0;
+  let notCompletedCount = 0;
+  let notAcceptedCount = 0;
+
+  for (const row of rows) {
+    const isCompleted = row.sessionStatus === "completed";
+    const isAccepted = row.availabilityStatus === "accepted";
+    if (isCompleted && isAccepted) {
+      eligibleCount += 1;
+    } else {
+      if (!isCompleted) notCompletedCount += 1;
+      if (!isAccepted) notAcceptedCount += 1;
+    }
+  }
+
+  return {
+    totalSessionCount: rows.length,
+    eligibleCount,
+    notCompletedCount,
+    notAcceptedCount,
+  };
+}
+
 // ─── NOTIFICATION HELPERS ─────────────────────────────────────────────────────
 
 export function buildHonorariumTransitionText(

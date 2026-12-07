@@ -1,8 +1,9 @@
 "use server";
 
-import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
-import { requirePermission } from "@/server/actions/auth";
+import { and, asc, eq, gte, inArray, lte, ne } from "drizzle-orm";
+import { requireCapability, requirePermission } from "@/server/actions/auth";
 import { db } from "@/server/db";
+import { getTodayIsoInJakarta } from "@/lib/utils";
 import {
   classSessions,
   honorariumItems,
@@ -92,6 +93,11 @@ export type OutstandingHonorariumResult = {
     totalAmount: number;
     missingRateCount: number;
   };
+  pendingUpToToday: {
+    totalCount: number;
+    notCompletedCount: number;
+    notAcceptedCount: number;
+  };
 };
 
 // ─── REPORT ───────────────────────────────────────────────────────────────────
@@ -99,7 +105,9 @@ export type OutstandingHonorariumResult = {
 export async function getHonorariumReport(
   filters?: { startDate?: string; endDate?: string; instructorId?: string; programId?: string },
 ) {
-  await requirePermission("jadwalPelatihan", "view");
+  await requirePermission("honorarium", "view")
+    .catch(() => requirePermission("jadwalPelatihan", "view"))
+    .catch(() => requireCapability("keuangan:view"));
 
   const parsed = reportFilterSchema.parse(filters ?? {});
   const defaults = defaultDateRange();
@@ -390,35 +398,86 @@ export async function getHonorariumReport(
 // ─── OUTSTANDING HONORARIUM ─────────────────────────────────────────────────
 
 export async function getOutstandingHonorariumSessions(): Promise<OutstandingHonorariumResult> {
-  await requirePermission("jadwalPelatihan", "view");
+  await requirePermission("honorarium", "view")
+    .catch(() => requirePermission("jadwalPelatihan", "view"))
+    .catch(() => requireCapability("keuangan:view"));
 
-  const assignmentRows = await db
-    .select({
-      assignmentId: sessionAssignments.id,
-      sessionId: sessionAssignments.sessionId,
-      kelasId: classSessions.kelasId,
-      plannedInstructorId: sessionAssignments.plannedInstructorId,
-      actualInstructorId: sessionAssignments.actualInstructorId,
-      scheduledDate: classSessions.scheduledDate,
-      materiBlock: classSessions.materiName,
-      namaKelas: kelasPelatihan.namaKelas,
-      kelasMode: kelasPelatihan.mode,
-      lokasi: kelasPelatihan.lokasi,
-      programId: programs.id,
-      programName: programs.name,
-    })
-    .from(sessionAssignments)
-    .innerJoin(classSessions, eq(sessionAssignments.sessionId, classSessions.id))
-    .innerJoin(kelasPelatihan, eq(classSessions.kelasId, kelasPelatihan.id))
-    .innerJoin(programs, eq(kelasPelatihan.programId, programs.id))
-    .where(
-      and(
-        eq(classSessions.isExamDay, false),
-        eq(classSessions.status, "completed"),
-        eq(sessionAssignments.availabilityStatus, "accepted"),
+  const today = getTodayIsoInJakarta();
+
+  const [assignmentRows, unreadyRows] = await Promise.all([
+    db
+      .select({
+        assignmentId: sessionAssignments.id,
+        sessionId: sessionAssignments.sessionId,
+        kelasId: classSessions.kelasId,
+        plannedInstructorId: sessionAssignments.plannedInstructorId,
+        actualInstructorId: sessionAssignments.actualInstructorId,
+        scheduledDate: classSessions.scheduledDate,
+        materiBlock: classSessions.materiName,
+        namaKelas: kelasPelatihan.namaKelas,
+        kelasMode: kelasPelatihan.mode,
+        lokasi: kelasPelatihan.lokasi,
+        programId: programs.id,
+        programName: programs.name,
+      })
+      .from(sessionAssignments)
+      .innerJoin(classSessions, eq(sessionAssignments.sessionId, classSessions.id))
+      .innerJoin(kelasPelatihan, eq(classSessions.kelasId, kelasPelatihan.id))
+      .innerJoin(programs, eq(kelasPelatihan.programId, programs.id))
+      .where(
+        and(
+          eq(classSessions.isExamDay, false),
+          eq(classSessions.status, "completed"),
+          eq(sessionAssignments.availabilityStatus, "accepted"),
+        ),
+      )
+      .orderBy(asc(classSessions.scheduledDate), asc(kelasPelatihan.namaKelas)),
+    db
+      .select({
+        assignmentId: sessionAssignments.id,
+        materiBlock: classSessions.materiName,
+        sessionStatus: classSessions.status,
+        availabilityStatus: sessionAssignments.availabilityStatus,
+      })
+      .from(sessionAssignments)
+      .innerJoin(classSessions, eq(sessionAssignments.sessionId, classSessions.id))
+      .where(
+        and(
+          eq(classSessions.isExamDay, false),
+          ne(classSessions.status, "cancelled"),
+          lte(classSessions.scheduledDate, today),
+        ),
       ),
-    )
-    .orderBy(asc(classSessions.scheduledDate), asc(kelasPelatihan.namaKelas));
+  ]);
+
+  const unreadyCandidates = unreadyRows.filter(
+    (row) =>
+      Boolean(row.materiBlock) &&
+      (row.sessionStatus !== "completed" || row.availabilityStatus !== "accepted"),
+  );
+
+  let unreadyNotInBatch = unreadyCandidates;
+  if (unreadyCandidates.length > 0) {
+    const existingUnready = await db
+      .select({ assignmentId: honorariumItems.assignmentId })
+      .from(honorariumItems)
+      .where(
+        inArray(
+          honorariumItems.assignmentId,
+          unreadyCandidates.map((row) => row.assignmentId),
+        ),
+      );
+    const existingUnreadySet = new Set(existingUnready.map((row) => row.assignmentId));
+    unreadyNotInBatch = unreadyCandidates.filter(
+      (row) => !existingUnreadySet.has(row.assignmentId),
+    );
+  }
+
+  const pendingUpToToday = {
+    totalCount: unreadyNotInBatch.length,
+    notCompletedCount: unreadyNotInBatch.filter((row) => row.sessionStatus !== "completed").length,
+    notAcceptedCount: unreadyNotInBatch.filter((row) => row.availabilityStatus !== "accepted").length,
+  };
 
   const withMateri = assignmentRows.filter((row) => !!row.materiBlock);
 
@@ -426,6 +485,7 @@ export async function getOutstandingHonorariumSessions(): Promise<OutstandingHon
     return {
       sessions: [],
       totals: { sessionCount: 0, instructorCount: 0, totalAmount: 0, missingRateCount: 0 },
+      pendingUpToToday,
     };
   }
 
@@ -442,6 +502,7 @@ export async function getOutstandingHonorariumSessions(): Promise<OutstandingHon
     return {
       sessions: [],
       totals: { sessionCount: 0, instructorCount: 0, totalAmount: 0, missingRateCount: 0 },
+      pendingUpToToday,
     };
   }
 
@@ -560,6 +621,7 @@ export async function getOutstandingHonorariumSessions(): Promise<OutstandingHon
       totalAmount: sessions.reduce((sum, s) => sum + s.totalAmount, 0),
       missingRateCount,
     },
+    pendingUpToToday,
   };
 }
 

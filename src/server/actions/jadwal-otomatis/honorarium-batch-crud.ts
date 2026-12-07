@@ -150,7 +150,10 @@ export type HonorariumBatchPeriodSuggestion = {
 
 export type HonorariumGeneratePreview = {
   period: { startDate: string; endDate: string };
+  totalSessionCount: number;
   eligibleCount: number;
+  notCompletedCount: number;
+  notAcceptedCount: number;
   missingRateCount: number;
   conflictingAssignmentCount: number;
   conflictingBatches: Array<{
@@ -606,7 +609,9 @@ export async function getHonorariumBatchDetail(
 // ─── SUGGESTED PERIOD ─────────────────────────────────────────────────────────
 
 export async function getSuggestedHonorariumBatchPeriod(): Promise<HonorariumBatchPeriodSuggestion> {
-  await requirePermission("jadwalPelatihan", "view");
+  await requirePermission("honorarium", "view")
+    .catch(() => requirePermission("jadwalPelatihan", "view"))
+    .catch(() => requireCapability("keuangan:view"));
 
   const defaults = defaultDateRange();
   const today = getTodayIsoInJakarta();
@@ -653,8 +658,10 @@ export async function getSuggestedHonorariumBatchPeriod(): Promise<HonorariumBat
 export async function previewHonorariumBatchGeneration(
   data: z.infer<typeof import("./honorarium-utils").generateBatchSchema>,
 ): Promise<HonorariumGeneratePreview> {
-  await requirePermission("jadwalPelatihan", "manage");
-  const { generateBatchSchema, getEligibleRows } = await import("./honorarium-utils");
+  await requirePermission("honorarium", "submit").catch(() =>
+    requirePermission("jadwalPelatihan", "manage"),
+  );
+  const { generateBatchSchema, getEligibleRows, summarizeEligibility } = await import("./honorarium-utils");
   const parsed = generateBatchSchema.parse(data);
 
   if (parsed.startDate > parsed.endDate) {
@@ -667,11 +674,11 @@ export async function previewHonorariumBatchGeneration(
     endDate: parsed.endDate,
   });
 
-  const eligibleRows = Array.from(
-    new Map(
-      getEligibleRows(report.rows).map((row) => [row.assignmentId, row]),
-    ).values(),
+  const uniqueReportRows = Array.from(
+    new Map(report.rows.map((row) => [row.assignmentId, row])).values(),
   );
+  const eligibilitySummary = summarizeEligibility(uniqueReportRows);
+  const eligibleRows = getEligibleRows(uniqueReportRows);
   const missingRateRows = eligibleRows.filter(
     (row) => row.rateSource === "missing",
   );
@@ -712,7 +719,10 @@ export async function previewHonorariumBatchGeneration(
 
   return {
     period: { startDate: parsed.startDate, endDate: parsed.endDate },
+    totalSessionCount: eligibilitySummary.totalSessionCount,
     eligibleCount: eligibleRows.length,
+    notCompletedCount: eligibilitySummary.notCompletedCount,
+    notAcceptedCount: eligibilitySummary.notAcceptedCount,
     missingRateCount: missingRateRows.length,
     conflictingAssignmentCount: existingRows.length,
     conflictingBatches,

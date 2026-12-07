@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { type ColumnDef, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
 import { toast } from "sonner";
 import { ArrowUpDown, Download, Eye, Filter, FilePlus2, Kanban, ListChecks, Trash2 } from "lucide-react";
@@ -63,6 +63,43 @@ function rateSourceVariant(v: "override_instructor" | "matrix_standard" | "missi
   if (v === "matrix_standard") return "outline";
   return "destructive";
 }
+function sessionStatusLabel(s: string) {
+  if (s === "completed") return "Selesai";
+  if (s === "scheduled") return "Terjadwal";
+  if (s === "cancelled") return "Dibatalkan";
+  return s;
+}
+function availabilityStatusLabel(s: ReportData["rows"][number]["availabilityStatus"]) {
+  if (s === "accepted") return "Diterima";
+  if (s === "rejected") return "Ditolak";
+  if (s === "no_response") return "No Response";
+  return "Menunggu WA";
+}
+function availabilityStatusVariant(s: ReportData["rows"][number]["availabilityStatus"]): "default" | "secondary" | "destructive" {
+  if (s === "accepted") return "default";
+  if (s === "rejected" || s === "no_response") return "destructive";
+  return "secondary";
+}
+function getRowEligibility(row: Pick<ReportData["rows"][number], "sessionStatus" | "availabilityStatus">) {
+  const isCompleted = row.sessionStatus === "completed";
+  const isAccepted = row.availabilityStatus === "accepted";
+  if (isCompleted && isAccepted) {
+    return { eligible: true, label: "Siap Bayar" };
+  }
+  if (!isCompleted && !isAccepted) {
+    return { eligible: false, label: "Belum Selesai & WA" };
+  }
+  if (!isCompleted) {
+    return { eligible: false, label: "Belum Selesai" };
+  }
+  return { eligible: false, label: "Belum Diterima WA" };
+}
+function formatPreviewIneligibleReason(p: GenPreview) {
+  const parts: string[] = [];
+  if (p.notCompletedCount > 0) parts.push(`${p.notCompletedCount} belum completed`);
+  if (p.notAcceptedCount > 0) parts.push(`${p.notAcceptedCount} belum Diterima WA`);
+  return parts.join(", ");
+}
 
 const KANBAN_STATUSES = ["draft", "dikirim_ke_keuangan", "diproses_keuangan", "dibayar", "locked", "dikembalikan"] as const;
 
@@ -85,6 +122,18 @@ export function HonorariumReport({ instructors, programs, initialReport, initial
   const [viewMode, setViewMode] = useState<ViewMode>("table");
   const rows = report.rows;
   const totalInfo = useMemo(() => ({ sessions: report.totals.sessionCount, amount: report.totals.totalAmount, avg: report.totals.sessionCount > 0 ? report.totals.totalAmount / report.totals.sessionCount : 0 }), [report.totals]);
+
+  useEffect(() => {
+    setPageData(initialBatches);
+  }, [initialBatches]);
+
+  useEffect(() => {
+    setActiveSuggestion(suggestedBatchPeriod);
+  }, [suggestedBatchPeriod]);
+
+  useEffect(() => {
+    setReport(initialReport);
+  }, [initialReport]);
 
   function loadPage(next?: { page?: number; pageSize?: number; sortBy?: HonorariumBatchSortBy; sortDir?: HonorariumBatchSortDir }) {
     startTransition(async () => {
@@ -120,7 +169,15 @@ export function HonorariumReport({ instructors, programs, initialReport, initial
     startTransition(async () => {
       try {
         const p = await runPreview();
-        if (p.eligibleCount === 0) { toast.info("Tidak ada sesi eligible."); return; }
+        if (p.eligibleCount === 0) {
+          if (p.totalSessionCount > 0) {
+            const reason = formatPreviewIneligibleReason(p);
+            toast.warning(`Tidak ada sesi eligible dari ${p.totalSessionCount} sesi di periode ini (${reason}). Ubah Status Sesi ke completed & Status WA ke Diterima di halaman Jadwal Kelas.`);
+          } else {
+            toast.info("Tidak ada sesi pada periode yang dipilih.");
+          }
+          return;
+        }
         if (p.missingRateCount > 0) { toast.error(`Ada ${p.missingRateCount} sesi tanpa tarif.`); return; }
         if (p.conflictingAssignmentCount > 0) { toast.error(`Bentrok ${p.conflictingAssignmentCount} sesi.`); return; }
         const result = await generateHonorariumBatch({ startDate: batchStartDate, endDate: batchEndDate, internalNotes: "" });
@@ -147,9 +204,23 @@ export function HonorariumReport({ instructors, programs, initialReport, initial
     startTransition(async () => {
       try {
         const p = await runPreview();
-        if (p.conflictingAssignmentCount > 0) { toast.error(`Bentrok: ${p.conflictingAssignmentCount} sesi.`); return; }
-        if (p.missingRateCount > 0) { toast.warning(`${p.missingRateCount} sesi tanpa tarif.`); return; }
-        toast.success(`Aman. Eligible ${p.eligibleCount} sesi.`);
+        if (p.conflictingAssignmentCount > 0) { toast.error(`Bentrok: ${p.conflictingAssignmentCount} sesi sudah masuk batch lain.`); return; }
+        if (p.missingRateCount > 0) { toast.warning(`${p.missingRateCount} sesi eligible belum punya tarif.`); return; }
+        if (p.eligibleCount === 0) {
+          if (p.totalSessionCount > 0) {
+            const reason = formatPreviewIneligibleReason(p);
+            toast.warning(`Belum ada sesi eligible dari ${p.totalSessionCount} sesi (${reason}).`);
+          } else {
+            toast.info("Tidak ada sesi pada periode ini.");
+          }
+          return;
+        }
+        const skippedReason = formatPreviewIneligibleReason(p);
+        toast.success(
+          skippedReason
+            ? `Eligible ${p.eligibleCount} dari ${p.totalSessionCount} sesi (${skippedReason}).`
+            : `Aman. Eligible ${p.eligibleCount} sesi.`,
+        );
       } catch (e) { toast.error(e instanceof Error ? e.message : "Gagal cek."); }
     });
   }
@@ -247,7 +318,29 @@ export function HonorariumReport({ instructors, programs, initialReport, initial
             <div><p className="text-xs text-muted-foreground mb-1">Mode</p><Select value={batchScope} onValueChange={(v) => setBatchScope(v as "all" | "finance")}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Semua batch</SelectItem><SelectItem value="finance">Antrian keuangan</SelectItem></SelectContent></Select></div>
             <div className="flex items-end"><Button onClick={handleApplyBatchFilter} disabled={pending} className="w-full"><Filter className="h-4 w-4 mr-1" />Terapkan</Button></div>
           </div>
-          {genPreview ? <div className="text-xs text-muted-foreground">Eligible: {genPreview.eligibleCount} sesi · Missing Tarif: {genPreview.missingRateCount} · Bentrok: {genPreview.conflictingAssignmentCount}</div> : null}
+          {genPreview ? (
+            <div className="rounded-lg border border-border/60 bg-muted/30 px-3.5 py-2.5 text-xs space-y-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+                <span>Total di periode: <strong className="text-foreground">{genPreview.totalSessionCount} sesi</strong></span>
+                <span>·</span>
+                <span>Siap bayar (eligible): <strong className="text-foreground">{genPreview.eligibleCount} sesi</strong></span>
+                <span>·</span>
+                <span>Missing Tarif: <strong className={genPreview.missingRateCount > 0 ? "text-destructive" : "text-foreground"}>{genPreview.missingRateCount}</strong></span>
+                <span>·</span>
+                <span>Bentrok: <strong className={genPreview.conflictingAssignmentCount > 0 ? "text-destructive" : "text-foreground"}>{genPreview.conflictingAssignmentCount}</strong></span>
+              </div>
+              {(genPreview.notCompletedCount > 0 || genPreview.notAcceptedCount > 0) && (
+                <p className="text-amber-700 dark:text-amber-400">
+                  Belum memenuhi syarat: {formatPreviewIneligibleReason(genPreview)}. Ubah Status Sesi menjadi &quot;completed&quot; dan Status WA menjadi &quot;Diterima&quot; di halaman Jadwal Kelas.
+                </p>
+              )}
+              {genPreview.conflictingBatches.length > 0 && (
+                <p className="text-destructive">
+                  Bentrok dengan batch: {genPreview.conflictingBatches.map((b) => `${b.documentNumber} (${b.statusLabel})`).join(", ")}.
+                </p>
+              )}
+            </div>
+          ) : null}
 
           <section className="grid gap-3 md:grid-cols-3">
             <SummaryTile label="Total Batch" value={String(pageData.totals.batchCount)} />
@@ -302,12 +395,81 @@ export function HonorariumReport({ instructors, programs, initialReport, initial
 
       {/* Detail Session Table */}
       <Card>
-        <CardHeader className="border-b border-border/60"><CardTitle>Detail Honorarium Sesi</CardTitle></CardHeader>
+        <CardHeader className="border-b border-border/60">
+          <CardTitle>Detail Honorarium Sesi</CardTitle>
+          <CardDescription>
+            Menampilkan seluruh sesi pada periode filter. Hanya sesi berstatus Selesai dan Konfirmasi WA Diterima yang dapat masuk batch pengajuan.
+          </CardDescription>
+        </CardHeader>
         <CardContent className="pt-6 p-0">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
-              <thead><tr className="border-b border-border/60"><th className="text-left px-6 py-3 font-medium text-muted-foreground">Tanggal</th><th className="text-left px-6 py-3 font-medium text-muted-foreground">Kelas</th><th className="text-left px-6 py-3 font-medium text-muted-foreground">Program</th><th className="text-left px-6 py-3 font-medium text-muted-foreground">Materi</th><th className="text-left px-6 py-3 font-medium text-muted-foreground">Instruktur</th><th className="text-left px-6 py-3 font-medium text-muted-foreground">Sumber</th><th className="text-left px-6 py-3 font-medium text-muted-foreground">Sumber Rate</th><th className="text-right px-6 py-3 font-medium text-muted-foreground">Honor</th><th className="text-right px-6 py-3 font-medium text-muted-foreground">Transport</th><th className="text-right px-6 py-3 font-medium text-muted-foreground">Total</th></tr></thead>
-              <tbody>{rows.length === 0 ? <tr><td colSpan={10} className="px-6 py-8"><EmptyState icon={ListChecks} title="Tidak ada data sesi" description="Detail honorarium sesi akan muncul setelah filter periode, instruktur, atau program memiliki data eligible." /></td></tr> : rows.map((r) => <tr key={r.assignmentId} className="border-b border-border/60 transition-colors hover:bg-muted/40"><td className="px-6 py-3">{r.scheduledDate}</td><td className="px-6 py-3 font-medium">{r.namaKelas}</td><td className="px-6 py-3">{r.programName}</td><td className="px-6 py-3">{r.materiBlock}</td><td className="px-6 py-3">{r.paidInstructorName}</td><td className="px-6 py-3"><Badge variant={r.source === "actual" ? "outline" : "secondary"}>{r.source === "actual" ? "Substitusi" : "Planned"}</Badge></td><td className="px-6 py-3"><Badge variant={rateSourceVariant(r.rateSource)}>{rateSourceLabel(r.rateSource)}</Badge></td><td className="px-6 py-3 text-right tabular-nums">{fmtCurrency(r.honorAmount)}</td><td className="px-6 py-3 text-right tabular-nums">{fmtCurrency(r.transportAmount)}</td><td className="px-6 py-3 text-right font-medium tabular-nums">{fmtCurrency(r.totalAmount)}</td></tr>)}</tbody>
+              <thead>
+                <tr className="border-b border-border/60">
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Tanggal</th>
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Kelas</th>
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Program</th>
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Materi</th>
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Instruktur</th>
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Status Sesi</th>
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Status WA</th>
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Kelayakan</th>
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Sumber</th>
+                  <th className="text-left px-6 py-3 font-medium text-muted-foreground">Sumber Rate</th>
+                  <th className="text-right px-6 py-3 font-medium text-muted-foreground">Honor</th>
+                  <th className="text-right px-6 py-3 font-medium text-muted-foreground">Transport</th>
+                  <th className="text-right px-6 py-3 font-medium text-muted-foreground">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={13} className="px-6 py-8">
+                      <EmptyState icon={ListChecks} title="Tidak ada data sesi" description="Detail honorarium sesi akan muncul setelah filter periode, instruktur, atau program memiliki data." />
+                    </td>
+                  </tr>
+                ) : (
+                  rows.map((r) => {
+                    const eligibility = getRowEligibility(r);
+                    return (
+                      <tr key={r.assignmentId} className="border-b border-border/60 transition-colors hover:bg-muted/40">
+                        <td className="px-6 py-3 whitespace-nowrap tabular-nums">{r.scheduledDate}</td>
+                        <td className="px-6 py-3 font-medium">
+                          <Link href={`/jadwal-otomatis/${r.kelasId}`} className="hover:underline text-primary">
+                            {r.namaKelas}
+                          </Link>
+                        </td>
+                        <td className="px-6 py-3">{r.programName}</td>
+                        <td className="px-6 py-3">{r.materiBlock}</td>
+                        <td className="px-6 py-3">{r.paidInstructorName}</td>
+                        <td className="px-6 py-3">
+                          <Badge variant={r.sessionStatus === "completed" ? "default" : "outline"}>
+                            {sessionStatusLabel(r.sessionStatus)}
+                          </Badge>
+                        </td>
+                        <td className="px-6 py-3">
+                          <Badge variant={availabilityStatusVariant(r.availabilityStatus)}>
+                            {availabilityStatusLabel(r.availabilityStatus)}
+                          </Badge>
+                        </td>
+                        <td className="px-6 py-3 whitespace-nowrap">
+                          <Badge
+                            variant={eligibility.eligible ? "default" : "outline"}
+                            className={eligibility.eligible ? "" : "border-amber-300 text-amber-700 dark:border-amber-700 dark:text-amber-400"}
+                          >
+                            {eligibility.label}
+                          </Badge>
+                        </td>
+                        <td className="px-6 py-3"><Badge variant={r.source === "actual" ? "outline" : "secondary"}>{r.source === "actual" ? "Substitusi" : "Planned"}</Badge></td>
+                        <td className="px-6 py-3"><Badge variant={rateSourceVariant(r.rateSource)}>{rateSourceLabel(r.rateSource)}</Badge></td>
+                        <td className="px-6 py-3 text-right tabular-nums">{fmtCurrency(r.honorAmount)}</td>
+                        <td className="px-6 py-3 text-right tabular-nums">{fmtCurrency(r.transportAmount)}</td>
+                        <td className="px-6 py-3 text-right font-medium tabular-nums">{fmtCurrency(r.totalAmount)}</td>
+                      </tr>
+                    );
+                  })
+                )}
+              </tbody>
             </table>
           </div>
         </CardContent>
