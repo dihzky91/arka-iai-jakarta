@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, count, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -15,7 +15,8 @@ import {
   projectToLabels,
   users,
 } from "@/server/db/schema";
-import { requireCapability } from "@/server/actions/auth";
+import { requireCapability, requireSession } from "@/server/actions/auth";
+import { buildProjectInvitationNotification } from "@/lib/notifications";
 import {
   PROJECT_MEMBER_ROLES,
   PROJECT_STATUSES,
@@ -97,6 +98,36 @@ export type InviteUserRow = {
   avatarUrl: string | null;
   divisiNama: string | null;
 };
+
+export type BulkInviteProjectOption = {
+  id: string;
+  title: string;
+  type: ProjectType;
+  status: ProjectStatus;
+  startDate: string | null;
+  endDate: string | null;
+  memberUserIds: string[];
+  actorCanAssignOwner: boolean;
+};
+
+export type BulkInviteOptionsResult = {
+  users: InviteUserRow[];
+  projects: BulkInviteProjectOption[];
+  canAssignOwnerAny: boolean;
+};
+
+export type BulkAddProjectMembersResult =
+  | {
+      ok: true;
+      data: {
+        addedCount: number;
+        skippedCount: number;
+        affectedProjectCount: number;
+        affectedUserCount: number;
+        totalRequested: number;
+      };
+    }
+  | { ok: false; error: string };
 
 export async function listProjects(
   filters: {
@@ -590,58 +621,282 @@ export async function searchUsersForInvite(
     .limit(20);
 }
 
-export async function addProjectMembers(
-  projectId: string,
-  input: { userIds: string[]; role: ProjectMemberRole },
-) {
-  try {
-    const parsedId = uuidSchema.parse(projectId);
-    const role = z.enum(PROJECT_MEMBER_ROLES).parse(input.role);
-    const userIds = Array.from(new Set(input.userIds)).filter(Boolean);
-    const { session, role: actorRole } = await requireProjectRole(parsedId, ["owner", "manager"]);
+export async function getBulkInviteOptions(): Promise<BulkInviteOptionsResult> {
+  const session = await requireSession();
+  const access = await getGlobalAccess(session.user.id);
 
-    if (userIds.length === 0) return { ok: false as const, error: "Pilih minimal satu user." };
-    if (actorRole === "manager" && role === "owner") {
-      return { ok: false as const, error: "Manager tidak bisa menambahkan owner." };
+  const [activeUsers, manageableProjectRows] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        namaLengkap: users.namaLengkap,
+        email: users.email,
+        avatarUrl: users.avatarUrl,
+        divisiNama: divisi.nama,
+      })
+      .from(users)
+      .leftJoin(divisi, eq(users.divisiId, divisi.id))
+      .where(eq(users.isActive, true))
+      .orderBy(asc(users.namaLengkap), asc(users.email)),
+    access.isAdmin
+      ? db
+          .select({
+            id: projects.id,
+            title: projects.title,
+            type: projects.type,
+            status: projects.status,
+            startDate: projects.startDate,
+            endDate: projects.endDate,
+          })
+          .from(projects)
+          .where(eq(projects.isTemplate, false))
+          .orderBy(sql`${projects.startDate} desc nulls last`, desc(projects.createdAt))
+      : db
+          .select({
+            id: projects.id,
+            title: projects.title,
+            type: projects.type,
+            status: projects.status,
+            startDate: projects.startDate,
+            endDate: projects.endDate,
+            actorRole: projectMembers.role,
+          })
+          .from(projects)
+          .innerJoin(
+            projectMembers,
+            and(
+              eq(projectMembers.projectId, projects.id),
+              eq(projectMembers.userId, session.user.id),
+              inArray(projectMembers.role, ["owner", "manager"]),
+            ),
+          )
+          .where(eq(projects.isTemplate, false))
+          .orderBy(sql`${projects.startDate} desc nulls last`, desc(projects.createdAt)),
+  ]);
+
+  const projectIds = manageableProjectRows.map((row) => row.id);
+  const membershipRows = projectIds.length
+    ? await db
+        .select({
+          projectId: projectMembers.projectId,
+          userId: projectMembers.userId,
+        })
+        .from(projectMembers)
+        .where(inArray(projectMembers.projectId, projectIds))
+    : [];
+
+  const memberMap = new Map<string, string[]>();
+  for (const row of membershipRows) {
+    const existing = memberMap.get(row.projectId);
+    if (existing) {
+      existing.push(row.userId);
+    } else {
+      memberMap.set(row.projectId, [row.userId]);
+    }
+  }
+
+  const projectOptions: BulkInviteProjectOption[] = manageableProjectRows.map((row) => {
+    const actorRole = "actorRole" in row ? row.actorRole : "admin";
+    return {
+      id: row.id,
+      title: row.title,
+      type: row.type as ProjectType,
+      status: row.status as ProjectStatus,
+      startDate: row.startDate,
+      endDate: row.endDate,
+      memberUserIds: memberMap.get(row.id) ?? [],
+      actorCanAssignOwner: access.isAdmin || actorRole === "owner",
+    };
+  });
+
+  return {
+    users: activeUsers,
+    projects: projectOptions,
+    canAssignOwnerAny: access.isAdmin || projectOptions.some((item) => item.actorCanAssignOwner),
+  };
+}
+
+export async function bulkAddProjectMembers(input: {
+  projectIds: string[];
+  userIds: string[];
+  role: ProjectMemberRole;
+}): Promise<BulkAddProjectMembersResult> {
+  try {
+    const session = await requireSession();
+    const role = z.enum(PROJECT_MEMBER_ROLES).parse(input.role);
+    const projectIds = Array.from(new Set(input.projectIds.map((id) => uuidSchema.parse(id))));
+    const requestedUserIds = Array.from(new Set(input.userIds.map((id) => id.trim()).filter(Boolean)));
+
+    if (projectIds.length === 0) {
+      return { ok: false, error: "Pilih minimal satu project." };
+    }
+    if (requestedUserIds.length === 0) {
+      return { ok: false, error: "Pilih minimal satu user." };
     }
 
-    await db
-      .insert(projectMembers)
-      .values(userIds.map((userId) => ({ projectId: parsedId, userId, role, addedBy: session.user.id })))
-      .onConflictDoNothing();
-
-    const [project] = await db
-      .select({ title: projects.title })
+    const access = await getGlobalAccess(session.user.id);
+    const targetProjects = await db
+      .select({ id: projects.id, title: projects.title })
       .from(projects)
-      .where(eq(projects.id, parsedId))
-      .limit(1);
+      .where(inArray(projects.id, projectIds));
+
+    if (targetProjects.length !== projectIds.length) {
+      return { ok: false, error: "Sebagian project yang dipilih tidak ditemukan." };
+    }
+
+    if (!access.isAdmin) {
+      const actorMemberships = await db
+        .select({
+          projectId: projectMembers.projectId,
+          role: projectMembers.role,
+        })
+        .from(projectMembers)
+        .where(
+          and(
+            inArray(projectMembers.projectId, projectIds),
+            eq(projectMembers.userId, session.user.id),
+            inArray(projectMembers.role, ["owner", "manager"]),
+          ),
+        );
+
+      if (actorMemberships.length !== projectIds.length) {
+        return {
+          ok: false,
+          error: "Anda tidak memiliki izin mengelola anggota pada sebagian project yang dipilih.",
+        };
+      }
+
+      if (role === "owner" && actorMemberships.some((row) => row.role !== "owner")) {
+        return {
+          ok: false,
+          error: "Manager tidak bisa menambahkan anggota dengan role owner.",
+        };
+      }
+    }
+
+    const validUsers = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(inArray(users.id, requestedUserIds), eq(users.isActive, true)));
+
+    const validUserIds = validUsers.map((row) => row.id);
+    if (validUserIds.length === 0) {
+      return { ok: false, error: "User aktif tidak ditemukan." };
+    }
+
+    const rowsToInsert = projectIds.flatMap((projectId) =>
+      validUserIds.map((userId) => ({
+        projectId,
+        userId,
+        role,
+        addedBy: session.user.id,
+      })),
+    );
+
+    const inserted = await db
+      .insert(projectMembers)
+      .values(rowsToInsert)
+      .onConflictDoNothing()
+      .returning({
+        projectId: projectMembers.projectId,
+        userId: projectMembers.userId,
+      });
+
+    const projectTitleById = new Map(targetProjects.map((row) => [row.id, row.title]));
+    const insertedByProject = new Map<string, string[]>();
+    const insertedByUser = new Map<string, Array<{ id: string; title: string }>>();
+
+    for (const row of inserted) {
+      const projUsers = insertedByProject.get(row.projectId);
+      if (projUsers) {
+        projUsers.push(row.userId);
+      } else {
+        insertedByProject.set(row.projectId, [row.userId]);
+      }
+
+      const projectEntry = {
+        id: row.projectId,
+        title: projectTitleById.get(row.projectId) ?? "Project",
+      };
+      const userProjs = insertedByUser.get(row.userId);
+      if (userProjs) {
+        userProjs.push(projectEntry);
+      } else {
+        insertedByUser.set(row.userId, [projectEntry]);
+      }
+    }
+
     const actorName =
       (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
       session.user.name ??
       "User";
 
-    await Promise.all(
-      userIds
-        .filter((userId) => userId !== session.user.id)
-        .map((userId) =>
-          notifyProjectUser({
+    await Promise.all([
+      ...Array.from(insertedByUser.entries())
+        .filter(([userId]) => userId !== session.user.id)
+        .map(([userId, invitedProjects]) => {
+          const notif = buildProjectInvitationNotification(actorName, invitedProjects);
+          return notifyProjectUser({
             userId,
             type: "project_invitation",
-            title: "Undangan Project",
-            message: `**${actorName}** mengundang Anda ke project **${project?.title ?? "Project"}**`,
-            entitasId: parsedId,
-          }),
+            title: notif.title,
+            message: notif.message,
+            entitasType: notif.entitasType,
+            entitasId: notif.entitasId,
+          });
+        }),
+      ...Array.from(insertedByProject.entries()).map(([projectId, addedUserIds]) =>
+        logProjectActivity(
+          projectId,
+          session.user.id,
+          "member_added",
+          `${addedUserIds.length} anggota ditambahkan.`,
         ),
-    );
+      ),
+    ]);
 
-    await logProjectActivity(parsedId, session.user.id, "member_added", `${userIds.length} anggota ditambahkan.`);
-    revalidatePath(`/projects/${parsedId}`);
-    return { ok: true as const };
+    for (const projectId of insertedByProject.keys()) {
+      revalidatePath(`/projects/${projectId}`);
+    }
+    if (inserted.length > 0) {
+      revalidatePath("/projects");
+    }
+
+    const totalRequested = rowsToInsert.length;
+    const addedCount = inserted.length;
+    return {
+      ok: true,
+      data: {
+        addedCount,
+        skippedCount: totalRequested - addedCount,
+        affectedProjectCount: insertedByProject.size,
+        affectedUserCount: insertedByUser.size,
+        totalRequested,
+      },
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    if (message === "Forbidden") return { ok: false as const, error: "Anda tidak memiliki izin mengelola anggota." };
-    return { ok: false as const, error: "Gagal menambahkan anggota." };
+    if (message === "Forbidden") {
+      return { ok: false, error: "Anda tidak memiliki izin mengelola anggota." };
+    }
+    if (message === "Unauthorized") {
+      return { ok: false, error: "Sesi tidak ditemukan. Silakan login ulang." };
+    }
+    return { ok: false, error: "Gagal menambahkan anggota." };
   }
+}
+
+export async function addProjectMembers(
+  projectId: string,
+  input: { userIds: string[]; role: ProjectMemberRole },
+) {
+  const result = await bulkAddProjectMembers({
+    projectIds: [projectId],
+    userIds: input.userIds,
+    role: input.role,
+  });
+  if (!result.ok) return result;
+  return { ok: true as const, data: result.data };
 }
 
 export async function removeProjectMember(projectId: string, userId: string) {

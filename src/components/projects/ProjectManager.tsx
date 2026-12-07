@@ -27,6 +27,7 @@ import {
   Tag,
   Trash2,
   TrendingUp,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -50,6 +51,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { HtmlEditor } from "@/components/ui/html-editor";
+import { BulkInviteMembersDialog } from "@/components/projects/BulkInviteMembersDialog";
 import { LabelManager } from "@/components/projects/LabelManager";
 import { Avatar } from "@/components/projects/ProjectAvatar";
 import { EmptyText } from "@/components/projects/shared-ui";
@@ -387,6 +389,7 @@ export function ProjectManager({
   const [labelList, setLabelList] = useState<ProjectLabelRow[]>(labels);
   const [editingProject, setEditingProject] = useState<ProjectListRow | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [bulkInviteOpen, setBulkInviteOpen] = useState(false);
   const [labelManagerOpen, setLabelManagerOpen] = useState(false);
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [templates, setTemplates] = useState<ProjectTemplateRow[]>([]);
@@ -860,6 +863,17 @@ export function ProjectManager({
             </div>
 
             <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setBulkInviteOpen(true)}
+                disabled={isPending}
+              >
+                <UserPlus className="h-4 w-4" />
+                Undang Massal
+              </Button>
+
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
@@ -1870,6 +1884,12 @@ export function ProjectManager({
           <LabelManager labels={labelList} onRefresh={refreshLabels} />
         </DialogContent>
       </Dialog>
+
+      <BulkInviteMembersDialog
+        open={bulkInviteOpen}
+        onOpenChange={setBulkInviteOpen}
+        onCompleted={() => fetchProjects({ page: data.page })}
+      />
     </div>
   );
 }

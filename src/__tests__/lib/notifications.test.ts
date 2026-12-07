@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildProjectInvitationNotification,
   formatNotificationMessageForDisplay,
   getNotificationMeta,
   getNotificationTargetUrl,
@@ -64,6 +65,16 @@ describe("notifications helper", () => {
       ).toBe("/keuangan/honorarium/pengajuan/batch-1");
     });
 
+    it("routes bulk project_list invitation to /projects", () => {
+      expect(
+        getNotificationTargetUrl({
+          type: "project_invitation",
+          entitasType: "project_list",
+          entitasId: "bulk",
+        }),
+      ).toBe("/projects");
+    });
+
     it("returns null when entity info is missing", () => {
       expect(
         getNotificationTargetUrl({
@@ -87,6 +98,49 @@ describe("notifications helper", () => {
     it("keeps messages that already have bold markup unchanged", () => {
       const msg = "**Yulfi** mengirim disposisi untuk surat **Undangan Rapat**";
       expect(formatNotificationMessageForDisplay(msg)).toBe(msg);
+    });
+  });
+
+  describe("buildProjectInvitationNotification", () => {
+    it("creates a single-project notification linking directly to the project", () => {
+      const notif = buildProjectInvitationNotification("Administrator", [
+        { id: "proj-1", title: "Seminar EBT" },
+      ]);
+      expect(notif).toEqual({
+        title: "Undangan Project",
+        message: "**Administrator** mengundang Anda ke project **Seminar EBT**",
+        entitasType: "project",
+        entitasId: "proj-1",
+      });
+    });
+
+    it("summarizes 2 projects into a single notification linking to /projects", () => {
+      const notif = buildProjectInvitationNotification("Administrator", [
+        { id: "proj-1", title: "Seminar EBT" },
+        { id: "proj-2", title: "Brevet AB" },
+      ]);
+      expect(notif).toEqual({
+        title: "Undangan Project",
+        message: "**Administrator** mengundang Anda ke **2 project**: **Seminar EBT** dan **Brevet AB**",
+        entitasType: "project_list",
+        entitasId: "bulk",
+      });
+    });
+
+    it("summarizes 3+ projects with remaining count", () => {
+      const notif = buildProjectInvitationNotification("Administrator", [
+        { id: "proj-1", title: "Seminar EBT" },
+        { id: "proj-2", title: "Brevet AB" },
+        { id: "proj-3", title: "Workshop PSAK" },
+        { id: "proj-4", title: "Lokakarya Pajak" },
+      ]);
+      expect(notif).toEqual({
+        title: "Undangan Project",
+        message:
+          "**Administrator** mengundang Anda ke **4 project**: **Seminar EBT**, **Brevet AB**, dan 2 lainnya",
+        entitasType: "project_list",
+        entitasId: "bulk",
+      });
     });
   });
 

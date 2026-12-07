@@ -164,6 +164,8 @@ export function getNotificationTargetUrl(
       return `/keuangan/honorarium/pengajuan/${entitasId}`;
     case "project":
       return `/projects/${entitasId}`;
+    case "project_list":
+      return "/projects";
     case "announcement":
       return `/pengumuman?open=${encodeURIComponent(entitasId)}`;
     case "weekend_briefing":
@@ -240,6 +242,39 @@ export function formatNotificationMessageForDisplay(message: string): string {
   }
 
   return message;
+}
+
+export function buildProjectInvitationNotification(
+  actorName: string,
+  invitedProjects: Array<{ id: string; title: string }>,
+): {
+  title: string;
+  message: string;
+  entitasType: "project" | "project_list";
+  entitasId: string;
+} {
+  if (invitedProjects.length === 1) {
+    const first = invitedProjects[0]!;
+    return {
+      title: "Undangan Project",
+      message: `**${actorName}** mengundang Anda ke project **${first.title}**`,
+      entitasType: "project",
+      entitasId: first.id,
+    };
+  }
+
+  const titles = invitedProjects.map((item) => item.title);
+  const preview =
+    titles.length === 2
+      ? `**${titles[0]}** dan **${titles[1]}**`
+      : `**${titles[0]}**, **${titles[1]}**, dan ${titles.length - 2} lainnya`;
+
+  return {
+    title: "Undangan Project",
+    message: `**${actorName}** mengundang Anda ke **${invitedProjects.length} project**: ${preview}`,
+    entitasType: "project_list",
+    entitasId: "bulk",
+  };
 }
 
 export function formatFullJakartaDateTime(date: string | Date): string {

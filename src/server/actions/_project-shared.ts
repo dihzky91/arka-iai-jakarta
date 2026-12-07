@@ -172,6 +172,7 @@ export async function notifyProjectUser(input: {
   type: typeof notifications.$inferInsert.type;
   title: string;
   message: string;
+  entitasType?: string;
   entitasId: string;
 }) {
   const pref = await checkNotificationPreference(input.userId, input.type);
@@ -182,7 +183,7 @@ export async function notifyProjectUser(input: {
     type: input.type,
     title: input.title,
     message: input.message,
-    entitasType: "project",
+    entitasType: input.entitasType ?? "project",
     entitasId: input.entitasId,
   });
 }
