@@ -186,7 +186,31 @@ export function HonorariumReport({ instructors, programs, initialReport, initial
     { accessorKey: "status", header: () => <SortBtn label="Status" column="status" onSort={handleSort} />, cell: ({ row }) => <Badge variant={statusVariant(row.original.status)}>{statusLabel(row.original.status)}</Badge> },
     { accessorKey: "waitingDays", header: () => <SortBtn label="Menunggu" column="waitingDays" onSort={handleSort} />, cell: ({ row }) => row.original.status === "dikirim_ke_keuangan" ? <Badge variant={slaVariant(row.original.waitingDays)}>{row.original.waitingDays}h</Badge> : <span className="text-muted-foreground">-</span> },
     { accessorKey: "createdAt", header: () => <SortBtn label="Dibuat" column="createdAt" onSort={handleSort} />, cell: ({ row }) => <span className="text-muted-foreground">{new Date(row.original.createdAt).toLocaleString("id-ID", { timeZone: APP_TIME_ZONE })}</span> },
-    { id: "actions", header: "Aksi", cell: ({ row }) => <div className="flex items-center gap-1"><Button asChild variant="ghost" size="sm">          <Link href={`/keuangan/honorarium/pengajuan/${row.original.id}`}><Eye className="h-4 w-4 mr-1" />Detail</Link></Button>{row.original.status === "draft" ? <Button variant="ghost" size="sm" onClick={() => handleDeleteDraftBatch(row.original.id, row.original.documentNumber)} disabled={pending}><Trash2 className="h-4 w-4 mr-1" />Hapus</Button> : null}</div> },
+    {
+      id: "actions",
+      header: "Aksi",
+      cell: ({ row }) => (
+        <div className="flex items-center gap-1">
+          <Button asChild variant="ghost" size="sm">
+            <Link href={`/keuangan/honorarium/pengajuan/${row.original.id}`}>
+              <Eye className="h-4 w-4 mr-1" />
+              Detail
+            </Link>
+          </Button>
+          {row.original.status === "draft" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => handleDeleteDraftBatch(row.original.id, row.original.documentNumber)}
+              disabled={pending}
+            >
+              <Trash2 className="h-4 w-4 mr-1" />
+              Hapus
+            </Button>
+          ) : null}
+        </div>
+      ),
+    },
   ];
 
   const table = useReactTable({ data: pageData.rows, columns, getRowId: (r) => r.id, getCoreRowModel: getCoreRowModel(), manualPagination: true, pageCount: pageData.totalPages, state: { pagination: { pageIndex: Math.max(0, pageData.page - 1), pageSize: pageData.pageSize } } });
