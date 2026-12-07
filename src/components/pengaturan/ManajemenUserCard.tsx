@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Edit3,
   KeyRound,
+  Mail,
   MailPlus,
   MoreHorizontal,
   Plus,
@@ -67,10 +68,16 @@ import {
   TabsTrigger,
 } from "@/components/ui/tabs";
 import { formatTanggal } from "@/lib/utils";
-import { inviteUserSchema, type InviteUserInput } from "@/lib/validators/invitation.schema";
+import {
+  inviteUserSchema,
+  type InviteDeliveryChannel,
+  type InviteUserInput,
+} from "@/lib/validators/invitation.schema";
 import {
   inviteUser,
   resendInvite,
+  resendUserInvitation,
+  updateUserEmail,
   cancelInvite,
   toggleUserStatus,
   adminResetPassword,
@@ -92,8 +99,33 @@ interface ManajemenUserCardProps {
   users: UserRow[];
   divisiOptions: Array<{ id: number; nama: string }>;
   roleOptions: RoleOption[];
+  currentUserId?: string;
   invitationWhatsappTemplate?: string;
 }
+
+type ResendTarget =
+  | {
+      kind: "invitation";
+      invitationId: string;
+      namaLengkap: string;
+      email: string;
+      noHp: string | null;
+      deliveryChannel: InviteDeliveryChannel;
+      roleName: string;
+      divisiNama: string | null;
+      jabatan: string | null;
+    }
+  | {
+      kind: "user";
+      userId: string;
+      namaLengkap: string;
+      email: string;
+      noHp: string | null;
+      deliveryChannel: InviteDeliveryChannel;
+      roleName: string;
+      divisiNama: string | null;
+      jabatan: string | null;
+    };
 
 // ─── Status Badge helpers ─────────────────────────────────────────────────────
 
@@ -135,12 +167,15 @@ export function ManajemenUserCard({
   users: userRows,
   divisiOptions,
   roleOptions,
+  currentUserId,
   invitationWhatsappTemplate,
 }: ManajemenUserCardProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("users");
   const [inviteOpen, setInviteOpen] = useState(false);
   const [accessTarget, setAccessTarget] = useState<UserRow | null>(null);
+  const [emailTarget, setEmailTarget] = useState<UserRow | null>(null);
+  const [resendTarget, setResendTarget] = useState<ResendTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<UserRow | null>(null);
   const [query, setQuery] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -200,29 +235,33 @@ export function ManajemenUserCard({
     });
   }
 
-  function handleResendInvite(invitationId: string) {
-    startTransition(async () => {
-      const result = await resendInvite({ invitationId });
-      if (!result.ok) {
-        toast.error(result.error);
-        return;
-      }
-      if (result.inviteSent) {
-        const channelLabel =
-          result.deliveryChannel === "both"
-            ? "WhatsApp & Email"
-            : result.deliveryChannel === "email"
-              ? "Email"
-              : "WhatsApp";
-        toast.success(`Undangan berhasil dikirim ulang via ${channelLabel}.`);
-      } else {
-        toast.warning(
-          result.whatsappError
-            ? `Undangan diperbarui, tetapi gagal kirim WA: ${result.whatsappError}`
-            : "Undangan diperbarui, tetapi pengiriman gagal.",
-        );
-      }
-      router.refresh();
+  function openResendForInvitation(inv: InvitationRow) {
+    setResendTarget({
+      kind: "invitation",
+      invitationId: inv.id,
+      namaLengkap: inv.namaLengkap,
+      email: inv.email,
+      noHp: inv.noHp,
+      deliveryChannel: inv.deliveryChannel === "email" ? "whatsapp" : inv.deliveryChannel,
+      roleName: inv.roleName ?? inv.role,
+      divisiNama: inv.divisiNama,
+      jabatan: inv.jabatan,
+    });
+  }
+
+  function openResendForUser(user: UserRow) {
+    setResendTarget({
+      kind: "user",
+      userId: user.id,
+      namaLengkap: user.namaLengkap,
+      email: user.email,
+      noHp: user.noHp,
+      deliveryChannel: "whatsapp",
+      roleName: user.isSuperAdmin
+        ? "Super Admin"
+        : user.roleName ?? user.role ?? "Staff",
+      divisiNama: user.divisiNama,
+      jabatan: user.jabatan,
     });
   }
 
@@ -341,6 +380,14 @@ export function ManajemenUserCard({
                             {user.namaLengkap}
                           </p>
                           <UserStatusBadge isActive={user.isActive} />
+                          {user.isPendingActivation && (
+                            <Badge
+                              variant="outline"
+                              className="border-amber-300 bg-amber-50 text-amber-700 dark:border-amber-500/40 dark:bg-amber-500/10 dark:text-amber-300"
+                            >
+                              Belum Aktivasi
+                            </Badge>
+                          )}
                           <Badge variant="outline">
                             {user.isSuperAdmin
                               ? "Super Admin"
@@ -365,57 +412,78 @@ export function ManajemenUserCard({
                           {user.jabatan ? ` · ${user.jabatan}` : ""}
                         </p>
                       </div>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon-sm" disabled={isPending}>
-                            <MoreHorizontal className="h-4 w-4" />
-                            <span className="sr-only">Aksi</span>
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onClick={() => setAccessTarget(user)}>
-                            <Edit3 className="mr-2 h-4 w-4" />
-                            Ubah Akses
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            onClick={() =>
-                              handleToggleStatus(user.id, user.isActive)
-                            }
+                      <div className="flex shrink-0 items-center gap-2">
+                        {user.isPendingActivation && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={isPending}
+                            onClick={() => openResendForUser(user)}
                           >
-                            {user.isActive !== false ? (
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            Kirim Ulang WA
+                          </Button>
+                        )}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon-sm" disabled={isPending}>
+                              <MoreHorizontal className="h-4 w-4" />
+                              <span className="sr-only">Aksi</span>
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => setAccessTarget(user)}>
+                              <Edit3 className="mr-2 h-4 w-4" />
+                              Ubah Akses
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setEmailTarget(user)}>
+                              <Mail className="mr-2 h-4 w-4" />
+                              Ubah Email
+                            </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openResendForUser(user)}>
+                              <RefreshCw className="mr-2 h-4 w-4" />
+                              Kirim Ulang Undangan
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() =>
+                                handleToggleStatus(user.id, user.isActive)
+                              }
+                            >
+                              {user.isActive !== false ? (
+                                <>
+                                  <ToggleLeft className="mr-2 h-4 w-4" />
+                                  Nonaktifkan
+                                </>
+                              ) : (
+                                <>
+                                  <ToggleRight className="mr-2 h-4 w-4" />
+                                  Aktifkan
+                                </>
+                              )}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              onClick={() => handleResetPassword(user.id)}
+                            >
+                              <KeyRound className="mr-2 h-4 w-4" />
+                              Reset Password
+                            </DropdownMenuItem>
+                            {!user.isSuperAdmin && (
                               <>
-                                <ToggleLeft className="mr-2 h-4 w-4" />
-                                Nonaktifkan
-                              </>
-                            ) : (
-                              <>
-                                <ToggleRight className="mr-2 h-4 w-4" />
-                                Aktifkan
+                                <DropdownMenuSeparator />
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() => setDeleteTarget(user)}
+                                >
+                                  <Trash2 className="mr-2 h-4 w-4" />
+                                  Hapus User
+                                </DropdownMenuItem>
                               </>
                             )}
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            onClick={() => handleResetPassword(user.id)}
-                          >
-                            <KeyRound className="mr-2 h-4 w-4" />
-                            Reset Password
-                          </DropdownMenuItem>
-                          {!user.isSuperAdmin && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() => setDeleteTarget(user)}
-                              >
-                                <Trash2 className="mr-2 h-4 w-4" />
-                                Hapus User
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
                     </div>
                   ))
                 ) : (
@@ -438,8 +506,7 @@ export function ManajemenUserCard({
                     const isExpired =
                       inv.status === "pending" &&
                       new Date(inv.expiredAt) < new Date();
-                    const canResend =
-                      inv.status === "pending" || isExpired;
+                    const canResend = inv.status !== "accepted";
                     const canCancel = inv.status === "pending" && !isExpired;
 
                     return (
@@ -481,28 +548,37 @@ export function ManajemenUserCard({
                           </p>
                         </div>
                         {(canResend || canCancel) && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
+                          <div className="flex shrink-0 items-center gap-2">
+                            {canResend && (
                               <Button
-                                variant="ghost"
-                                size="icon-sm"
+                                variant="outline"
+                                size="sm"
                                 disabled={isPending}
+                                onClick={() => openResendForInvitation(inv)}
                               >
-                                <MoreHorizontal className="h-4 w-4" />
-                                <span className="sr-only">Aksi</span>
+                                <RefreshCw className="h-3.5 w-3.5" />
+                                Kirim Ulang
                               </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              {canResend && (
-                                <DropdownMenuItem
-                                  onClick={() => handleResendInvite(inv.id)}
-                                >
-                                  <RefreshCw className="mr-2 h-4 w-4" />
-                                  Kirim Ulang
-                                </DropdownMenuItem>
-                              )}
-                              {canCancel && (
-                                <>
+                            )}
+                            {canCancel && (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    disabled={isPending}
+                                  >
+                                    <MoreHorizontal className="h-4 w-4" />
+                                    <span className="sr-only">Aksi</span>
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end">
+                                  <DropdownMenuItem
+                                    onClick={() => openResendForInvitation(inv)}
+                                  >
+                                    <RefreshCw className="mr-2 h-4 w-4" />
+                                    Kirim Ulang
+                                  </DropdownMenuItem>
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem
                                     variant="destructive"
@@ -511,10 +587,10 @@ export function ManajemenUserCard({
                                     <XCircle className="mr-2 h-4 w-4" />
                                     Batalkan
                                   </DropdownMenuItem>
-                                </>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            )}
+                          </div>
                         )}
                       </div>
                     );
@@ -549,6 +625,20 @@ export function ManajemenUserCard({
         }}
         divisiOptions={divisiOptions}
         roleOptions={roleOptions}
+      />
+      <EditEmailDialog
+        user={emailTarget}
+        currentUserId={currentUserId}
+        onOpenChange={(open) => {
+          if (!open) setEmailTarget(null);
+        }}
+      />
+      <ResendInviteDialog
+        target={resendTarget}
+        invitationWhatsappTemplate={invitationWhatsappTemplate}
+        onOpenChange={(open) => {
+          if (!open) setResendTarget(null);
+        }}
       />
       <Dialog
         open={!!deleteTarget}
@@ -1176,6 +1266,303 @@ function AccessDialog({
           </Button>
           <Button type="button" disabled={isPending} onClick={handleSubmit}>
             Simpan
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EditEmailDialog({
+  user,
+  currentUserId,
+  onOpenChange,
+}: {
+  user: UserRow | null;
+  currentUserId?: string;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [email, setEmail] = useState("");
+  const [revokeSessions, setRevokeSessions] = useState(false);
+
+  useEffect(() => {
+    if (!user) return;
+    setEmail(user.email);
+    setRevokeSessions(false);
+  }, [user]);
+
+  const isOwnAccount = Boolean(user && currentUserId && user.id === currentUserId);
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!user) return;
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) {
+      toast.error("Email wajib diisi.");
+      return;
+    }
+
+    startTransition(async () => {
+      const result = await updateUserEmail({
+        userId: user.id,
+        email: normalized,
+        revokeSessions: isOwnAccount ? false : revokeSessions,
+      });
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`Email ${user.namaLengkap} berhasil diubah ke ${result.email}.`);
+      onOpenChange(false);
+      router.refresh();
+    });
+  }
+
+  return (
+    <Dialog open={!!user} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Ubah Email Login</DialogTitle>
+          <DialogDescription>
+            Perbarui alamat email terdaftar untuk{" "}
+            <strong>{user?.namaLengkap ?? ""}</strong>. Password dan seluruh
+            riwayat data user tetap aman.
+          </DialogDescription>
+        </DialogHeader>
+
+        <form id="edit-user-email-form" onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-2">
+            <Label>Email Saat Ini</Label>
+            <Input value={user?.email ?? ""} disabled readOnly />
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="new-user-email">Email Baru</Label>
+            <Input
+              id="new-user-email"
+              type="email"
+              autoFocus
+              required
+              placeholder="nama@iaijkt.or.id"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Email otomatis disimpan dalam huruf kecil. Setelah disimpan, user
+              login menggunakan email baru dengan kata sandi yang sama.
+            </p>
+          </div>
+
+          {!isOwnAccount && (
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-border px-3 py-2.5 text-sm">
+              <input
+                type="checkbox"
+                checked={revokeSessions}
+                onChange={(e) => setRevokeSessions(e.target.checked)}
+                className="mt-0.5 h-4 w-4"
+              />
+              <span className="leading-snug">
+                Keluarkan sesi aktif user
+                <span className="block text-xs text-muted-foreground">
+                  Paksa user login ulang menggunakan email baru.
+                </span>
+              </span>
+            </label>
+          )}
+        </form>
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isPending}
+            onClick={() => onOpenChange(false)}
+          >
+            Batal
+          </Button>
+          <Button type="submit" form="edit-user-email-form" disabled={isPending}>
+            {isPending ? "Menyimpan..." : "Simpan Email"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ResendInviteDialog({
+  target,
+  invitationWhatsappTemplate,
+  onOpenChange,
+}: {
+  target: ResendTarget | null;
+  invitationWhatsappTemplate?: string;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [deliveryChannel, setDeliveryChannel] =
+    useState<InviteDeliveryChannel>("whatsapp");
+  const [noHp, setNoHp] = useState("");
+
+  useEffect(() => {
+    if (!target) return;
+    setDeliveryChannel(target.deliveryChannel);
+    setNoHp(target.noHp ?? "");
+  }, [target]);
+
+  const whatsappPreview = useMemo(() => {
+    if (!target) return "";
+    if (deliveryChannel !== "whatsapp" && deliveryChannel !== "both") return "";
+    const template =
+      invitationWhatsappTemplate?.trim() || DEFAULT_INVITE_WA_PREVIEW_TEMPLATE;
+    const divisiInfo = target.divisiNama ? ` (Divisi ${target.divisiNama})` : "";
+    const replacements: Record<string, string> = {
+      "{{nama}}": target.namaLengkap,
+      "{{email}}": target.email,
+      "{{role}}": target.roleName,
+      "{{divisi}}": target.divisiNama || "-",
+      "{{divisi_info}}": divisiInfo,
+      "{{jabatan}}": target.jabatan || "-",
+      "{{pengundang}}": "Admin",
+      "{{link_aktivasi}}": "https://domain-anda/reset-password?token=...&invite=1",
+      "{{masa_berlaku}}": "1 jam",
+    };
+    let text = template;
+    for (const [token, val] of Object.entries(replacements)) {
+      text = text.replaceAll(token, val);
+    }
+    return text;
+  }, [target, deliveryChannel, invitationWhatsappTemplate]);
+
+  function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!target) return;
+    const trimmedNoHp = noHp.trim();
+    if (
+      (deliveryChannel === "whatsapp" || deliveryChannel === "both") &&
+      !trimmedNoHp
+    ) {
+      toast.error("Nomor WhatsApp wajib diisi untuk pengiriman via WhatsApp.");
+      return;
+    }
+
+    startTransition(async () => {
+      const result =
+        target.kind === "invitation"
+          ? await resendInvite({
+              invitationId: target.invitationId,
+              deliveryChannel,
+              noHp: trimmedNoHp || undefined,
+            })
+          : await resendUserInvitation({
+              userId: target.userId,
+              deliveryChannel,
+              noHp: trimmedNoHp || undefined,
+            });
+
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+
+      if (result.inviteSent) {
+        const channelLabel =
+          result.deliveryChannel === "both"
+            ? "WhatsApp & Email"
+            : result.deliveryChannel === "email"
+              ? "Email"
+              : "WhatsApp";
+        toast.success(
+          `Undangan untuk ${target.namaLengkap} berhasil dikirim ulang via ${channelLabel}.`,
+        );
+      } else {
+        toast.warning(
+          result.whatsappError
+            ? `Undangan diperbarui, tetapi gagal kirim WA: ${result.whatsappError}`
+            : "Undangan diperbarui, tetapi pengiriman gagal.",
+        );
+      }
+
+      onOpenChange(false);
+      router.refresh();
+    });
+  }
+
+  return (
+    <Dialog open={!!target} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Kirim Ulang Undangan</DialogTitle>
+          <DialogDescription>
+            Kirim tautan aktivasi baru untuk{" "}
+            <strong>{target?.namaLengkap ?? ""}</strong> ({target?.email ?? ""}).
+          </DialogDescription>
+        </DialogHeader>
+
+        <form id="resend-invite-form" onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-2">
+              <Label>Kirim Undangan Via</Label>
+              <Select
+                value={deliveryChannel}
+                onValueChange={(value) =>
+                  setDeliveryChannel(value as InviteDeliveryChannel)
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue placeholder="Pilih metode" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="whatsapp">WhatsApp</SelectItem>
+                  <SelectItem value="email">Email (saat SMTP siap)</SelectItem>
+                  <SelectItem value="both">WhatsApp &amp; Email</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="resend-no-hp">
+                Nomor WhatsApp
+                {deliveryChannel === "email" ? " (opsional)" : ""}
+              </Label>
+              <Input
+                id="resend-no-hp"
+                type="tel"
+                placeholder="081234567890"
+                value={noHp}
+                onChange={(e) => setNoHp(e.target.value)}
+                required={
+                  deliveryChannel === "whatsapp" || deliveryChannel === "both"
+                }
+              />
+            </div>
+          </div>
+
+          {(deliveryChannel === "whatsapp" || deliveryChannel === "both") && (
+            <div className="rounded-xl border border-border/70 bg-muted/40 p-3">
+              <p className="mb-1.5 text-xs font-medium text-muted-foreground">
+                Preview Pesan WhatsApp
+              </p>
+              <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-foreground">
+                {whatsappPreview}
+              </pre>
+            </div>
+          )}
+        </form>
+
+        <DialogFooter>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isPending}
+            onClick={() => onOpenChange(false)}
+          >
+            Batal
+          </Button>
+          <Button type="submit" form="resend-invite-form" disabled={isPending}>
+            {isPending ? "Mengirim..." : "Kirim Ulang Undangan"}
           </Button>
         </DialogFooter>
       </DialogContent>

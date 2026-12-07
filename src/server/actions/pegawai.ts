@@ -408,25 +408,68 @@ export async function updatePegawai(data: unknown) {
   const parsed = pegawaiUpdateSchema.parse(data);
   const session = await requirePermission("pegawai", "update");
 
+  const [existing] = await db
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(eq(users.id, parsed.id))
+    .limit(1);
+
+  if (!existing) {
+    return { ok: false as const, error: "Pegawai tidak ditemukan." };
+  }
+
+  const normalizedEmail = parsed.email.trim().toLowerCase();
+  const [duplicate] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        sql`lower(${users.email}) = ${normalizedEmail}`,
+        ne(users.id, parsed.id),
+      ),
+    )
+    .limit(1);
+
+  if (duplicate) {
+    return { ok: false as const, error: "Email sudah digunakan." };
+  }
+
   try {
-    const [row] = await db
-      .update(users)
-      .set({
-        namaLengkap: parsed.namaLengkap,
-        email: parsed.email,
-        emailPribadi: parsed.emailPribadi,
-        noHp: parsed.noHp,
-        role: parsed.role,
-        divisiId: parsed.divisiId,
-        jabatan: parsed.jabatan,
-        levelJabatan: parsed.levelJabatan,
-        jenisPegawai: parsed.jenisPegawai,
-        tanggalMasuk: parsed.tanggalMasuk,
-        isActive: parsed.isActive,
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, parsed.id))
-      .returning();
+    const oldEmailLower = existing.email.trim().toLowerCase();
+    const row = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(users)
+        .set({
+          namaLengkap: parsed.namaLengkap,
+          email: normalizedEmail,
+          emailPribadi: parsed.emailPribadi,
+          noHp: parsed.noHp,
+          role: parsed.role,
+          divisiId: parsed.divisiId,
+          jabatan: parsed.jabatan,
+          levelJabatan: parsed.levelJabatan,
+          jenisPegawai: parsed.jenisPegawai,
+          tanggalMasuk: parsed.tanggalMasuk,
+          isActive: parsed.isActive,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, parsed.id))
+        .returning();
+
+      if (oldEmailLower !== normalizedEmail) {
+        await tx
+          .update(userInvitations)
+          .set({ email: normalizedEmail })
+          .where(
+            and(
+              sql`lower(${userInvitations.email}) = ${oldEmailLower}`,
+              inArray(userInvitations.status, ["pending", "expired"]),
+            ),
+          );
+      }
+
+      return updated;
+    });
 
     if (!row) {
       return { ok: false as const, error: "Pegawai tidak ditemukan." };
@@ -437,11 +480,16 @@ export async function updatePegawai(data: unknown) {
       aksi: "UPDATE_PEGAWAI",
       entitasType: "users",
       entitasId: row.id,
-      detail: { email: parsed.email, namaLengkap: parsed.namaLengkap },
+      detail: {
+        email: normalizedEmail,
+        ...(oldEmailLower !== normalizedEmail ? { oldEmail: existing.email } : {}),
+        namaLengkap: parsed.namaLengkap,
+      },
     });
 
     updateTag(RBAC_CACHE_TAG);
     revalidatePath("/pegawai");
+    revalidatePath("/pengaturan");
     return { ok: true as const, data: row };
   } catch (err) {
     if (err instanceof Error && err.message.includes("unique")) {

@@ -5,7 +5,7 @@ export type InviteDeliveryChannel = (typeof INVITE_DELIVERY_CHANNELS)[number];
 
 export const inviteUserSchema = z
   .object({
-    email: z.string().email("Email tidak valid."),
+    email: z.string().trim().toLowerCase().email("Email tidak valid."),
     namaLengkap: z.string().min(1, "Nama lengkap wajib diisi."),
     roleId: z.number().int().positive("Role wajib dipilih."),
     divisiId: z.number().int().positive().optional(),
@@ -33,6 +33,33 @@ export const resendInviteSchema = z.object({
   noHp: z.string().trim().max(30).optional(),
 });
 export type ResendInviteInput = z.infer<typeof resendInviteSchema>;
+
+export const resendUserInvitationSchema = z
+  .object({
+    userId: z.string().min(1),
+    deliveryChannel: z.enum(INVITE_DELIVERY_CHANNELS).default("whatsapp"),
+    noHp: z.string().trim().max(30, "Nomor WhatsApp maksimal 30 karakter.").optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (
+      (val.deliveryChannel === "whatsapp" || val.deliveryChannel === "both") &&
+      !val.noHp?.trim()
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["noHp"],
+        message: "Nomor WhatsApp wajib diisi untuk pengiriman via WhatsApp.",
+      });
+    }
+  });
+export type ResendUserInvitationInput = z.infer<typeof resendUserInvitationSchema>;
+
+export const updateUserEmailSchema = z.object({
+  userId: z.string().min(1),
+  email: z.string().trim().toLowerCase().email("Format email tidak valid."),
+  revokeSessions: z.boolean().optional().default(false),
+});
+export type UpdateUserEmailInput = z.infer<typeof updateUserEmailSchema>;
 
 export const cancelInviteSchema = z.object({
   invitationId: z.string().min(1),

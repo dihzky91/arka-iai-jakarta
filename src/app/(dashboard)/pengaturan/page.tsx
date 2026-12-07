@@ -199,6 +199,7 @@ export default async function PengaturanPage() {
               users={userRows}
               divisiOptions={divisiOptions}
               roleOptions={roleOptions}
+              currentUserId={profile.id}
               invitationWhatsappTemplate={
                 whatsappTemplates.find((t) => t.templateKey === "user_invitation")
                   ?.content

@@ -34,17 +34,25 @@ import { renderUserInvitationWhatsappMessage } from "@/server/lib/whatsapp-invit
 import {
   inviteUserSchema,
   resendInviteSchema,
+  resendUserInvitationSchema,
+  updateUserEmailSchema,
   cancelInviteSchema,
   toggleUserStatusSchema,
   deleteUserSchema,
   type InviteDeliveryChannel,
   type InviteUserInput,
   type ResendInviteInput,
+  type ResendUserInvitationInput,
+  type UpdateUserEmailInput,
   type CancelInviteInput,
   type ToggleUserStatusInput,
   type DeleteUserInput,
 } from "@/lib/validators/invitation.schema";
-import { requireCapability, requirePermission } from "./auth";
+import {
+  getCurrentUserAccess,
+  requireCapability,
+  requirePermission,
+} from "./auth";
 
 // â”€â”€â”€ Constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -76,6 +84,7 @@ export type UserRow = {
   id: string;
   namaLengkap: string;
   email: string;
+  noHp: string | null;
   role: "admin" | "staff" | "pejabat" | "viewer" | null;
   roleId: number | null;
   roleName: string | null;
@@ -84,6 +93,7 @@ export type UserRow = {
   divisiNama: string | null;
   jabatan: string | null;
   isActive: boolean | null;
+  isPendingActivation: boolean;
   createdAt: Date | null;
   extraRoles: Array<{ id: number; nama: string }>;
   capabilityOverrides: Array<{
@@ -153,14 +163,32 @@ async function reconcilePendingInvitations(invitationRows: Array<{ id: string; e
   const pendingRows = invitationRows.filter((r) => r.status === "pending");
   if (pendingRows.length === 0) return new Set();
 
-  const pendingEmails = pendingRows.map((r) => r.email);
+  const pendingEmails = pendingRows.map((r) => r.email.toLowerCase());
   const activeUsers = await db
-    .select({ email: users.email })
+    .select({
+      email: users.email,
+      password: account.password,
+    })
     .from(users)
-    .where(and(inArray(users.email, pendingEmails), eq(users.isActive, true)));
+    .leftJoin(
+      account,
+      and(eq(account.userId, users.id), eq(account.providerId, "credential")),
+    )
+    .where(
+      and(
+        inArray(sql`lower(${users.email})`, pendingEmails),
+        eq(users.isActive, true),
+      ),
+    );
 
-  const activeEmailSet = new Set(activeUsers.map((u) => u.email));
-  const toReconcile = pendingRows.filter((r) => activeEmailSet.has(r.email));
+  const activeEmailSet = new Set(
+    activeUsers
+      .filter((u) => u.password && u.password !== PENDING_INVITE_PASSWORD)
+      .map((u) => u.email.toLowerCase()),
+  );
+  const toReconcile = pendingRows.filter((r) =>
+    activeEmailSet.has(r.email.toLowerCase()),
+  );
 
   const reconciledIds = new Set<string>();
   if (toReconcile.length > 0) {
@@ -196,6 +224,7 @@ export async function listUsersForManagement(options?: {
       id: users.id,
       namaLengkap: users.namaLengkap,
       email: users.email,
+      noHp: users.noHp,
       role: users.role,
       roleId: users.roleId,
       roleName: roles.nama,
@@ -220,13 +249,56 @@ export async function listUsersForManagement(options?: {
     : null;
 
   const userIds = data.map((u) => u.id);
+  const userEmails = data.map((u) => u.email.toLowerCase());
   const extraRolesByUser = new Map<string, Array<{ id: number; nama: string }>>();
   const overridesByUser = new Map<
     string,
     Array<{ capability: Capability; effect: "grant" | "revoke" }>
   >();
+  const pendingActivationSet = new Set<string>();
+  const inviteNoHpByEmail = new Map<string, string>();
 
   if (userIds.length > 0) {
+    const [credentialAccounts, invitePhoneRows] = await Promise.all([
+      db
+        .select({ userId: account.userId, password: account.password })
+        .from(account)
+        .where(
+          and(
+            inArray(account.userId, userIds),
+            eq(account.providerId, "credential"),
+          ),
+        ),
+      userEmails.length > 0
+        ? db
+            .select({
+              email: userInvitations.email,
+              noHp: userInvitations.noHp,
+              createdAt: userInvitations.createdAt,
+            })
+            .from(userInvitations)
+            .where(
+              inArray(
+                sql`lower(${userInvitations.email})`,
+                userEmails,
+              ),
+            )
+            .orderBy(desc(userInvitations.createdAt))
+        : Promise.resolve([]),
+    ]);
+
+    for (const acc of credentialAccounts) {
+      if (acc.password === PENDING_INVITE_PASSWORD) {
+        pendingActivationSet.add(acc.userId);
+      }
+    }
+    for (const inv of invitePhoneRows) {
+      const key = inv.email.toLowerCase();
+      if (!inviteNoHpByEmail.has(key) && inv.noHp?.trim()) {
+        inviteNoHpByEmail.set(key, inv.noHp.trim());
+      }
+    }
+
     try {
       const [extraRows, overrideRows] = await Promise.all([
         db
@@ -269,6 +341,8 @@ export async function listUsersForManagement(options?: {
   return {
     rows: data.map((u) => ({
       ...u,
+      noHp: u.noHp?.trim() || inviteNoHpByEmail.get(u.email.toLowerCase()) || null,
+      isPendingActivation: pendingActivationSet.has(u.id),
       extraRoles: extraRolesByUser.get(u.id) ?? [],
       capabilityOverrides: overridesByUser.get(u.id) ?? [],
     })),
@@ -389,11 +463,11 @@ export async function inviteUser(data: InviteUserInput) {
         ? "viewer"
         : "staff";
 
-  // Cek email duplikat di tabel users
+  // Cek email duplikat di tabel users (case-insensitive)
   const existingUser = await db
     .select({ id: users.id })
     .from(users)
-    .where(eq(users.email, parsed.email))
+    .where(sql`lower(${users.email}) = ${parsed.email}`)
     .limit(1);
 
   if (existingUser.length > 0) {
@@ -404,7 +478,7 @@ export async function inviteUser(data: InviteUserInput) {
   const existingInvite = await db
     .select({ id: userInvitations.id })
     .from(userInvitations)
-    .where(eq(userInvitations.email, parsed.email))
+    .where(sql`lower(${userInvitations.email}) = ${parsed.email}`)
     .limit(1);
 
   const pendingExists = existingInvite.length > 0;
@@ -443,6 +517,7 @@ export async function inviteUser(data: InviteUserInput) {
       id: userId,
       namaLengkap: parsed.namaLengkap,
       email: parsed.email,
+      noHp: normalizedNoHp,
       role: legacyRole,
       roleId: parsed.roleId,
       divisiId: parsed.divisiId,
@@ -524,11 +599,24 @@ export async function resendInvite(data: ResendInviteInput) {
   }
 
   if (invitation.status === "accepted") {
-    return { ok: false as const, error: "Undangan sudah digunakan." };
+    return {
+      ok: false as const,
+      error:
+        "Undangan sudah berstatus diterima. Gunakan menu 'Kirim Ulang Undangan' pada tab User jika ingin mengirim ulang tautan aktivasi.",
+    };
   }
 
-  if (invitation.status === "cancelled") {
-    return { ok: false as const, error: "Undangan sudah dibatalkan." };
+  const [targetUser] = await db
+    .select({ id: users.id, email: users.email, noHp: users.noHp })
+    .from(users)
+    .where(sql`lower(${users.email}) = ${invitation.email.toLowerCase()}`)
+    .limit(1);
+
+  if (!targetUser) {
+    return {
+      ok: false as const,
+      error: "Akun user untuk undangan ini tidak ditemukan.",
+    };
   }
 
   const deliveryChannel: InviteDeliveryChannel =
@@ -536,13 +624,43 @@ export async function resendInvite(data: ResendInviteInput) {
     (invitation.deliveryChannel === "email" || invitation.deliveryChannel === "both"
       ? invitation.deliveryChannel
       : "whatsapp");
-  const noHp = parsed.noHp?.trim() || invitation.noHp || null;
+  const noHp = parsed.noHp?.trim() || invitation.noHp || targetUser.noHp || null;
 
   if ((deliveryChannel === "whatsapp" || deliveryChannel === "both") && !noHp) {
     return {
       ok: false as const,
       error: "Nomor WhatsApp belum tersedia pada undangan ini.",
     };
+  }
+
+  // Pastikan credential account tersedia agar requestPasswordReset berhasil
+  const [existingAccount] = await db
+    .select({ id: account.id })
+    .from(account)
+    .where(
+      and(
+        eq(account.userId, targetUser.id),
+        eq(account.providerId, "credential"),
+      ),
+    )
+    .limit(1);
+
+  if (!existingAccount) {
+    await db.insert(account).values({
+      id: crypto.randomUUID(),
+      accountId: targetUser.id,
+      providerId: "credential",
+      userId: targetUser.id,
+      password: PENDING_INVITE_PASSWORD,
+    });
+  }
+
+  // Simpan noHp ke profil user jika sebelumnya kosong
+  if (noHp && !targetUser.noHp?.trim()) {
+    await db
+      .update(users)
+      .set({ noHp, updatedAt: new Date() })
+      .where(eq(users.id, targetUser.id));
   }
 
   // Update token + expiry baru
@@ -552,6 +670,7 @@ export async function resendInvite(data: ResendInviteInput) {
   await db
     .update(userInvitations)
     .set({
+      email: targetUser.email,
       token: newToken,
       expiredAt: newExpiredAt,
       status: "pending",
@@ -581,7 +700,7 @@ export async function resendInvite(data: ResendInviteInput) {
   }
 
   const dispatch = await dispatchInvitationNotification({
-    email: invitation.email,
+    email: targetUser.email,
     namaLengkap: invitation.namaLengkap,
     noHp,
     deliveryChannel,
@@ -597,7 +716,7 @@ export async function resendInvite(data: ResendInviteInput) {
     entitasType: "user_invitations",
     entitasId: invitation.id,
     detail: {
-      email: invitation.email,
+      email: targetUser.email,
       noHp,
       deliveryChannel,
       inviteSent: dispatch.inviteSent,
@@ -616,6 +735,270 @@ export async function resendInvite(data: ResendInviteInput) {
     whatsappError: dispatch.whatsappError,
     deliveryChannel,
   };
+}
+
+// ─── Resend User Invitation (dari tab User) ───────────────────────────────────
+
+export async function resendUserInvitation(data: ResendUserInvitationInput) {
+  const parsed = resendUserInvitationSchema.parse(data);
+  const session = await requirePermission("manajemenUser", "manage");
+
+  const [target] = await db
+    .select({
+      id: users.id,
+      namaLengkap: users.namaLengkap,
+      email: users.email,
+      noHp: users.noHp,
+      role: users.role,
+      roleId: users.roleId,
+      roleName: roles.nama,
+      divisiId: users.divisiId,
+      divisiNama: divisi.nama,
+      jabatan: users.jabatan,
+    })
+    .from(users)
+    .leftJoin(roles, eq(users.roleId, roles.id))
+    .leftJoin(divisi, eq(users.divisiId, divisi.id))
+    .where(eq(users.id, parsed.userId))
+    .limit(1);
+
+  if (!target) {
+    return { ok: false as const, error: "User tidak ditemukan." };
+  }
+
+  const noHp = parsed.noHp?.trim() || target.noHp?.trim() || null;
+  if (
+    (parsed.deliveryChannel === "whatsapp" || parsed.deliveryChannel === "both") &&
+    !noHp
+  ) {
+    return {
+      ok: false as const,
+      error: "Nomor WhatsApp wajib diisi untuk pengiriman via WhatsApp.",
+    };
+  }
+
+  // Pastikan credential account tersedia agar requestPasswordReset berhasil
+  const [existingAccount] = await db
+    .select({ id: account.id })
+    .from(account)
+    .where(
+      and(eq(account.userId, target.id), eq(account.providerId, "credential")),
+    )
+    .limit(1);
+
+  if (!existingAccount) {
+    await db.insert(account).values({
+      id: crypto.randomUUID(),
+      accountId: target.id,
+      providerId: "credential",
+      userId: target.id,
+      password: PENDING_INVITE_PASSWORD,
+    });
+  }
+
+  // Simpan nomor WA ke profil user jika sebelumnya kosong
+  if (noHp && !target.noHp?.trim()) {
+    await db
+      .update(users)
+      .set({ noHp, updatedAt: new Date() })
+      .where(eq(users.id, target.id));
+  }
+
+  // Perbarui undangan terakhir yang belum accepted, atau buat catatan undangan baru
+  const newToken = crypto.randomUUID();
+  const newExpiredAt = new Date(Date.now() + INVITE_EXPIRY_HOURS * 60 * 60 * 1000);
+
+  const [existingInv] = await db
+    .select({ id: userInvitations.id })
+    .from(userInvitations)
+    .where(
+      and(
+        sql`lower(${userInvitations.email}) = ${target.email.toLowerCase()}`,
+        ne(userInvitations.status, "accepted"),
+      ),
+    )
+    .orderBy(desc(userInvitations.createdAt))
+    .limit(1);
+
+  let invitationId: string;
+  if (existingInv) {
+    invitationId = existingInv.id;
+    await db
+      .update(userInvitations)
+      .set({
+        email: target.email,
+        noHp,
+        deliveryChannel: parsed.deliveryChannel,
+        namaLengkap: target.namaLengkap,
+        role: target.role ?? "staff",
+        roleId: target.roleId,
+        divisiId: target.divisiId,
+        jabatan: target.jabatan,
+        token: newToken,
+        status: "pending",
+        expiredAt: newExpiredAt,
+      })
+      .where(eq(userInvitations.id, existingInv.id));
+  } else {
+    const [createdInv] = await db
+      .insert(userInvitations)
+      .values({
+        email: target.email,
+        noHp,
+        deliveryChannel: parsed.deliveryChannel,
+        namaLengkap: target.namaLengkap,
+        role: target.role ?? "staff",
+        roleId: target.roleId,
+        divisiId: target.divisiId,
+        jabatan: target.jabatan,
+        token: newToken,
+        status: "pending",
+        expiredAt: newExpiredAt,
+        invitedBy: session.user.id,
+      })
+      .returning({ id: userInvitations.id });
+    invitationId = createdInv!.id;
+  }
+
+  const dispatch = await dispatchInvitationNotification({
+    email: target.email,
+    namaLengkap: target.namaLengkap,
+    noHp,
+    deliveryChannel: parsed.deliveryChannel,
+    roleName: target.roleName ?? target.role ?? "Staff",
+    divisiNama: target.divisiNama ?? null,
+    jabatan: target.jabatan ?? null,
+    inviterName: session.user.name || "Admin ARKA",
+  });
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "RESEND_USER_INVITE",
+    entitasType: "users",
+    entitasId: target.id,
+    detail: {
+      invitationId,
+      email: target.email,
+      noHp,
+      deliveryChannel: parsed.deliveryChannel,
+      inviteSent: dispatch.inviteSent,
+      emailSent: dispatch.emailSent,
+      whatsappSent: dispatch.whatsappSent,
+      whatsappError: dispatch.whatsappError,
+    },
+  });
+
+  revalidatePath("/pengaturan");
+  return {
+    ok: true as const,
+    inviteSent: dispatch.inviteSent,
+    emailSent: dispatch.emailSent,
+    whatsappSent: dispatch.whatsappSent,
+    whatsappError: dispatch.whatsappError,
+    deliveryChannel: parsed.deliveryChannel,
+  };
+}
+
+// ─── Update User Email ────────────────────────────────────────────────────────
+
+export async function updateUserEmail(data: UpdateUserEmailInput) {
+  const parsed = updateUserEmailSchema.parse(data);
+  const session = await requirePermission("manajemenUser", "update");
+
+  const [target] = await db
+    .select({
+      id: users.id,
+      namaLengkap: users.namaLengkap,
+      email: users.email,
+      isSuperAdmin: users.isSuperAdmin,
+    })
+    .from(users)
+    .where(eq(users.id, parsed.userId))
+    .limit(1);
+
+  if (!target) {
+    return { ok: false as const, error: "User tidak ditemukan." };
+  }
+
+  if (target.isSuperAdmin && session.user.id !== target.id) {
+    const access = await getCurrentUserAccess();
+    if (!access?.isSuperAdmin) {
+      return {
+        ok: false as const,
+        error: "Hanya Super Admin yang dapat mengubah email akun Super Admin.",
+      };
+    }
+  }
+
+  const oldEmailLower = target.email.trim().toLowerCase();
+  if (parsed.email === oldEmailLower) {
+    return { ok: false as const, error: "Email baru sama dengan email saat ini." };
+  }
+
+  const [duplicate] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(
+      and(
+        sql`lower(${users.email}) = ${parsed.email}`,
+        ne(users.id, parsed.userId),
+      ),
+    )
+    .limit(1);
+
+  if (duplicate) {
+    return {
+      ok: false as const,
+      error: "Email tersebut sudah digunakan oleh user lain.",
+    };
+  }
+
+  const shouldRevokeSessions =
+    Boolean(parsed.revokeSessions) && parsed.userId !== session.user.id;
+  const now = new Date();
+
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({ email: parsed.email, updatedAt: now })
+      .where(eq(users.id, parsed.userId));
+
+    // Sinkronkan undangan yang masih pending/expired agar email tetap konsisten
+    await tx
+      .update(userInvitations)
+      .set({ email: parsed.email })
+      .where(
+        and(
+          sql`lower(${userInvitations.email}) = ${oldEmailLower}`,
+          inArray(userInvitations.status, ["pending", "expired"]),
+        ),
+      );
+
+    if (shouldRevokeSessions) {
+      await tx
+        .delete(sessionTable)
+        .where(eq(sessionTable.userId, parsed.userId));
+    }
+  });
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "UPDATE_USER_EMAIL",
+    entitasType: "users",
+    entitasId: target.id,
+    detail: {
+      namaLengkap: target.namaLengkap,
+      oldEmail: target.email,
+      newEmail: parsed.email,
+      revokeSessions: shouldRevokeSessions,
+    },
+  });
+
+  updateTag(RBAC_CACHE_TAG);
+  revalidatePath("/pengaturan");
+  revalidatePath("/pegawai");
+  revalidatePath("/profil");
+  return { ok: true as const, email: parsed.email };
 }
 
 // â”€â”€â”€ Cancel Invite â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -726,13 +1109,14 @@ export async function toggleUserStatus(data: ToggleUserStatusInput) {
 // Keamanan: validasi bahwa account password sudah bukan PENDING_INVITE lagi.
 
 export async function activateInvitedAccount(email: string) {
-  if (!email) return { ok: false as const, error: "Email tidak valid." };
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!normalizedEmail) return { ok: false as const, error: "Email tidak valid." };
 
-  // Cari user berdasarkan email
+  // Cari user berdasarkan email (case-insensitive)
   const [user] = await db
     .select({ id: users.id, isActive: users.isActive })
     .from(users)
-    .where(eq(users.email, email))
+    .where(sql`lower(${users.email}) = ${normalizedEmail}`)
     .limit(1);
 
   if (!user) return { ok: false as const, error: "User tidak ditemukan." };
@@ -750,7 +1134,7 @@ export async function activateInvitedAccount(email: string) {
     .limit(1);
 
   if (!acc || acc.password === PENDING_INVITE_PASSWORD) {
-    return { ok: false as const, error: "Akun belum diaktivasi â€” password belum diset." };
+    return { ok: false as const, error: "Akun belum diaktivasi — password belum diset." };
   }
 
   // Aktivasi user
@@ -766,7 +1150,7 @@ export async function activateInvitedAccount(email: string) {
     .from(userInvitations)
     .where(
       and(
-        eq(userInvitations.email, email),
+        sql`lower(${userInvitations.email}) = ${normalizedEmail}`,
         eq(userInvitations.status, "pending"),
       ),
     );

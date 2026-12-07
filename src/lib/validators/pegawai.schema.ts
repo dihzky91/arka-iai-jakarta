@@ -12,8 +12,8 @@ const userId = z.string().min(1);
 
 export const pegawaiCreateSchema = z.object({
   namaLengkap: z.string().min(1),
-  email: z.string().email(),
-  emailPribadi: z.string().email().optional(),
+  email: z.string().trim().toLowerCase().email(),
+  emailPribadi: z.string().trim().toLowerCase().email().optional(),
   noHp: z.string().optional(),
   role: z.enum(["admin", "staff", "pejabat", "viewer"]).default("staff"),
   roleId: z.number().int().positive().optional(),
