@@ -1,77 +1,1066 @@
 "use server";
 
-import { desc, eq, and, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  like,
+  lte,
+  or,
+  sql,
+} from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { db } from "@/server/db";
-import { pengajuanCuti, users } from "@/server/db/schema";
-import { requirePermission } from "@/server/actions/auth";
+import {
+  absensiKaryawan,
+  cutiApprovalSteps,
+  cutiBersama,
+  divisi,
+  pengajuanCuti,
+  roleCapabilities,
+  saldoCutiKompensasi,
+  saldoCutiTahunan,
+  userCapabilityOverrides,
+  userRoles,
+  users,
+} from "@/server/db/schema";
+import {
+  getCurrentUserAccess,
+  requirePermission,
+  requireSession,
+} from "@/server/actions/auth";
+import {
+  getKonfigurasiCutiInternal,
+  getSaldoCuti,
+  kembalikanSaldoCuti,
+  kurangiSaldoCuti,
+  validasiSaldoCuti,
+  type SaldoCutiResponse,
+} from "@/server/actions/saldoCuti";
+import { createNotification } from "@/server/actions/notifications";
+import { checkNotificationPreference } from "@/server/actions/notificationPreferences";
+import { writeAuditLog } from "@/server/lib/audit";
+import { revalidateDashboardTag } from "@/server/actions/statistics";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
+import {
+  calculateWorkingDays,
+  formatIsoDateShortId,
+  JENIS_CUTI_LABEL,
+} from "@/lib/cuti-utils";
+import {
+  cancelCutiSchema,
+  createCutiSchema,
+  processCutiApprovalSchema,
+} from "@/lib/validators/cuti.schema";
+import { getStorageProvider } from "@/lib/storage";
+import { sanitizePathSegment } from "@/lib/storage/utils";
+import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
+
+// ─── TYPES ────────────────────────────────────────────────────────────────────
+
+export type CutiUserOption = {
+  id: string;
+  namaLengkap: string;
+  jabatan: string | null;
+  divisiNama: string | null;
+};
+
+export type CutiApprovalStepInfo = {
+  id: number;
+  stepOrder: number;
+  stepLabel: string;
+  approverId: string;
+  approverNama: string;
+  approverJabatan: string | null;
+  status: "menunggu" | "disetujui" | "ditolak" | "dibatalkan";
+  catatan: string | null;
+  actedAt: Date | null;
+};
 
 export type CutiRow = {
   id: string;
   userId: string;
   namaUser: string | null;
+  jabatanUser: string | null;
+  divisiNama: string | null;
   jenisCuti: string;
   tanggalMulai: string;
   tanggalSelesai: string;
   jumlahHari: number;
   alasan: string | null;
-  status: string;
+  status: "draft" | "diajukan" | "disetujui" | "ditolak" | "dibatalkan";
+  approvalCode: string | null;
   dingtalkProcessId: string | null;
   approvedBy: string | null;
+  namaApproverFinal: string | null;
   approvedAt: Date | null;
   rejectedReason: string | null;
   lampiranUrl: string | null;
+  lampiranNama: string | null;
+  delegasiUserId: string | null;
+  namaDelegasi: string | null;
+  delegasiCatatan: string | null;
+  currentStep: number;
+  totalSteps: number;
+  cancelledBy: string | null;
+  namaCancelledBy: string | null;
+  cancelledAt: Date | null;
+  cancelledReason: string | null;
   createdAt: Date | null;
+  steps: CutiApprovalStepInfo[];
+  canApproveNow: boolean;
+  canCancel: boolean;
+  sisaSaldoTahunanPemohon: number | null;
+  sisaSaldoKompensasiPemohon: number | null;
 };
 
+export type CutiFormOptions = {
+  konfigurasi: {
+    tahun: number;
+    jumlahTahapApproval: number;
+    labelTahap1: string;
+    labelTahap2: string;
+  };
+  approvers: CutiUserOption[];
+  colleagues: CutiUserOption[];
+  cutiBersamaDates: string[];
+  saldo: SaldoCutiResponse;
+};
+
+export type CutiSummaryCounts = {
+  pendingMyApprovalCount: number;
+  myPendingCount: number;
+  totalPendingAll: number;
+  canApprove: boolean;
+  canViewAll: boolean;
+  canCreate: boolean;
+};
+
+// ─── INTERNAL HELPERS ─────────────────────────────────────────────────────────
+
+async function sendCutiInAppNotification(params: {
+  userId: string;
+  type: "cuti_approval" | "cuti_status";
+  title: string;
+  message: string;
+  cutiId: string;
+}) {
+  try {
+    const pref = await checkNotificationPreference(params.userId, params.type);
+    if (!pref.inApp) return;
+    await createNotification({
+      userId: params.userId,
+      type: params.type,
+      title: params.title,
+      message: params.message,
+      entitasType: "pengajuan_cuti",
+      entitasId: params.cutiId,
+    });
+  } catch (err) {
+    console.warn("[cuti] Gagal membuat notifikasi:", err);
+  }
+}
+
+async function generateApprovalCode(tahun: number): Promise<string> {
+  const prefix = `APR-${tahun}-`;
+  const [row] = await db
+    .select({ total: sql<number>`count(*)::int` })
+    .from(pengajuanCuti)
+    .where(sql`${pengajuanCuti.approvalCode} LIKE ${prefix + "%"}`);
+  const seq = (row?.total ?? 0) + 1;
+  return `${prefix}${String(seq).padStart(5, "0")}`;
+}
+
+/**
+ * Resolve daftar user aktif yang memiliki izin `cuti:approve` (atau Super Admin),
+ * mengikuti aturan dynamic RBAC + override + fallback legacy role ARKA.
+ */
+async function getEligibleApproverUsers(excludeUserId?: string): Promise<CutiUserOption[]> {
+  const [activeUsers, approveRoleCaps, allUserRoles, approveOverrides] = await Promise.all([
+    db
+      .select({
+        id: users.id,
+        namaLengkap: users.namaLengkap,
+        jabatan: users.jabatan,
+        divisiNama: divisi.nama,
+        role: users.role,
+        roleId: users.roleId,
+        isSuperAdmin: users.isSuperAdmin,
+      })
+      .from(users)
+      .leftJoin(divisi, eq(users.divisiId, divisi.id))
+      .where(eq(users.isActive, true))
+      .orderBy(asc(users.namaLengkap)),
+    db
+      .select({ roleId: roleCapabilities.roleId })
+      .from(roleCapabilities)
+      .where(eq(roleCapabilities.capability, "cuti:approve")),
+    db.select({ userId: userRoles.userId, roleId: userRoles.roleId }).from(userRoles),
+    db
+      .select({
+        userId: userCapabilityOverrides.userId,
+        effect: userCapabilityOverrides.effect,
+      })
+      .from(userCapabilityOverrides)
+      .where(eq(userCapabilityOverrides.capability, "cuti:approve")),
+  ]);
+
+  const roleIdsWithApprove = new Set(approveRoleCaps.map((r) => r.roleId));
+
+  const extraRolesByUser = new Map<string, number[]>();
+  for (const ur of allUserRoles) {
+    const arr = extraRolesByUser.get(ur.userId) ?? [];
+    arr.push(ur.roleId);
+    extraRolesByUser.set(ur.userId, arr);
+  }
+
+  const overrideByUser = new Map<string, string>();
+  for (const ov of approveOverrides) {
+    overrideByUser.set(ov.userId, ov.effect);
+  }
+
+  const result: CutiUserOption[] = [];
+
+  for (const u of activeUsers) {
+    if (excludeUserId && u.id === excludeUserId) continue;
+
+    let eligible = false;
+    if (u.isSuperAdmin) {
+      eligible = true;
+    } else {
+      const ov = overrideByUser.get(u.id);
+      if (ov === "grant") {
+        eligible = true;
+      } else if (ov === "revoke") {
+        eligible = false;
+      } else {
+        const dynamicRoleIds = [
+          ...(u.roleId ? [u.roleId] : []),
+          ...(extraRolesByUser.get(u.id) ?? []),
+        ];
+        if (dynamicRoleIds.length > 0) {
+          eligible = dynamicRoleIds.some((rid) => roleIdsWithApprove.has(rid));
+        } else {
+          eligible = u.role === "admin" || u.role === "pejabat";
+        }
+      }
+    }
+
+    if (eligible) {
+      result.push({
+        id: u.id,
+        namaLengkap: u.namaLengkap,
+        jabatan: u.jabatan,
+        divisiNama: u.divisiNama,
+      });
+    }
+  }
+
+  return result;
+}
+
+async function getCutiBersamaDatesForYears(years: number[]): Promise<string[]> {
+  const uniqueYears = Array.from(new Set(years));
+  if (uniqueYears.length === 0) return [];
+  const rows = await db
+    .select({ tanggal: cutiBersama.tanggal })
+    .from(cutiBersama)
+    .where(inArray(cutiBersama.tahun, uniqueYears));
+  return rows.map((r) => r.tanggal);
+}
+
+/**
+ * Sinkronkan tanggal cuti yang sudah disetujui ke tabel absensi_karyawan.
+ * Hanya mengisi hari kerja (Senin-Jumat, di luar cuti bersama) dan tidak menimpa
+ * record absensi yang sudah memiliki jamMasuk.
+ */
+async function syncApprovedCutiToAbsensi(params: {
+  cutiId: string;
+  userId: string;
+  jenisCuti: string;
+  tanggalMulai: string;
+  tanggalSelesai: string;
+  approvalCode: string;
+}) {
+  const startYear = Number(params.tanggalMulai.slice(0, 4));
+  const endYear = Number(params.tanggalSelesai.slice(0, 4));
+  const holidays = await getCutiBersamaDatesForYears([startYear, endYear]);
+  const calc = calculateWorkingDays(params.tanggalMulai, params.tanggalSelesai, holidays);
+
+  if (calc.workingDateList.length === 0) return;
+
+  const absensiStatus: "cuti" | "sakit" =
+    params.jenisCuti === "sakit" ? "sakit" : "cuti";
+  const jenisLabel = JENIS_CUTI_LABEL[params.jenisCuti] ?? params.jenisCuti;
+  const catatan = `${jenisLabel} disetujui (${params.approvalCode}) [cuti:${params.cutiId}]`;
+
+  const existingRows = await db
+    .select({
+      id: absensiKaryawan.id,
+      tanggal: absensiKaryawan.tanggal,
+      jamMasuk: absensiKaryawan.jamMasuk,
+    })
+    .from(absensiKaryawan)
+    .where(
+      and(
+        eq(absensiKaryawan.userId, params.userId),
+        eq(absensiKaryawan.sumber, "arka"),
+        inArray(absensiKaryawan.tanggal, calc.workingDateList),
+      ),
+    );
+
+  const existingByDate = new Map(existingRows.map((r) => [r.tanggal, r]));
+
+  for (const tanggal of calc.workingDateList) {
+    const existing = existingByDate.get(tanggal);
+    if (existing) {
+      if (existing.jamMasuk !== null) continue; // Jangan timpa clock-in real
+      await db
+        .update(absensiKaryawan)
+        .set({
+          status: absensiStatus,
+          catatan,
+          updatedAt: new Date(),
+        })
+        .where(eq(absensiKaryawan.id, existing.id));
+    } else {
+      await db.insert(absensiKaryawan).values({
+        id: crypto.randomUUID(),
+        userId: params.userId,
+        tanggal,
+        status: absensiStatus,
+        sumber: "arka",
+        modeKerja: "wfo",
+        keterlambatanMenit: 0,
+        catatan,
+      });
+    }
+  }
+}
+
+async function removeSyncedCutiAbsensi(userId: string, cutiId: string) {
+  await db
+    .delete(absensiKaryawan)
+    .where(
+      and(
+        eq(absensiKaryawan.userId, userId),
+        eq(absensiKaryawan.sumber, "arka"),
+        isNull(absensiKaryawan.jamMasuk),
+        like(absensiKaryawan.catatan, `%[cuti:${cutiId}]%`),
+      ),
+    );
+}
+
+// ─── FORM OPTIONS ─────────────────────────────────────────────────────────────
+
+export async function getCutiFormOptions(tahunInput?: number): Promise<CutiFormOptions> {
+  const session = await requirePermission("cuti", "view");
+  const tahun = tahunInput ?? new Date().getFullYear();
+
+  const [config, approvers, colleagueRows, cutiBersamaDates, saldo] =
+    await Promise.all([
+      getKonfigurasiCutiInternal(tahun),
+      getEligibleApproverUsers(session.user.id),
+      db
+        .select({
+          id: users.id,
+          namaLengkap: users.namaLengkap,
+          jabatan: users.jabatan,
+          divisiNama: divisi.nama,
+        })
+        .from(users)
+        .leftJoin(divisi, eq(users.divisiId, divisi.id))
+        .where(eq(users.isActive, true))
+        .orderBy(asc(users.namaLengkap)),
+      getCutiBersamaDatesForYears([tahun, tahun + 1]),
+      getSaldoCuti(session.user.id, tahun).catch(() => ({
+        tahunan: null,
+        kompensasi: null,
+      })),
+    ]);
+
+  const colleagues: CutiUserOption[] = colleagueRows
+    .filter((u) => u.id !== session.user.id)
+    .map((u) => ({
+      id: u.id,
+      namaLengkap: u.namaLengkap,
+      jabatan: u.jabatan,
+      divisiNama: u.divisiNama,
+    }));
+
+  return {
+    konfigurasi: {
+      tahun,
+      jumlahTahapApproval: config.jumlahTahapApproval,
+      labelTahap1: config.labelTahap1,
+      labelTahap2: config.labelTahap2,
+    },
+    approvers,
+    colleagues,
+    cutiBersamaDates,
+    saldo,
+  };
+}
+
+// ─── UPLOAD LAMPIRAN CUTI ─────────────────────────────────────────────────────
+
+const ALLOWED_LAMPIRAN_MIMES = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+]);
+const MAX_LAMPIRAN_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export async function uploadLampiranCuti(formData: FormData) {
+  const session = await requirePermission("cuti", "create");
+
+  try {
+    enforceUploadRateLimit(session.user.id);
+  } catch (err) {
+    return {
+      ok: false as const,
+      error: err instanceof Error ? err.message : "Terlalu banyak upload.",
+    };
+  }
+
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false as const, error: "File lampiran tidak ditemukan." };
+  }
+
+  if (file.size > MAX_LAMPIRAN_BYTES) {
+    return {
+      ok: false as const,
+      error: "Ukuran file lampiran maksimal 5 MB.",
+    };
+  }
+
+  const mime = (file.type || "").toLowerCase();
+  if (!ALLOWED_LAMPIRAN_MIMES.has(mime)) {
+    return {
+      ok: false as const,
+      error: "Format lampiran harus PDF, JPG, PNG, atau WebP.",
+    };
+  }
+
+  try {
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const storage = getStorageProvider();
+    const safeUserFolder = sanitizePathSegment(`cuti-lampiran/${session.user.id}`);
+    const uploaded = await storage.upload({
+      body: buffer,
+      fileName: file.name,
+      contentType: mime,
+      folder: safeUserFolder,
+    });
+
+    return {
+      ok: true as const,
+      data: {
+        url: uploaded.url,
+        fileName: file.name,
+      },
+    };
+  } catch (err) {
+    console.error("[cuti/uploadLampiranCuti]", err);
+    return {
+      ok: false as const,
+      error: err instanceof Error ? err.message : "Gagal mengunggah lampiran.",
+    };
+  }
+}
+
+// ─── CREATE PENGAJUAN CUTI ────────────────────────────────────────────────────
+
+export async function createPengajuanCuti(input: unknown) {
+  const session = await requirePermission("cuti", "create");
+
+  const parsed = createCutiSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data pengajuan cuti tidak valid.",
+    };
+  }
+
+  const data = parsed.data;
+  const startYear = Number(data.tanggalMulai.slice(0, 4));
+  const endYear = Number(data.tanggalSelesai.slice(0, 4));
+
+  // Ambil konfigurasi & hitung hari kerja (Senin-Jumat, kecualikan cuti bersama)
+  const [config, holidays, eligibleApprovers, [requester]] = await Promise.all([
+    getKonfigurasiCutiInternal(startYear),
+    getCutiBersamaDatesForYears([startYear, endYear]),
+    getEligibleApproverUsers(session.user.id),
+    db
+      .select({ id: users.id, namaLengkap: users.namaLengkap })
+      .from(users)
+      .where(eq(users.id, session.user.id))
+      .limit(1),
+  ]);
+
+  if (!requester) {
+    return { ok: false as const, error: "Data akun pemohon tidak ditemukan." };
+  }
+
+  const calc = calculateWorkingDays(data.tanggalMulai, data.tanggalSelesai, holidays);
+  if (calc.workingDays < 1) {
+    return {
+      ok: false as const,
+      error:
+        "Rentang tanggal yang dipilih tidak memiliki hari kerja (hanya akhir pekan atau cuti bersama).",
+    };
+  }
+
+  // Validasi approver tahap 1 & 2 sesuai konfigurasi
+  const totalSteps = config.jumlahTahapApproval === 2 ? 2 : 1;
+  const eligibleMap = new Map(eligibleApprovers.map((a) => [a.id, a]));
+
+  if (data.approverStep1Id === session.user.id) {
+    return {
+      ok: false as const,
+      error: "Anda tidak dapat memilih diri sendiri sebagai approver.",
+    };
+  }
+
+  const approver1 = eligibleMap.get(data.approverStep1Id);
+  if (!approver1) {
+    return {
+      ok: false as const,
+      error: "Approver tahap 1 yang dipilih tidak valid atau tidak memiliki izin approval.",
+    };
+  }
+
+  let approver2: CutiUserOption | null = null;
+  if (totalSteps === 2) {
+    if (!data.approverStep2Id) {
+      return {
+        ok: false as const,
+        error: `Approver tahap 2 (${config.labelTahap2}) wajib dipilih.`,
+      };
+    }
+    if (data.approverStep2Id === session.user.id) {
+      return {
+        ok: false as const,
+        error: "Anda tidak dapat memilih diri sendiri sebagai approver tahap 2.",
+      };
+    }
+    if (data.approverStep2Id === data.approverStep1Id) {
+      return {
+        ok: false as const,
+        error: "Approver tahap 1 dan tahap 2 harus orang yang berbeda.",
+      };
+    }
+    approver2 = eligibleMap.get(data.approverStep2Id) ?? null;
+    if (!approver2) {
+      return {
+        ok: false as const,
+        error: "Approver tahap 2 yang dipilih tidak valid atau tidak memiliki izin approval.",
+      };
+    }
+  }
+
+  // Validasi delegasi / PIC pengganti jika diisi
+  const delegasiUserId = data.delegasiUserId?.trim() || null;
+  if (delegasiUserId) {
+    if (delegasiUserId === session.user.id) {
+      return {
+        ok: false as const,
+        error: "PIC pengganti tidak boleh diri sendiri.",
+      };
+    }
+    const [delegasiRow] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, delegasiUserId), eq(users.isActive, true)))
+      .limit(1);
+    if (!delegasiRow) {
+      return { ok: false as const, error: "PIC pengganti tidak ditemukan atau nonaktif." };
+    }
+  }
+
+  // Validasi bentrok tanggal (overlap) dengan pengajuan cuti aktif milik user
+  const overlapping = await db
+    .select({
+      id: pengajuanCuti.id,
+      tanggalMulai: pengajuanCuti.tanggalMulai,
+      tanggalSelesai: pengajuanCuti.tanggalSelesai,
+      status: pengajuanCuti.status,
+    })
+    .from(pengajuanCuti)
+    .where(
+      and(
+        eq(pengajuanCuti.userId, session.user.id),
+        inArray(pengajuanCuti.status, ["diajukan", "disetujui"]),
+        lte(pengajuanCuti.tanggalMulai, data.tanggalSelesai),
+        gte(pengajuanCuti.tanggalSelesai, data.tanggalMulai),
+      ),
+    )
+    .limit(1);
+
+  if (overlapping.length > 0) {
+    const ov = overlapping[0]!;
+    return {
+      ok: false as const,
+      error: `Tanggal cuti bentrok dengan pengajuan Anda pada ${formatIsoDateShortId(ov.tanggalMulai)} – ${formatIsoDateShortId(ov.tanggalSelesai)}.`,
+    };
+  }
+
+  // Validasi saldo cuti jika jenis = tahunan atau kompensasi
+  if (data.jenisCuti === "tahunan" || data.jenisCuti === "kompensasi") {
+    const validasi = await validasiSaldoCuti(
+      session.user.id,
+      data.jenisCuti,
+      calc.workingDays,
+      startYear,
+    );
+    if (!validasi.valid) {
+      return { ok: false as const, error: validasi.error ?? "Saldo cuti tidak mencukupi." };
+    }
+  }
+
+  const cutiId = crypto.randomUUID();
+
+  await db.insert(pengajuanCuti).values({
+    id: cutiId,
+    userId: session.user.id,
+    jenisCuti: data.jenisCuti,
+    tanggalMulai: data.tanggalMulai,
+    tanggalSelesai: data.tanggalSelesai,
+    jumlahHari: calc.workingDays,
+    alasan: data.alasan,
+    status: "diajukan",
+    lampiranUrl: data.lampiranUrl || null,
+    lampiranNama: data.lampiranNama || null,
+    delegasiUserId,
+    delegasiCatatan: delegasiUserId ? data.delegasiCatatan || null : null,
+    currentStep: 1,
+    totalSteps,
+  });
+
+  const stepValues = [
+    {
+      pengajuanCutiId: cutiId,
+      stepOrder: 1,
+      stepLabel: config.labelTahap1,
+      approverId: approver1.id,
+      status: "menunggu" as const,
+    },
+    ...(totalSteps === 2 && approver2
+      ? [
+          {
+            pengajuanCutiId: cutiId,
+            stepOrder: 2,
+            stepLabel: config.labelTahap2,
+            approverId: approver2.id,
+            status: "menunggu" as const,
+          },
+        ]
+      : []),
+  ];
+
+  await db.insert(cutiApprovalSteps).values(stepValues);
+
+  const jenisLabel = JENIS_CUTI_LABEL[data.jenisCuti] ?? data.jenisCuti;
+  const rentangLabel =
+    data.tanggalMulai === data.tanggalSelesai
+      ? formatIsoDateShortId(data.tanggalMulai)
+      : `${formatIsoDateShortId(data.tanggalMulai)} – ${formatIsoDateShortId(data.tanggalSelesai)}`;
+
+  // Notifikasi ke Approver Tahap 1
+  await sendCutiInAppNotification({
+    userId: approver1.id,
+    type: "cuti_approval",
+    title: "Pengajuan Cuti Menunggu Persetujuan",
+    message: `**${requester.namaLengkap}** mengajukan **${jenisLabel}** (${calc.workingDays} hari kerja, ${rentangLabel}) dan menunggu persetujuan Anda (${config.labelTahap1}).`,
+    cutiId,
+  });
+
+  // Notifikasi info ke PIC / Delegasi jika dipilih
+  if (delegasiUserId) {
+    await sendCutiInAppNotification({
+      userId: delegasiUserId,
+      type: "cuti_status",
+      title: "Penunjukan PIC Pengganti Cuti",
+      message: `**${requester.namaLengkap}** menunjuk Anda sebagai PIC pengganti selama cuti (${rentangLabel}).`,
+      cutiId,
+    });
+  }
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "CUTI_DIAJUKAN",
+    entitasType: "pengajuan_cuti",
+    entitasId: cutiId,
+    detail: {
+      jenisCuti: data.jenisCuti,
+      tanggalMulai: data.tanggalMulai,
+      tanggalSelesai: data.tanggalSelesai,
+      jumlahHari: calc.workingDays,
+      totalSteps,
+      approverStep1Id: approver1.id,
+      approverStep2Id: approver2?.id ?? null,
+      delegasiUserId,
+    },
+  });
+
+  revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  revalidatePath("/cuti");
+
+  return {
+    ok: true as const,
+    data: { id: cutiId, jumlahHari: calc.workingDays },
+  };
+}
+
+// ─── LIST & SUMMARY COUNTS ────────────────────────────────────────────────────
+
+export async function getCutiSummaryCounts(): Promise<CutiSummaryCounts> {
+  const session = await requirePermission("cuti", "view");
+  const access = await getCurrentUserAccess();
+
+  const canApprove = Boolean(
+    access?.isSuperAdmin || access?.capabilities.includes("cuti:approve"),
+  );
+  const canViewAll = Boolean(
+    canApprove || access?.capabilities.includes("saldo_cuti:view_all"),
+  );
+  const canCreate = Boolean(
+    access?.isSuperAdmin || access?.capabilities.includes("cuti:create"),
+  );
+
+  const [myPendingRow, totalPendingRow, steppedPendingRows, legacyPendingRows] =
+    await Promise.all([
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(pengajuanCuti)
+        .where(
+          and(
+            eq(pengajuanCuti.userId, session.user.id),
+            eq(pengajuanCuti.status, "diajukan"),
+          ),
+        ),
+      canViewAll
+        ? db
+            .select({ total: sql<number>`count(*)::int` })
+            .from(pengajuanCuti)
+            .where(eq(pengajuanCuti.status, "diajukan"))
+        : Promise.resolve([{ total: 0 }]),
+      // Pending yang secara eksplisit menunggu giliran user ini
+      db
+        .select({ id: pengajuanCuti.id })
+        .from(cutiApprovalSteps)
+        .innerJoin(
+          pengajuanCuti,
+          eq(cutiApprovalSteps.pengajuanCutiId, pengajuanCuti.id),
+        )
+        .where(
+          and(
+            eq(pengajuanCuti.status, "diajukan"),
+            eq(cutiApprovalSteps.approverId, session.user.id),
+            eq(cutiApprovalSteps.status, "menunggu"),
+            sql`${cutiApprovalSteps.stepOrder} = ${pengajuanCuti.currentStep}`,
+            sql`${pengajuanCuti.userId} <> ${session.user.id}`,
+          ),
+        ),
+      // Legacy rows (sebelum revamp, belum punya cuti_approval_steps)
+      canApprove
+        ? db
+            .select({ id: pengajuanCuti.id })
+            .from(pengajuanCuti)
+            .where(
+              and(
+                eq(pengajuanCuti.status, "diajukan"),
+                sql`${pengajuanCuti.userId} <> ${session.user.id}`,
+                sql`NOT EXISTS (SELECT 1 FROM cuti_approval_steps cas WHERE cas.pengajuan_cuti_id = ${pengajuanCuti.id})`,
+              ),
+            )
+        : Promise.resolve([]),
+    ]);
+
+  const uniquePendingIds = new Set([
+    ...steppedPendingRows.map((r) => r.id),
+    ...legacyPendingRows.map((r) => r.id),
+  ]);
+
+  return {
+    pendingMyApprovalCount: uniquePendingIds.size,
+    myPendingCount: myPendingRow[0]?.total ?? 0,
+    totalPendingAll: totalPendingRow[0]?.total ?? 0,
+    canApprove: canApprove || uniquePendingIds.size > 0,
+    canViewAll,
+    canCreate,
+  };
+}
+
 export async function listPengajuanCuti(opts?: {
+  scope?: "mine" | "pending_my_approval" | "all";
   userId?: string;
   status?: string;
+  jenisCuti?: string;
+  search?: string;
   page?: number;
   pageSize?: number;
 }) {
-  await requirePermission("cuti", "view");
+  const session = await requirePermission("cuti", "view");
+  const access = await getCurrentUserAccess();
+
+  const canApprove = Boolean(
+    access?.isSuperAdmin || access?.capabilities.includes("cuti:approve"),
+  );
+  const canViewAll = Boolean(
+    canApprove || access?.capabilities.includes("saldo_cuti:view_all"),
+  );
+  const canManageCancel = Boolean(
+    canApprove || access?.capabilities.includes("saldo_cuti:manage"),
+  );
 
   const page = Math.max(1, opts?.page ?? 1);
-  const pageSize = opts?.pageSize ?? 50;
+  const pageSize = opts?.pageSize ?? 20;
   const offset = (page - 1) * pageSize;
 
-  const conditions: ReturnType<typeof eq>[] = [];
+  const requestedScope = opts?.scope ?? (canViewAll ? "all" : "mine");
+  const effectiveScope =
+    requestedScope === "all" && !canViewAll ? "mine" : requestedScope;
 
-  if (opts?.userId) conditions.push(eq(pengajuanCuti.userId, opts.userId));
-  if (opts?.status) conditions.push(eq(pengajuanCuti.status, opts.status as any));
+  const conditions = [];
+
+  if (effectiveScope === "mine") {
+    conditions.push(eq(pengajuanCuti.userId, session.user.id));
+  } else if (effectiveScope === "pending_my_approval") {
+    conditions.push(eq(pengajuanCuti.status, "diajukan"));
+    conditions.push(sql`${pengajuanCuti.userId} <> ${session.user.id}`);
+
+    const myStepExists = sql`EXISTS (
+      SELECT 1 FROM cuti_approval_steps cas
+      WHERE cas.pengajuan_cuti_id = ${pengajuanCuti.id}
+        AND cas.approver_id = ${session.user.id}
+        AND cas.status = 'menunggu'
+        AND cas.step_order = ${pengajuanCuti.currentStep}
+    )`;
+
+    if (canApprove) {
+      const legacyNoSteps = sql`NOT EXISTS (
+        SELECT 1 FROM cuti_approval_steps cas
+        WHERE cas.pengajuan_cuti_id = ${pengajuanCuti.id}
+      )`;
+      conditions.push(or(myStepExists, legacyNoSteps)!);
+    } else {
+      conditions.push(myStepExists);
+    }
+  } else if (opts?.userId) {
+    conditions.push(eq(pengajuanCuti.userId, opts.userId));
+  }
+
+  if (opts?.status && opts.status !== "all" && effectiveScope !== "pending_my_approval") {
+    conditions.push(
+      eq(
+        pengajuanCuti.status,
+        opts.status as "draft" | "diajukan" | "disetujui" | "ditolak" | "dibatalkan",
+      ),
+    );
+  }
+
+  if (opts?.jenisCuti && opts.jenisCuti !== "all") {
+    conditions.push(
+      eq(
+        pengajuanCuti.jenisCuti,
+        opts.jenisCuti as
+          | "tahunan"
+          | "kompensasi"
+          | "sakit"
+          | "melahirkan"
+          | "menikah"
+          | "kematian"
+          | "lainnya",
+      ),
+    );
+  }
+
+  if (opts?.search?.trim()) {
+    const q = `%${opts.search.trim().toLowerCase()}%`;
+    conditions.push(
+      or(
+        sql`LOWER(${users.namaLengkap}) LIKE ${q}`,
+        sql`LOWER(COALESCE(${pengajuanCuti.alasan}, '')) LIKE ${q}`,
+        sql`LOWER(COALESCE(${pengajuanCuti.approvalCode}, '')) LIKE ${q}`,
+      )!,
+    );
+  }
 
   const where = conditions.length > 0 ? and(...conditions) : undefined;
 
-  const [totalRow, rows] = await Promise.all([
+  const [totalRow, rawRows] = await Promise.all([
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(pengajuanCuti)
+      .leftJoin(users, eq(pengajuanCuti.userId, users.id))
       .where(where),
     db
       .select({
         id: pengajuanCuti.id,
         userId: pengajuanCuti.userId,
         namaUser: users.namaLengkap,
+        jabatanUser: users.jabatan,
+        divisiNama: divisi.nama,
         jenisCuti: pengajuanCuti.jenisCuti,
         tanggalMulai: pengajuanCuti.tanggalMulai,
         tanggalSelesai: pengajuanCuti.tanggalSelesai,
         jumlahHari: pengajuanCuti.jumlahHari,
         alasan: pengajuanCuti.alasan,
         status: pengajuanCuti.status,
+        approvalCode: pengajuanCuti.approvalCode,
         dingtalkProcessId: pengajuanCuti.dingtalkProcessId,
         approvedBy: pengajuanCuti.approvedBy,
         approvedAt: pengajuanCuti.approvedAt,
         rejectedReason: pengajuanCuti.rejectedReason,
         lampiranUrl: pengajuanCuti.lampiranUrl,
+        lampiranNama: pengajuanCuti.lampiranNama,
+        delegasiUserId: pengajuanCuti.delegasiUserId,
+        delegasiCatatan: pengajuanCuti.delegasiCatatan,
+        currentStep: pengajuanCuti.currentStep,
+        totalSteps: pengajuanCuti.totalSteps,
+        cancelledBy: pengajuanCuti.cancelledBy,
+        cancelledAt: pengajuanCuti.cancelledAt,
+        cancelledReason: pengajuanCuti.cancelledReason,
         createdAt: pengajuanCuti.createdAt,
       })
       .from(pengajuanCuti)
       .leftJoin(users, eq(pengajuanCuti.userId, users.id))
+      .leftJoin(divisi, eq(users.divisiId, divisi.id))
       .where(where)
       .orderBy(desc(pengajuanCuti.createdAt))
       .limit(pageSize)
       .offset(offset),
   ]);
+
+  if (rawRows.length === 0) {
+    return {
+      rows: [] as CutiRow[],
+      total: totalRow[0]?.total ?? 0,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil((totalRow[0]?.total ?? 0) / pageSize)),
+    };
+  }
+
+  const cutiIds = rawRows.map((r) => r.id);
+  const extraUserIds = Array.from(
+    new Set(
+      rawRows
+        .flatMap((r) => [r.approvedBy, r.delegasiUserId, r.cancelledBy])
+        .filter((v): v is string => Boolean(v)),
+    ),
+  );
+  const pemohonIds = Array.from(new Set(rawRows.map((r) => r.userId)));
+  const currentYear = new Date().getFullYear();
+
+  const [stepRows, extraUserRows, saldoTahunanRows, saldoKompRows] = await Promise.all([
+    db
+      .select({
+        id: cutiApprovalSteps.id,
+        pengajuanCutiId: cutiApprovalSteps.pengajuanCutiId,
+        stepOrder: cutiApprovalSteps.stepOrder,
+        stepLabel: cutiApprovalSteps.stepLabel,
+        approverId: cutiApprovalSteps.approverId,
+        approverNama: users.namaLengkap,
+        approverJabatan: users.jabatan,
+        status: cutiApprovalSteps.status,
+        catatan: cutiApprovalSteps.catatan,
+        actedAt: cutiApprovalSteps.actedAt,
+      })
+      .from(cutiApprovalSteps)
+      .leftJoin(users, eq(cutiApprovalSteps.approverId, users.id))
+      .where(inArray(cutiApprovalSteps.pengajuanCutiId, cutiIds))
+      .orderBy(asc(cutiApprovalSteps.stepOrder)),
+    extraUserIds.length > 0
+      ? db
+          .select({ id: users.id, namaLengkap: users.namaLengkap })
+          .from(users)
+          .where(inArray(users.id, extraUserIds))
+      : Promise.resolve([]),
+    db
+      .select({
+        userId: saldoCutiTahunan.userId,
+        sisaCuti: saldoCutiTahunan.sisaCuti,
+      })
+      .from(saldoCutiTahunan)
+      .where(
+        and(
+          inArray(saldoCutiTahunan.userId, pemohonIds),
+          eq(saldoCutiTahunan.tahun, currentYear),
+        ),
+      ),
+    db
+      .select({
+        userId: saldoCutiKompensasi.userId,
+        sisa: saldoCutiKompensasi.sisa,
+      })
+      .from(saldoCutiKompensasi)
+      .where(
+        and(
+          inArray(saldoCutiKompensasi.userId, pemohonIds),
+          eq(saldoCutiKompensasi.tahun, currentYear),
+        ),
+      ),
+  ]);
+
+  const userNameMap = new Map(extraUserRows.map((u) => [u.id, u.namaLengkap]));
+  const saldoTahunanMap = new Map(saldoTahunanRows.map((s) => [s.userId, s.sisaCuti]));
+  const saldoKompMap = new Map(saldoKompRows.map((s) => [s.userId, s.sisa]));
+
+  const stepsByCutiId = new Map<string, CutiApprovalStepInfo[]>();
+  for (const s of stepRows) {
+    const arr = stepsByCutiId.get(s.pengajuanCutiId) ?? [];
+    arr.push({
+      id: s.id,
+      stepOrder: s.stepOrder,
+      stepLabel: s.stepLabel,
+      approverId: s.approverId,
+      approverNama: s.approverNama ?? "Approver",
+      approverJabatan: s.approverJabatan,
+      status: s.status,
+      catatan: s.catatan,
+      actedAt: s.actedAt,
+    });
+    stepsByCutiId.set(s.pengajuanCutiId, arr);
+  }
+
+  const rows: CutiRow[] = rawRows.map((r) => {
+    const steps = stepsByCutiId.get(r.id) ?? [];
+    const activeStep = steps.find(
+      (s) => s.stepOrder === r.currentStep && s.status === "menunggu",
+    );
+
+    const isOwn = r.userId === session.user.id;
+    const canApproveNow =
+      r.status === "diajukan" &&
+      !isOwn &&
+      (steps.length > 0
+        ? activeStep?.approverId === session.user.id
+        : canApprove);
+
+    const canCancel =
+      (r.status === "diajukan" && (isOwn || canManageCancel)) ||
+      (r.status === "disetujui" && canManageCancel);
+
+    return {
+      ...r,
+      namaApproverFinal: r.approvedBy ? (userNameMap.get(r.approvedBy) ?? null) : null,
+      namaDelegasi: r.delegasiUserId ? (userNameMap.get(r.delegasiUserId) ?? null) : null,
+      namaCancelledBy: r.cancelledBy ? (userNameMap.get(r.cancelledBy) ?? null) : null,
+      steps,
+      canApproveNow,
+      canCancel,
+      sisaSaldoTahunanPemohon: saldoTahunanMap.get(r.userId) ?? null,
+      sisaSaldoKompensasiPemohon: saldoKompMap.get(r.userId) ?? null,
+    };
+  });
 
   return {
     rows,
@@ -80,4 +1069,426 @@ export async function listPengajuanCuti(opts?: {
     pageSize,
     totalPages: Math.max(1, Math.ceil((totalRow[0]?.total ?? 0) / pageSize)),
   };
+}
+
+// ─── PROCESS APPROVAL (MULTI-STEP) ────────────────────────────────────────────
+
+export async function processCutiApproval(input: unknown) {
+  const session = await requireSession();
+  const access = await getCurrentUserAccess();
+
+  const parsed = processCutiApprovalSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data persetujuan tidak valid.",
+    };
+  }
+
+  const { id, action, catatan } = parsed.data;
+
+  const [cuti] = await db
+    .select({
+      id: pengajuanCuti.id,
+      userId: pengajuanCuti.userId,
+      jenisCuti: pengajuanCuti.jenisCuti,
+      tanggalMulai: pengajuanCuti.tanggalMulai,
+      tanggalSelesai: pengajuanCuti.tanggalSelesai,
+      jumlahHari: pengajuanCuti.jumlahHari,
+      status: pengajuanCuti.status,
+      currentStep: pengajuanCuti.currentStep,
+      totalSteps: pengajuanCuti.totalSteps,
+      delegasiUserId: pengajuanCuti.delegasiUserId,
+      namaPemohon: users.namaLengkap,
+    })
+    .from(pengajuanCuti)
+    .leftJoin(users, eq(pengajuanCuti.userId, users.id))
+    .where(eq(pengajuanCuti.id, id))
+    .limit(1);
+
+  if (!cuti) {
+    return { ok: false as const, error: "Pengajuan cuti tidak ditemukan." };
+  }
+
+  if (cuti.status !== "diajukan") {
+    return {
+      ok: false as const,
+      error: "Pengajuan cuti ini sudah tidak dalam status menunggu persetujuan.",
+    };
+  }
+
+  if (cuti.userId === session.user.id) {
+    return {
+      ok: false as const,
+      error: "Anda tidak dapat memproses persetujuan untuk pengajuan cuti Anda sendiri.",
+    };
+  }
+
+  const steps = await db
+    .select()
+    .from(cutiApprovalSteps)
+    .where(eq(cutiApprovalSteps.pengajuanCutiId, id))
+    .orderBy(asc(cutiApprovalSteps.stepOrder));
+
+  const canLegacyApprove = Boolean(
+    access?.isSuperAdmin || access?.capabilities.includes("cuti:approve"),
+  );
+
+  const activeStep = steps.find(
+    (s) => s.stepOrder === cuti.currentStep && s.status === "menunggu",
+  );
+
+  if (steps.length > 0) {
+    if (!activeStep) {
+      return {
+        ok: false as const,
+        error: "Tahap approval aktif tidak ditemukan.",
+      };
+    }
+    if (activeStep.approverId !== session.user.id) {
+      return {
+        ok: false as const,
+        error: "Pengajuan cuti ini saat ini bukan menunggu giliran persetujuan Anda.",
+      };
+    }
+  } else if (!canLegacyApprove) {
+    return {
+      ok: false as const,
+      error: "Anda tidak memiliki izin menyetujui atau menolak cuti.",
+    };
+  }
+
+  const [actor] = await db
+    .select({ namaLengkap: users.namaLengkap })
+    .from(users)
+    .where(eq(users.id, session.user.id))
+    .limit(1);
+  const actorName = actor?.namaLengkap ?? "Approver";
+
+  const now = new Date();
+  const jenisLabel = JENIS_CUTI_LABEL[cuti.jenisCuti] ?? cuti.jenisCuti;
+  const rentangLabel =
+    cuti.tanggalMulai === cuti.tanggalSelesai
+      ? formatIsoDateShortId(cuti.tanggalMulai)
+      : `${formatIsoDateShortId(cuti.tanggalMulai)} – ${formatIsoDateShortId(cuti.tanggalSelesai)}`;
+
+  // ── TOLAK ──
+  if (action === "ditolak") {
+    if (activeStep) {
+      await db
+        .update(cutiApprovalSteps)
+        .set({
+          status: "ditolak",
+          catatan: catatan ?? null,
+          actedAt: now,
+        })
+        .where(eq(cutiApprovalSteps.id, activeStep.id));
+
+      // Batalkan step berikutnya yang masih menunggu
+      await db
+        .update(cutiApprovalSteps)
+        .set({ status: "dibatalkan" })
+        .where(
+          and(
+            eq(cutiApprovalSteps.pengajuanCutiId, id),
+            eq(cutiApprovalSteps.status, "menunggu"),
+          ),
+        );
+    }
+
+    await db
+      .update(pengajuanCuti)
+      .set({
+        status: "ditolak",
+        approvedBy: session.user.id,
+        approvedAt: now,
+        rejectedReason: catatan ?? null,
+        updatedAt: now,
+      })
+      .where(eq(pengajuanCuti.id, id));
+
+    await sendCutiInAppNotification({
+      userId: cuti.userId,
+      type: "cuti_status",
+      title: "Pengajuan Cuti Ditolak",
+      message: `Pengajuan **${jenisLabel}** (${rentangLabel}) Anda ditolak oleh **${actorName}**. Alasan: ${catatan}`,
+      cutiId: id,
+    });
+
+    await writeAuditLog({
+      userId: session.user.id,
+      aksi: "CUTI_REJECTED",
+      entitasType: "pengajuan_cuti",
+      entitasId: id,
+      detail: {
+        stepOrder: activeStep?.stepOrder ?? 1,
+        rejectedReason: catatan,
+      },
+    });
+
+    revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+    revalidatePath("/cuti");
+    return { ok: true as const, final: true };
+  }
+
+  // ── SETUJUI ──
+  if (activeStep) {
+    await db
+      .update(cutiApprovalSteps)
+      .set({
+        status: "disetujui",
+        catatan: catatan || null,
+        actedAt: now,
+      })
+      .where(eq(cutiApprovalSteps.id, activeStep.id));
+  }
+
+  const nextStep = steps.find(
+    (s) => s.stepOrder === (activeStep?.stepOrder ?? 1) + 1 && s.status === "menunggu",
+  );
+
+  // Jika masih ada tahap approval berikutnya
+  if (nextStep) {
+    await db
+      .update(pengajuanCuti)
+      .set({
+        currentStep: nextStep.stepOrder,
+        updatedAt: now,
+      })
+      .where(eq(pengajuanCuti.id, id));
+
+    const [nextApprover] = await db
+      .select({ namaLengkap: users.namaLengkap })
+      .from(users)
+      .where(eq(users.id, nextStep.approverId))
+      .limit(1);
+
+    await sendCutiInAppNotification({
+      userId: nextStep.approverId,
+      type: "cuti_approval",
+      title: "Pengajuan Cuti Menunggu Persetujuan Tahap 2",
+      message: `**${cuti.namaPemohon ?? "Karyawan"}** mengajukan **${jenisLabel}** (${cuti.jumlahHari} hari kerja, ${rentangLabel}). Tahap 1 telah disetujui **${actorName}**, menunggu persetujuan Anda (${nextStep.stepLabel}).`,
+      cutiId: id,
+    });
+
+    await sendCutiInAppNotification({
+      userId: cuti.userId,
+      type: "cuti_status",
+      title: "Persetujuan Cuti Tahap 1 Disetujui",
+      message: `Pengajuan **${jenisLabel}** (${rentangLabel}) Anda telah disetujui tahap 1 oleh **${actorName}** dan diteruskan ke **${nextApprover?.namaLengkap ?? "Approver Tahap 2"}**.`,
+      cutiId: id,
+    });
+
+    await writeAuditLog({
+      userId: session.user.id,
+      aksi: "CUTI_STEP_APPROVED",
+      entitasType: "pengajuan_cuti",
+      entitasId: id,
+      detail: {
+        stepOrder: activeStep?.stepOrder ?? 1,
+        nextStepOrder: nextStep.stepOrder,
+        nextApproverId: nextStep.approverId,
+        catatan: catatan || null,
+      },
+    });
+
+    revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+    revalidatePath("/cuti");
+    return { ok: true as const, final: false };
+  }
+
+  // Final approval!
+  const startYear = Number(cuti.tanggalMulai.slice(0, 4));
+  const approvalCode = await generateApprovalCode(new Date().getFullYear());
+
+  await db
+    .update(pengajuanCuti)
+    .set({
+      status: "disetujui",
+      approvalCode,
+      approvedBy: session.user.id,
+      approvedAt: now,
+      rejectedReason: null,
+      updatedAt: now,
+    })
+    .where(eq(pengajuanCuti.id, id));
+
+  if (cuti.jenisCuti === "tahunan" || cuti.jenisCuti === "kompensasi") {
+    await kurangiSaldoCuti(cuti.userId, cuti.jenisCuti, cuti.jumlahHari, startYear);
+  }
+
+  // Integrasi otomatis ke rekap absensi karyawan
+  await syncApprovedCutiToAbsensi({
+    cutiId: id,
+    userId: cuti.userId,
+    jenisCuti: cuti.jenisCuti,
+    tanggalMulai: cuti.tanggalMulai,
+    tanggalSelesai: cuti.tanggalSelesai,
+    approvalCode,
+  });
+
+  await sendCutiInAppNotification({
+    userId: cuti.userId,
+    type: "cuti_status",
+    title: "Pengajuan Cuti Disetujui",
+    message: `Pengajuan **${jenisLabel}** (${cuti.jumlahHari} hari kerja, ${rentangLabel}) Anda telah disetujui final oleh **${actorName}** (Kode: **${approvalCode}**).`,
+    cutiId: id,
+  });
+
+  if (cuti.delegasiUserId) {
+    await sendCutiInAppNotification({
+      userId: cuti.delegasiUserId,
+      type: "cuti_status",
+      title: "Cuti Rekan (PIC Pengganti) Disetujui",
+      message: `Cuti **${cuti.namaPemohon ?? "Karyawan"}** pada **${rentangLabel}** telah disetujui. Anda tercatat sebagai PIC pengganti selama periode tersebut.`,
+      cutiId: id,
+    });
+  }
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "CUTI_APPROVED",
+    entitasType: "pengajuan_cuti",
+    entitasId: id,
+    detail: {
+      approvalCode,
+      stepOrder: activeStep?.stepOrder ?? 1,
+      catatan: catatan || null,
+    },
+  });
+
+  revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  revalidatePath("/cuti");
+  revalidatePath("/absensi");
+  return { ok: true as const, final: true, approvalCode };
+}
+
+// ─── CANCEL PENGAJUAN CUTI ────────────────────────────────────────────────────
+
+export async function cancelPengajuanCuti(input: unknown) {
+  const session = await requireSession();
+  const access = await getCurrentUserAccess();
+
+  const parsed = cancelCutiSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data pembatalan tidak valid.",
+    };
+  }
+
+  const { id, reason } = parsed.data;
+
+  const [cuti] = await db
+    .select({
+      id: pengajuanCuti.id,
+      userId: pengajuanCuti.userId,
+      jenisCuti: pengajuanCuti.jenisCuti,
+      tanggalMulai: pengajuanCuti.tanggalMulai,
+      tanggalSelesai: pengajuanCuti.tanggalSelesai,
+      jumlahHari: pengajuanCuti.jumlahHari,
+      status: pengajuanCuti.status,
+      currentStep: pengajuanCuti.currentStep,
+      namaPemohon: users.namaLengkap,
+    })
+    .from(pengajuanCuti)
+    .leftJoin(users, eq(pengajuanCuti.userId, users.id))
+    .where(eq(pengajuanCuti.id, id))
+    .limit(1);
+
+  if (!cuti) {
+    return { ok: false as const, error: "Pengajuan cuti tidak ditemukan." };
+  }
+
+  const isOwn = cuti.userId === session.user.id;
+  const canManageCancel = Boolean(
+    access?.isSuperAdmin ||
+      access?.capabilities.includes("cuti:approve") ||
+      access?.capabilities.includes("saldo_cuti:manage"),
+  );
+
+  if (cuti.status === "diajukan") {
+    if (!isOwn && !canManageCancel) {
+      return {
+        ok: false as const,
+        error: "Anda tidak memiliki izin membatalkan pengajuan cuti ini.",
+      };
+    }
+  } else if (cuti.status === "disetujui") {
+    if (!canManageCancel) {
+      return {
+        ok: false as const,
+        error: "Cuti yang sudah disetujui hanya dapat dibatalkan oleh HRD / Approver.",
+      };
+    }
+  } else {
+    return {
+      ok: false as const,
+      error: "Pengajuan cuti ini tidak dapat dibatalkan.",
+    };
+  }
+
+  const now = new Date();
+  const wasApproved = cuti.status === "disetujui";
+
+  await db
+    .update(pengajuanCuti)
+    .set({
+      status: "dibatalkan",
+      cancelledBy: session.user.id,
+      cancelledAt: now,
+      cancelledReason: reason || null,
+      updatedAt: now,
+    })
+    .where(eq(pengajuanCuti.id, id));
+
+  await db
+    .update(cutiApprovalSteps)
+    .set({ status: "dibatalkan" })
+    .where(
+      and(
+        eq(cutiApprovalSteps.pengajuanCutiId, id),
+        eq(cutiApprovalSteps.status, "menunggu"),
+      ),
+    );
+
+  if (wasApproved) {
+    const startYear = Number(cuti.tanggalMulai.slice(0, 4));
+    if (cuti.jenisCuti === "tahunan" || cuti.jenisCuti === "kompensasi") {
+      await kembalikanSaldoCuti(cuti.userId, cuti.jenisCuti, cuti.jumlahHari, startYear);
+    }
+    await removeSyncedCutiAbsensi(cuti.userId, id);
+  }
+
+  const jenisLabel = JENIS_CUTI_LABEL[cuti.jenisCuti] ?? cuti.jenisCuti;
+  const rentangLabel =
+    cuti.tanggalMulai === cuti.tanggalSelesai
+      ? formatIsoDateShortId(cuti.tanggalMulai)
+      : `${formatIsoDateShortId(cuti.tanggalMulai)} – ${formatIsoDateShortId(cuti.tanggalSelesai)}`;
+
+  if (!isOwn) {
+    await sendCutiInAppNotification({
+      userId: cuti.userId,
+      type: "cuti_status",
+      title: "Pengajuan Cuti Dibatalkan",
+      message: `Pengajuan **${jenisLabel}** (${rentangLabel}) Anda telah dibatalkan${reason ? `: ${reason}` : ""}.`,
+      cutiId: id,
+    });
+  }
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "CUTI_CANCELLED",
+    entitasType: "pengajuan_cuti",
+    entitasId: id,
+    detail: {
+      wasApproved,
+      reason: reason || null,
+    },
+  });
+
+  revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  revalidatePath("/cuti");
+  revalidatePath("/absensi");
+  return { ok: true as const };
 }

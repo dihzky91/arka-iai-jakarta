@@ -304,8 +304,13 @@ export function Sidebar({
   return (
     <>
       {/* DESKTOP SIDEBAR — IMMERSIVE INSET RAIL & SMART ACCORDION */}
+      <div
+        aria-hidden="true"
+        className="hidden shrink-0 transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:block"
+        style={{ width: desktopCollapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH }}
+      />
       <aside
-        className="sticky top-0 z-20 hidden h-screen shrink-0 select-none bg-sidebar-bg text-sidebar-foreground transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex lg:flex-col"
+        className="fixed top-0 left-0 z-20 hidden h-screen shrink-0 select-none bg-sidebar-bg text-sidebar-foreground transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] lg:flex lg:flex-col"
         style={{ width: desktopCollapsed ? COLLAPSED_WIDTH : EXPANDED_WIDTH }}
       >
         <TooltipProvider delayDuration={180}>

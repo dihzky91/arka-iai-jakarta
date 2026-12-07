@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   XCircle,
   Clock,
+  CalendarOff,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,7 @@ export function AbsensiStats({ refreshKey = 0 }: { refreshKey?: number }) {
 
   if (loading) {
     return (
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-5">
         {Array.from({ length: 4 }).map((_, i) => (
           <Skeleton key={i} className="h-28 rounded-[24px]" />
         ))}
@@ -86,7 +87,7 @@ export function AbsensiStats({ refreshKey = 0 }: { refreshKey?: number }) {
         </div>
       </div>
 
-      <div className="grid gap-4 md:grid-cols-4">
+      <div className="grid gap-4 md:grid-cols-5">
         <Card className="rounded-[24px]">
           <CardHeader className="flex flex-row items-center justify-between pb-2">
             <CardTitle className="text-sm font-medium">Hadir</CardTitle>
@@ -117,6 +118,21 @@ export function AbsensiStats({ refreshKey = 0 }: { refreshKey?: number }) {
           <CardContent>
             <p className="text-2xl font-semibold">{stats.alpha}</p>
             <p className="text-xs text-muted-foreground">{alphaPct}% dari total</p>
+          </CardContent>
+        </Card>
+
+        <Card className="rounded-[24px]">
+          <CardHeader className="flex flex-row items-center justify-between pb-2">
+            <CardTitle className="text-sm font-medium">Cuti / Sakit</CardTitle>
+            <CalendarOff className="h-4 w-4 text-blue-600" />
+          </CardHeader>
+          <CardContent>
+            <p className="text-2xl font-semibold">
+              {(stats.cuti ?? 0) + (stats.sakit ?? 0)}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {stats.cuti ?? 0} cuti · {stats.sakit ?? 0} sakit
+            </p>
           </CardContent>
         </Card>
 

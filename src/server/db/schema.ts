@@ -633,6 +633,8 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "mention",
   "project_update",
   "honorarium_status",
+  "cuti_approval",
+  "cuti_status",
   "system",
 ]);
 
@@ -690,6 +692,8 @@ export const notificationPreferences = pgTable("notification_preferences", {
   inAppHonorariumStatus: boolean("in_app_honorarium_status")
     .default(true)
     .notNull(),
+  inAppCutiApproval: boolean("in_app_cuti_approval").default(true).notNull(),
+  inAppCutiStatus: boolean("in_app_cuti_status").default(true).notNull(),
   inAppSystem: boolean("in_app_system").default(true).notNull(),
   // Email notification toggles
   emailDisposisiBaru: boolean("email_disposisi_baru").default(true).notNull(),
@@ -720,6 +724,8 @@ export const notificationPreferences = pgTable("notification_preferences", {
   emailHonorariumStatus: boolean("email_honorarium_status")
     .default(false)
     .notNull(),
+  emailCutiApproval: boolean("email_cuti_approval").default(false).notNull(),
+  emailCutiStatus: boolean("email_cuti_status").default(false).notNull(),
   emailSystem: boolean("email_system").default(false).notNull(),
   // Reminder threshold (hari sebelum deadline)
   deadlineReminderDays: integer("deadline_reminder_days").default(1).notNull(),
@@ -2746,6 +2752,13 @@ export const statusCutiEnum = pgEnum("status_cuti", [
   "dibatalkan",
 ]);
 
+export const statusCutiApprovalStepEnum = pgEnum("status_cuti_approval_step", [
+  "menunggu",
+  "disetujui",
+  "ditolak",
+  "dibatalkan",
+]);
+
 export const statusDingtalkSyncEnum = pgEnum("status_dingtalk_sync", [
   "success",
   "partial",
@@ -2814,6 +2827,18 @@ export const pengajuanCuti = pgTable(
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     rejectedReason: text("rejected_reason"),
     lampiranUrl: text("lampiran_url"),
+    lampiranNama: varchar("lampiran_nama", { length: 255 }),
+    delegasiUserId: text("delegasi_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    delegasiCatatan: text("delegasi_catatan"),
+    currentStep: integer("current_step").notNull().default(1),
+    totalSteps: integer("total_steps").notNull().default(1),
+    cancelledBy: text("cancelled_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+    cancelledReason: text("cancelled_reason"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -2821,6 +2846,36 @@ export const pengajuanCuti = pgTable(
     idxCutiUserId: index("idx_cuti_user_id").on(t.userId),
     idxCutiStatus: index("idx_cuti_status").on(t.status),
     idxCutiTanggal: index("idx_cuti_tanggal").on(t.tanggalMulai, t.tanggalSelesai),
+    idxCutiDelegasi: index("idx_cuti_delegasi_user_id").on(t.delegasiUserId),
+  }),
+);
+
+export const cutiApprovalSteps = pgTable(
+  "cuti_approval_steps",
+  {
+    id: serial("id").primaryKey(),
+    pengajuanCutiId: text("pengajuan_cuti_id")
+      .notNull()
+      .references(() => pengajuanCuti.id, { onDelete: "cascade" }),
+    stepOrder: integer("step_order").notNull(),
+    stepLabel: varchar("step_label", { length: 100 }).notNull(),
+    approverId: text("approver_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    status: statusCutiApprovalStepEnum("status").notNull().default("menunggu"),
+    catatan: text("catatan"),
+    actedAt: timestamp("acted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    uniqStepOrder: uniqueIndex("uniq_cuti_approval_step_order").on(
+      t.pengajuanCutiId,
+      t.stepOrder,
+    ),
+    idxApproverStatus: index("idx_cuti_approval_step_approver_status").on(
+      t.approverId,
+      t.status,
+    ),
   }),
 );
 
@@ -2971,6 +3026,13 @@ export const konfigurasiCuti = pgTable(
     kuotaCutiTahunan: integer("kuota_cuti_tahunan").notNull().default(12),
     kuotaCutiKompensasi: integer("kuota_cuti_kompensasi").notNull().default(2),
     maksimalPotongCutiBersama: integer("maksimal_potong_cuti_bersama").notNull().default(2),
+    jumlahTahapApproval: integer("jumlah_tahap_approval").notNull().default(2),
+    labelTahap1: varchar("label_tahap_1", { length: 100 })
+      .notNull()
+      .default("Atasan Langsung / Koordinator"),
+    labelTahap2: varchar("label_tahap_2", { length: 100 })
+      .notNull()
+      .default("HRD / Direktur Eksekutif"),
     updatedBy: text("updated_by").references(() => users.id),
     updatedAt: timestamp("updated_at").defaultNow(),
   },
@@ -3136,6 +3198,8 @@ export type AbsensiKaryawan = typeof absensiKaryawan.$inferSelect;
 export type NewAbsensiKaryawan = typeof absensiKaryawan.$inferInsert;
 export type PengajuanCuti = typeof pengajuanCuti.$inferSelect;
 export type NewPengajuanCuti = typeof pengajuanCuti.$inferInsert;
+export type CutiApprovalStep = typeof cutiApprovalSteps.$inferSelect;
+export type NewCutiApprovalStep = typeof cutiApprovalSteps.$inferInsert;
 export type DingtalkConfig = typeof dingtalkConfig.$inferSelect;
 export type NewDingtalkConfig = typeof dingtalkConfig.$inferInsert;
 export type AbsensiConfig = typeof absensiConfig.$inferSelect;

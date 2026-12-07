@@ -7,6 +7,19 @@ export const konfigurasiCutiSchema = z.object({
   kuotaCutiTahunan: z.number().int().min(1).max(30).default(12),
   kuotaCutiKompensasi: z.number().int().min(0).max(10).default(2),
   maksimalPotongCutiBersama: z.number().int().min(0).max(12).default(2),
+  jumlahTahapApproval: z.number().int().min(1).max(2).default(2),
+  labelTahap1: z
+    .string()
+    .trim()
+    .min(2, "Label tahap 1 minimal 2 karakter")
+    .max(100)
+    .default("Atasan Langsung / Koordinator"),
+  labelTahap2: z
+    .string()
+    .trim()
+    .min(2, "Label tahap 2 minimal 2 karakter")
+    .max(100)
+    .default("HRD / Direktur Eksekutif"),
 });
 
 export type KonfigurasiCutiInput = z.infer<typeof konfigurasiCutiSchema>;
@@ -47,3 +60,16 @@ export const koreksiSaldoSchema = z.object({
 });
 
 export type KoreksiSaldoInput = z.infer<typeof koreksiSaldoSchema>;
+
+export const koreksiSaldoBatchSchema = z.object({
+  userId: z.string().min(1),
+  tahun: z.number().int().min(2020).max(2100),
+  kuotaAwal: z.number().int().min(0).max(60),
+  cutiTerpakai: z.number().int().min(0).max(60),
+  cutiBersamaTerpakai: z.number().int().min(0).max(30),
+  kompensasiKuota: z.number().int().min(0).max(30),
+  kompensasiTerpakai: z.number().int().min(0).max(30),
+  catatan: z.string().trim().max(300).optional(),
+});
+
+export type KoreksiSaldoBatchInput = z.infer<typeof koreksiSaldoBatchSchema>;

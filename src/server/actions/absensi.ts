@@ -90,6 +90,8 @@ export type AbsensiStats = {
   hadir: number;
   terlambat: number;
   alpha: number;
+  cuti: number;
+  sakit: number;
   total: number;
 };
 
@@ -117,12 +119,21 @@ export async function getAbsensiStats(opts?: {
     .where(where)
     .groupBy(absensiKaryawan.status);
 
-  const stats: AbsensiStats = { hadir: 0, terlambat: 0, alpha: 0, total: 0 };
+  const stats: AbsensiStats = {
+    hadir: 0,
+    terlambat: 0,
+    alpha: 0,
+    cuti: 0,
+    sakit: 0,
+    total: 0,
+  };
 
   for (const row of rows) {
     if (row.status === "hadir") stats.hadir = row.count;
     else if (row.status === "terlambat") stats.terlambat = row.count;
     else if (row.status === "alpha") stats.alpha = row.count;
+    else if (row.status === "cuti") stats.cuti = row.count;
+    else if (row.status === "sakit") stats.sakit = row.count;
     stats.total += row.count;
   }
 

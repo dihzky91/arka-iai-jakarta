@@ -25,6 +25,8 @@ const DEFAULTS = {
   inAppProjectMention: true,
   inAppProjectUpdate: true,
   inAppHonorariumStatus: true,
+  inAppCutiApproval: true,
+  inAppCutiStatus: true,
   inAppSystem: true,
   emailDisposisiBaru: true,
   emailDisposisiDeadline: true,
@@ -36,6 +38,8 @@ const DEFAULTS = {
   emailProjectMention: false,
   emailProjectUpdate: false,
   emailHonorariumStatus: false,
+  emailCutiApproval: false,
+  emailCutiStatus: false,
   emailSystem: false,
   deadlineReminderDays: 1,
 };
@@ -72,6 +76,8 @@ const updateSchema = z.object({
   inAppProjectMention: z.boolean(),
   inAppProjectUpdate: z.boolean(),
   inAppHonorariumStatus: z.boolean(),
+  inAppCutiApproval: z.boolean().optional().default(true),
+  inAppCutiStatus: z.boolean().optional().default(true),
   inAppSystem: z.boolean(),
   emailDisposisiBaru: z.boolean(),
   emailDisposisiDeadline: z.boolean(),
@@ -83,6 +89,8 @@ const updateSchema = z.object({
   emailProjectMention: z.boolean(),
   emailProjectUpdate: z.boolean(),
   emailHonorariumStatus: z.boolean(),
+  emailCutiApproval: z.boolean().optional().default(false),
+  emailCutiStatus: z.boolean().optional().default(false),
   emailSystem: z.boolean(),
   deadlineReminderDays: z.number().int().min(0).max(30),
 });
@@ -151,6 +159,8 @@ export async function checkNotificationPreference(
     mention: { inApp: pref.inAppProjectMention, email: pref.emailProjectMention },
     project_update: { inApp: pref.inAppProjectUpdate, email: pref.emailProjectUpdate },
     honorarium_status: { inApp: pref.inAppHonorariumStatus, email: pref.emailHonorariumStatus },
+    cuti_approval: { inApp: pref.inAppCutiApproval, email: pref.emailCutiApproval },
+    cuti_status: { inApp: pref.inAppCutiStatus, email: pref.emailCutiStatus },
     system: { inApp: pref.inAppSystem, email: pref.emailSystem },
   };
 

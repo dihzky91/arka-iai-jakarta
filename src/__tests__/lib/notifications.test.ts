@@ -75,6 +75,24 @@ describe("notifications helper", () => {
       ).toBe("/projects");
     });
 
+    it("routes cuti_approval and cuti_status to /cuti with proper tab and highlight", () => {
+      expect(
+        getNotificationTargetUrl({
+          type: "cuti_approval",
+          entitasType: "pengajuan_cuti",
+          entitasId: "cuti-1",
+        }),
+      ).toBe("/cuti?tab=approval&highlight=cuti-1");
+
+      expect(
+        getNotificationTargetUrl({
+          type: "cuti_status",
+          entitasType: "pengajuan_cuti",
+          entitasId: "cuti-2",
+        }),
+      ).toBe("/cuti?tab=mine&highlight=cuti-2");
+    });
+
     it("returns null when entity info is missing", () => {
       expect(
         getNotificationTargetUrl({

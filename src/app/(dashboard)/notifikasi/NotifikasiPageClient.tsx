@@ -45,6 +45,7 @@ const CATEGORY_TABS: Array<{
   { key: "all", label: "Semua" },
   { key: "action_required", label: "Perlu Aksi" },
   { key: "persuratan", label: "Persuratan" },
+  { key: "kepegawaian", label: "Kepegawaian" },
   { key: "project", label: "Project" },
   { key: "honorarium", label: "Honorarium" },
 ];
@@ -97,6 +98,7 @@ export function NotifikasiPageClient({
       all: notifications.length,
       action_required: 0,
       persuratan: 0,
+      kepegawaian: 0,
       project: 0,
       honorarium: 0,
     };
@@ -105,6 +107,7 @@ export function NotifikasiPageClient({
       const meta = getNotificationMeta(item.type);
       if (meta.actionRequired) counts.action_required += 1;
       if (meta.category === "persuratan") counts.persuratan += 1;
+      if (meta.category === "kepegawaian") counts.kepegawaian += 1;
       if (meta.category === "project") counts.project += 1;
       if (meta.category === "honorarium") counts.honorarium += 1;
     }

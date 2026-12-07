@@ -101,6 +101,20 @@ const NOTIFICATION_TYPES: Array<{
     emailField: "emailHonorariumStatus",
   },
   {
+    key: "cuti_approval",
+    label: "Permintaan Persetujuan Cuti",
+    description: "Saat ada pengajuan cuti menunggu persetujuan Anda.",
+    inAppField: "inAppCutiApproval",
+    emailField: "emailCutiApproval",
+  },
+  {
+    key: "cuti_status",
+    label: "Status Pengajuan Cuti",
+    description: "Saat pengajuan cuti Anda diproses, disetujui, atau ditolak.",
+    inAppField: "inAppCutiStatus",
+    emailField: "emailCutiStatus",
+  },
+  {
     key: "system",
     label: "Sistem",
     description: "Notifikasi operasional umum dari sistem.",
@@ -134,6 +148,8 @@ export function NotifikasiPreferencesCard({ initial }: Props) {
         inAppProjectMention: state.inAppProjectMention,
         inAppProjectUpdate: state.inAppProjectUpdate,
         inAppHonorariumStatus: state.inAppHonorariumStatus,
+        inAppCutiApproval: state.inAppCutiApproval,
+        inAppCutiStatus: state.inAppCutiStatus,
         inAppSystem: state.inAppSystem,
         emailDisposisiBaru: state.emailDisposisiBaru,
         emailDisposisiDeadline: state.emailDisposisiDeadline,
@@ -145,6 +161,8 @@ export function NotifikasiPreferencesCard({ initial }: Props) {
         emailProjectMention: state.emailProjectMention,
         emailProjectUpdate: state.emailProjectUpdate,
         emailHonorariumStatus: state.emailHonorariumStatus,
+        emailCutiApproval: state.emailCutiApproval,
+        emailCutiStatus: state.emailCutiStatus,
         emailSystem: state.emailSystem,
         deadlineReminderDays: state.deadlineReminderDays,
       });

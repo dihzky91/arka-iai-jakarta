@@ -1,13 +1,16 @@
 "use server";
 
-import { eq, and, sql } from "drizzle-orm";
+import { eq, and, sql, notInArray, gte, lte } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { db } from "@/server/db";
 import {
   saldoCutiTahunan,
   saldoCutiKompensasi,
   cutiBersama,
   konfigurasiCuti,
+  pengajuanCuti,
   users,
+  divisi,
 } from "@/server/db/schema";
 import { requirePermission } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
@@ -17,12 +20,13 @@ import {
   cutiBersamaCreateSchema,
   cutiBersamaToggleSchema,
   koreksiSaldoSchema,
+  koreksiSaldoBatchSchema,
 } from "@/lib/validators/saldoCuti.schema";
 
 // ─── KONFIGURASI CUTI ─────────────────────────────────────────────────────────
 
 /** Internal helper — no permission check (used by other functions in this file) */
-async function getKonfigurasiCutiInternal(tahun: number) {
+export async function getKonfigurasiCutiInternal(tahun: number) {
   const [config] = await db
     .select()
     .from(konfigurasiCuti)
@@ -35,6 +39,9 @@ async function getKonfigurasiCutiInternal(tahun: number) {
     kuotaCutiTahunan: 12,
     kuotaCutiKompensasi: 2,
     maksimalPotongCutiBersama: 2,
+    jumlahTahapApproval: 2,
+    labelTahap1: "Atasan Langsung / Koordinator",
+    labelTahap2: "HRD / Direktur Eksekutif",
     updatedBy: null,
     updatedAt: null,
   };
@@ -53,7 +60,15 @@ export async function upsertKonfigurasiCuti(input: unknown) {
     return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Data tidak valid." };
   }
 
-  const { tahun, kuotaCutiTahunan, kuotaCutiKompensasi, maksimalPotongCutiBersama } = parsed.data;
+  const {
+    tahun,
+    kuotaCutiTahunan,
+    kuotaCutiKompensasi,
+    maksimalPotongCutiBersama,
+    jumlahTahapApproval,
+    labelTahap1,
+    labelTahap2,
+  } = parsed.data;
 
   const [existing] = await db
     .select({ id: konfigurasiCuti.id })
@@ -68,6 +83,9 @@ export async function upsertKonfigurasiCuti(input: unknown) {
         kuotaCutiTahunan,
         kuotaCutiKompensasi,
         maksimalPotongCutiBersama,
+        jumlahTahapApproval,
+        labelTahap1,
+        labelTahap2,
         updatedBy: session.user.id,
         updatedAt: new Date(),
       })
@@ -78,6 +96,9 @@ export async function upsertKonfigurasiCuti(input: unknown) {
       kuotaCutiTahunan,
       kuotaCutiKompensasi,
       maksimalPotongCutiBersama,
+      jumlahTahapApproval,
+      labelTahap1,
+      labelTahap2,
       updatedBy: session.user.id,
     });
   }
@@ -90,6 +111,8 @@ export async function upsertKonfigurasiCuti(input: unknown) {
     detail: parsed.data,
   });
 
+  revalidatePath("/cuti");
+  revalidatePath("/cuti/kelola");
   return { ok: true as const };
 }
 
@@ -163,7 +186,115 @@ export async function generateSaldoTahunan(input: unknown) {
     },
   });
 
+  revalidatePath("/cuti/kelola");
   return { ok: true as const, data: { jumlahKaryawan: activeUsers.length } };
+}
+
+/**
+ * Sync saldo cuti untuk karyawan aktif yang belum memiliki record saldo
+ * pada tahun terpilih (misal: karyawan baru bergabung/diaktifkan setelah generate awal).
+ * Tidak menimpa saldo karyawan yang sudah ada.
+ */
+export async function syncSaldoKaryawanBaru(input: unknown) {
+  const session = await requirePermission("saldoCuti", "manage");
+
+  const parsed = generateSaldoSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Data tidak valid." };
+  }
+
+  const { tahun } = parsed.data;
+  const config = await getKonfigurasiCutiInternal(tahun);
+
+  const [activeUsers, existingTahunan, existingKompensasi, cutiBersamaPotongRow] =
+    await Promise.all([
+      db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.isActive, true)),
+      db
+        .select({ userId: saldoCutiTahunan.userId })
+        .from(saldoCutiTahunan)
+        .where(eq(saldoCutiTahunan.tahun, tahun)),
+      db
+        .select({ userId: saldoCutiKompensasi.userId })
+        .from(saldoCutiKompensasi)
+        .where(eq(saldoCutiKompensasi.tahun, tahun)),
+      db
+        .select({ total: sql<number>`count(*)::int` })
+        .from(cutiBersama)
+        .where(and(eq(cutiBersama.tahun, tahun), eq(cutiBersama.memotongSaldo, true))),
+    ]);
+
+  const existingTahunanSet = new Set(existingTahunan.map((r) => r.userId));
+  const existingKompensasiSet = new Set(existingKompensasi.map((r) => r.userId));
+  const cutiBersamaTerpakai = cutiBersamaPotongRow[0]?.total ?? 0;
+
+  const missingTahunan = activeUsers.filter((u) => !existingTahunanSet.has(u.id));
+  const missingKompensasi = activeUsers.filter((u) => !existingKompensasiSet.has(u.id));
+
+  if (missingTahunan.length === 0 && missingKompensasi.length === 0) {
+    return {
+      ok: true as const,
+      data: { jumlahDitambahkan: 0, pesan: `Semua karyawan aktif sudah memiliki saldo tahun ${tahun}.` },
+    };
+  }
+
+  if (missingTahunan.length > 0) {
+    await db
+      .insert(saldoCutiTahunan)
+      .values(
+        missingTahunan.map((u) => ({
+          userId: u.id,
+          tahun,
+          kuotaAwal: config.kuotaCutiTahunan,
+          cutiTerpakai: 0,
+          cutiBersamaTerpakai,
+          sisaCuti: Math.max(0, config.kuotaCutiTahunan - cutiBersamaTerpakai),
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  if (missingKompensasi.length > 0) {
+    await db
+      .insert(saldoCutiKompensasi)
+      .values(
+        missingKompensasi.map((u) => ({
+          userId: u.id,
+          tahun,
+          kuota: config.kuotaCutiKompensasi,
+          terpakai: 0,
+          sisa: config.kuotaCutiKompensasi,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  const jumlahDitambahkan = Math.max(missingTahunan.length, missingKompensasi.length);
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "SALDO_CUTI_SYNCED",
+    entitasType: "saldo_cuti_tahunan",
+    entitasId: String(tahun),
+    detail: {
+      tahun,
+      missingTahunan: missingTahunan.length,
+      missingKompensasi: missingKompensasi.length,
+      cutiBersamaTerpakai,
+    },
+  });
+
+  revalidatePath("/cuti/kelola");
+  revalidatePath("/cuti");
+  return {
+    ok: true as const,
+    data: {
+      jumlahDitambahkan,
+      pesan: `Berhasil menambahkan saldo tahun ${tahun} untuk ${jumlahDitambahkan} karyawan aktif.`,
+    },
+  };
 }
 
 // ─── GET SALDO CUTI ───────────────────────────────────────────────────────────
@@ -174,41 +305,66 @@ export type SaldoCutiResponse = {
     cutiTerpakai: number;
     cutiBersamaTerpakai: number;
     sisaCuti: number;
+    pendingHari: number;
   } | null;
   kompensasi: {
     kuota: number;
     terpakai: number;
     sisa: number;
+    pendingHari: number;
   } | null;
 };
 
 export async function getSaldoCuti(userId: string, tahun: number): Promise<SaldoCutiResponse> {
   await requirePermission("saldoCuti", "view");
 
-  const [tahunan] = await db
-    .select({
-      kuotaAwal: saldoCutiTahunan.kuotaAwal,
-      cutiTerpakai: saldoCutiTahunan.cutiTerpakai,
-      cutiBersamaTerpakai: saldoCutiTahunan.cutiBersamaTerpakai,
-      sisaCuti: saldoCutiTahunan.sisaCuti,
-    })
-    .from(saldoCutiTahunan)
-    .where(and(eq(saldoCutiTahunan.userId, userId), eq(saldoCutiTahunan.tahun, tahun)))
-    .limit(1);
+  const [[tahunan], [kompensasi], pendingRows] = await Promise.all([
+    db
+      .select({
+        kuotaAwal: saldoCutiTahunan.kuotaAwal,
+        cutiTerpakai: saldoCutiTahunan.cutiTerpakai,
+        cutiBersamaTerpakai: saldoCutiTahunan.cutiBersamaTerpakai,
+        sisaCuti: saldoCutiTahunan.sisaCuti,
+      })
+      .from(saldoCutiTahunan)
+      .where(and(eq(saldoCutiTahunan.userId, userId), eq(saldoCutiTahunan.tahun, tahun)))
+      .limit(1),
+    db
+      .select({
+        kuota: saldoCutiKompensasi.kuota,
+        terpakai: saldoCutiKompensasi.terpakai,
+        sisa: saldoCutiKompensasi.sisa,
+      })
+      .from(saldoCutiKompensasi)
+      .where(and(eq(saldoCutiKompensasi.userId, userId), eq(saldoCutiKompensasi.tahun, tahun)))
+      .limit(1),
+    db
+      .select({
+        jenisCuti: pengajuanCuti.jenisCuti,
+        total: sql<number>`COALESCE(SUM(${pengajuanCuti.jumlahHari}), 0)::int`,
+      })
+      .from(pengajuanCuti)
+      .where(
+        and(
+          eq(pengajuanCuti.userId, userId),
+          eq(pengajuanCuti.status, "diajukan"),
+          gte(pengajuanCuti.tanggalMulai, `${tahun}-01-01`),
+          lte(pengajuanCuti.tanggalMulai, `${tahun}-12-31`),
+        ),
+      )
+      .groupBy(pengajuanCuti.jenisCuti),
+  ]);
 
-  const [kompensasi] = await db
-    .select({
-      kuota: saldoCutiKompensasi.kuota,
-      terpakai: saldoCutiKompensasi.terpakai,
-      sisa: saldoCutiKompensasi.sisa,
-    })
-    .from(saldoCutiKompensasi)
-    .where(and(eq(saldoCutiKompensasi.userId, userId), eq(saldoCutiKompensasi.tahun, tahun)))
-    .limit(1);
+  let pendingTahunan = 0;
+  let pendingKompensasi = 0;
+  for (const r of pendingRows) {
+    if (r.jenisCuti === "tahunan") pendingTahunan = r.total;
+    if (r.jenisCuti === "kompensasi") pendingKompensasi = r.total;
+  }
 
   return {
-    tahunan: tahunan ?? null,
-    kompensasi: kompensasi ?? null,
+    tahunan: tahunan ? { ...tahunan, pendingHari: pendingTahunan } : null,
+    kompensasi: kompensasi ? { ...kompensasi, pendingHari: pendingKompensasi } : null,
   };
 }
 
@@ -217,6 +373,8 @@ export async function getSaldoCuti(userId: string, tahun: number): Promise<Saldo
 export type SaldoCutiRow = {
   userId: string;
   namaLengkap: string | null;
+  jabatan: string | null;
+  divisiNama: string | null;
   kuotaAwal: number;
   cutiTerpakai: number;
   cutiBersamaTerpakai: number;
@@ -233,40 +391,63 @@ export async function getAllSaldoCuti(tahun: number, opts?: { page?: number; pag
   const pageSize = opts?.pageSize ?? 50;
   const offset = (page - 1) * pageSize;
 
-  const [totalRow] = await db
-    .select({ total: sql<number>`count(*)::int` })
-    .from(saldoCutiTahunan)
-    .where(eq(saldoCutiTahunan.tahun, tahun));
+  const [[totalRow], rows, existingUserIds, [activeUsersTotal]] = await Promise.all([
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(saldoCutiTahunan)
+      .where(eq(saldoCutiTahunan.tahun, tahun)),
+    db
+      .select({
+        userId: saldoCutiTahunan.userId,
+        namaLengkap: users.namaLengkap,
+        jabatan: users.jabatan,
+        divisiNama: divisi.nama,
+        kuotaAwal: saldoCutiTahunan.kuotaAwal,
+        cutiTerpakai: saldoCutiTahunan.cutiTerpakai,
+        cutiBersamaTerpakai: saldoCutiTahunan.cutiBersamaTerpakai,
+        sisaCuti: saldoCutiTahunan.sisaCuti,
+        kompensasiKuota: saldoCutiKompensasi.kuota,
+        kompensasiTerpakai: saldoCutiKompensasi.terpakai,
+        kompensasiSisa: saldoCutiKompensasi.sisa,
+      })
+      .from(saldoCutiTahunan)
+      .leftJoin(users, eq(saldoCutiTahunan.userId, users.id))
+      .leftJoin(divisi, eq(users.divisiId, divisi.id))
+      .leftJoin(
+        saldoCutiKompensasi,
+        and(
+          eq(saldoCutiTahunan.userId, saldoCutiKompensasi.userId),
+          eq(saldoCutiKompensasi.tahun, tahun),
+        ),
+      )
+      .where(eq(saldoCutiTahunan.tahun, tahun))
+      .orderBy(users.namaLengkap)
+      .limit(pageSize)
+      .offset(offset),
+    db
+      .select({ userId: saldoCutiTahunan.userId })
+      .from(saldoCutiTahunan)
+      .where(eq(saldoCutiTahunan.tahun, tahun)),
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(users)
+      .where(eq(users.isActive, true)),
+  ]);
 
-  const rows = await db
-    .select({
-      userId: saldoCutiTahunan.userId,
-      namaLengkap: users.namaLengkap,
-      kuotaAwal: saldoCutiTahunan.kuotaAwal,
-      cutiTerpakai: saldoCutiTahunan.cutiTerpakai,
-      cutiBersamaTerpakai: saldoCutiTahunan.cutiBersamaTerpakai,
-      sisaCuti: saldoCutiTahunan.sisaCuti,
-      kompensasiKuota: saldoCutiKompensasi.kuota,
-      kompensasiTerpakai: saldoCutiKompensasi.terpakai,
-      kompensasiSisa: saldoCutiKompensasi.sisa,
-    })
-    .from(saldoCutiTahunan)
-    .leftJoin(users, eq(saldoCutiTahunan.userId, users.id))
-    .leftJoin(
-      saldoCutiKompensasi,
-      and(
-        eq(saldoCutiTahunan.userId, saldoCutiKompensasi.userId),
-        eq(saldoCutiKompensasi.tahun, tahun),
-      ),
-    )
-    .where(eq(saldoCutiTahunan.tahun, tahun))
-    .orderBy(users.namaLengkap)
-    .limit(pageSize)
-    .offset(offset);
+  const existingIds = existingUserIds.map((r) => r.userId);
+  let missingActiveUsersCount = activeUsersTotal?.total ?? 0;
+  if (existingIds.length > 0) {
+    const [missingRow] = await db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(users)
+      .where(and(eq(users.isActive, true), notInArray(users.id, existingIds)));
+    missingActiveUsersCount = missingRow?.total ?? 0;
+  }
 
   return {
     rows,
     total: totalRow?.total ?? 0,
+    missingActiveUsersCount,
     page,
     pageSize,
     totalPages: Math.max(1, Math.ceil((totalRow?.total ?? 0) / pageSize)),
@@ -340,6 +521,111 @@ export async function koreksiSaldo(input: unknown) {
     detail: { userId, tahun, jenis, field, value },
   });
 
+  revalidatePath("/cuti/kelola");
+  revalidatePath("/cuti");
+  return { ok: true as const };
+}
+
+/**
+ * Koreksi sekaligus seluruh komponen saldo cuti tahunan & kompensasi satu karyawan.
+ */
+export async function koreksiSaldoBatch(input: unknown) {
+  const session = await requirePermission("saldoCuti", "manage");
+
+  const parsed = koreksiSaldoBatchSchema.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false as const, error: parsed.error.issues[0]?.message ?? "Data tidak valid." };
+  }
+
+  const {
+    userId,
+    tahun,
+    kuotaAwal,
+    cutiTerpakai,
+    cutiBersamaTerpakai,
+    kompensasiKuota,
+    kompensasiTerpakai,
+    catatan,
+  } = parsed.data;
+
+  const sisaCuti = Math.max(0, kuotaAwal - cutiTerpakai - cutiBersamaTerpakai);
+  const kompensasiSisa = Math.max(0, kompensasiKuota - kompensasiTerpakai);
+
+  const [existingTahunan] = await db
+    .select({ id: saldoCutiTahunan.id })
+    .from(saldoCutiTahunan)
+    .where(and(eq(saldoCutiTahunan.userId, userId), eq(saldoCutiTahunan.tahun, tahun)))
+    .limit(1);
+
+  if (existingTahunan) {
+    await db
+      .update(saldoCutiTahunan)
+      .set({
+        kuotaAwal,
+        cutiTerpakai,
+        cutiBersamaTerpakai,
+        sisaCuti,
+        updatedAt: new Date(),
+      })
+      .where(eq(saldoCutiTahunan.id, existingTahunan.id));
+  } else {
+    await db.insert(saldoCutiTahunan).values({
+      userId,
+      tahun,
+      kuotaAwal,
+      cutiTerpakai,
+      cutiBersamaTerpakai,
+      sisaCuti,
+    });
+  }
+
+  const [existingKomp] = await db
+    .select({ id: saldoCutiKompensasi.id })
+    .from(saldoCutiKompensasi)
+    .where(and(eq(saldoCutiKompensasi.userId, userId), eq(saldoCutiKompensasi.tahun, tahun)))
+    .limit(1);
+
+  if (existingKomp) {
+    await db
+      .update(saldoCutiKompensasi)
+      .set({
+        kuota: kompensasiKuota,
+        terpakai: kompensasiTerpakai,
+        sisa: kompensasiSisa,
+        updatedAt: new Date(),
+      })
+      .where(eq(saldoCutiKompensasi.id, existingKomp.id));
+  } else {
+    await db.insert(saldoCutiKompensasi).values({
+      userId,
+      tahun,
+      kuota: kompensasiKuota,
+      terpakai: kompensasiTerpakai,
+      sisa: kompensasiSisa,
+    });
+  }
+
+  await writeAuditLog({
+    userId: session.user.id,
+    aksi: "SALDO_CUTI_KOREKSI",
+    entitasType: "saldo_cuti_tahunan",
+    entitasId: `${userId}_${tahun}`,
+    detail: {
+      userId,
+      tahun,
+      kuotaAwal,
+      cutiTerpakai,
+      cutiBersamaTerpakai,
+      sisaCuti,
+      kompensasiKuota,
+      kompensasiTerpakai,
+      kompensasiSisa,
+      catatan: catatan || null,
+    },
+  });
+
+  revalidatePath("/cuti/kelola");
+  revalidatePath("/cuti");
   return { ok: true as const };
 }
 

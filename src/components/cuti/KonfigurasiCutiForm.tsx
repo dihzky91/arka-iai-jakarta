@@ -6,13 +6,24 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { getKonfigurasiCuti, upsertKonfigurasiCuti } from "@/server/actions/saldoCuti";
+import { Separator } from "@/components/ui/separator";
+import {
+  getKonfigurasiCuti,
+  upsertKonfigurasiCuti,
+} from "@/server/actions/saldoCuti";
 
 export function KonfigurasiCutiForm() {
   const currentYear = new Date().getFullYear();
@@ -23,6 +34,9 @@ export function KonfigurasiCutiForm() {
     kuotaCutiTahunan: 12,
     kuotaCutiKompensasi: 2,
     maksimalPotongCutiBersama: 2,
+    jumlahTahapApproval: 2,
+    labelTahap1: "Atasan Langsung / Koordinator",
+    labelTahap2: "HRD / Direktur Eksekutif",
   });
 
   useEffect(() => {
@@ -33,6 +47,9 @@ export function KonfigurasiCutiForm() {
           kuotaCutiTahunan: config.kuotaCutiTahunan,
           kuotaCutiKompensasi: config.kuotaCutiKompensasi,
           maksimalPotongCutiBersama: config.maksimalPotongCutiBersama,
+          jumlahTahapApproval: config.jumlahTahapApproval ?? 2,
+          labelTahap1: config.labelTahap1 ?? "Atasan Langsung / Koordinator",
+          labelTahap2: config.labelTahap2 ?? "HRD / Direktur Eksekutif",
         });
       })
       .catch(() => {})
@@ -60,15 +77,16 @@ export function KonfigurasiCutiForm() {
   };
 
   return (
-    <Card className="max-w-lg">
+    <Card className="max-w-xl">
       <CardHeader>
-        <CardTitle>Konfigurasi Cuti</CardTitle>
+        <CardTitle>Konfigurasi Cuti & Alur Persetujuan</CardTitle>
         <CardDescription>
-          Atur kuota default dan batas pemotongan cuti bersama per tahun.
+          Atur kuota default, batas pemotongan cuti bersama, serta jumlah tahap approval
+          (1 atau 2 tahap) untuk pengajuan cuti.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} className="space-y-5">
           <div className="space-y-2">
             <Label>Tahun</Label>
             <Input
@@ -84,53 +102,128 @@ export function KonfigurasiCutiForm() {
             <p className="text-sm text-muted-foreground">Memuat konfigurasi...</p>
           ) : (
             <>
-              <div className="space-y-2">
-                <Label>Kuota Cuti Tahunan (hari)</Label>
-                <Input
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={form.kuotaCutiTahunan}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, kuotaCutiTahunan: Number(e.target.value) }))
-                  }
-                />
-                <p className="text-xs text-muted-foreground">
-                  Jumlah hari cuti tahunan yang diberikan ke setiap karyawan.
-                </p>
+              <div className="space-y-4">
+                <h3 className="text-sm font-semibold text-foreground">
+                  Kuota & Cuti Bersama
+                </h3>
+
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label>Kuota Cuti Tahunan (hari)</Label>
+                    <Input
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={form.kuotaCutiTahunan}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          kuotaCutiTahunan: Number(e.target.value),
+                        }))
+                      }
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Kuota Cuti Kompensasi (hari)</Label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={10}
+                      value={form.kuotaCutiKompensasi}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          kuotaCutiKompensasi: Number(e.target.value),
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Maksimal Potong Cuti Bersama (hari)</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={12}
+                    value={form.maksimalPotongCutiBersama}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        maksimalPotongCutiBersama: Number(e.target.value),
+                      }))
+                    }
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Batas maksimal hari cuti bersama yang memotong saldo cuti tahunan.
+                    Cuti bersama melebihi batas ini tetap libur tanpa mengurangi saldo.
+                  </p>
+                </div>
               </div>
 
-              <div className="space-y-2">
-                <Label>Kuota Cuti Kompensasi (hari)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={10}
-                  value={form.kuotaCutiKompensasi}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, kuotaCutiKompensasi: Number(e.target.value) }))
-                  }
-                />
-                <p className="text-xs text-muted-foreground">
-                  Jumlah hari cuti kompensasi tambahan per karyawan.
-                </p>
-              </div>
+              <Separator />
 
-              <div className="space-y-2">
-                <Label>Maksimal Potong Cuti Bersama (hari)</Label>
-                <Input
-                  type="number"
-                  min={0}
-                  max={12}
-                  value={form.maksimalPotongCutiBersama}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, maksimalPotongCutiBersama: Number(e.target.value) }))
-                  }
-                />
-                <p className="text-xs text-muted-foreground">
-                  Batas maksimal hari cuti bersama yang memotong saldo cuti tahunan.
-                  Cuti bersama yang melebihi batas ini tetap berlaku sebagai libur, namun tidak mengurangi saldo.
-                </p>
+              <div className="space-y-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-foreground">
+                    Alur Persetujuan (Approval Flow)
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    Pemohon memilih approver dari daftar akun yang memiliki izin{" "}
+                    <code>cuti:approve</code>.
+                  </p>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Jumlah Tahap Persetujuan</Label>
+                  <Select
+                    value={String(form.jumlahTahapApproval)}
+                    onValueChange={(v) =>
+                      setForm((f) => ({ ...f, jumlahTahapApproval: Number(v) }))
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="1">
+                        1 Tahap (Langsung ke 1 Approver)
+                      </SelectItem>
+                      <SelectItem value="2">
+                        2 Tahap Berjenjang (Mengetahui → Menyetujui)
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-2">
+                  <Label>Label Approver Tahap 1</Label>
+                  <Input
+                    value={form.labelTahap1}
+                    maxLength={100}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, labelTahap1: e.target.value }))
+                    }
+                    placeholder="Contoh: Atasan Langsung / Koordinator"
+                    required
+                  />
+                </div>
+
+                {form.jumlahTahapApproval === 2 && (
+                  <div className="space-y-2">
+                    <Label>Label Approver Tahap 2 (Final)</Label>
+                    <Input
+                      value={form.labelTahap2}
+                      maxLength={100}
+                      onChange={(e) =>
+                        setForm((f) => ({ ...f, labelTahap2: e.target.value }))
+                      }
+                      placeholder="Contoh: HRD / Direktur Eksekutif"
+                      required
+                    />
+                  </div>
+                )}
               </div>
 
               <Button type="submit" disabled={submitting}>

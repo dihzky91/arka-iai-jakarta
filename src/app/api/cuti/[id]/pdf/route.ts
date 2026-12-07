@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { jsPDF } from "jspdf";
 import { getDataSuratCuti } from "@/server/actions/suratCuti";
+import { JENIS_CUTI_LABEL } from "@/lib/cuti-utils";
 
 export const dynamic = "force-dynamic";
 
@@ -15,20 +16,25 @@ function formatTanggalIndo(isoDate: string): string {
 
 function formatTanggalWaktuIndo(isoDate: string): string {
   const date = new Date(isoDate);
-  return date.toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  }) + ", " + date.toLocaleTimeString("id-ID", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Asia/Jakarta",
-  }) + " WIB";
+  return (
+    date.toLocaleDateString("id-ID", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }) +
+    ", " +
+    date.toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+      timeZone: "Asia/Jakarta",
+    }) +
+    " WIB"
+  );
 }
 
-function getNamaBulan(isoDate: string): string {
-  const date = new Date(isoDate + "T00:00:00");
-  return date.toLocaleDateString("id-ID", { month: "long", year: "numeric" });
+function formatJenisSurat(jenis: string): string {
+  if (jenis === "lainnya") return "Cuti Khusus / Lainnya";
+  return JENIS_CUTI_LABEL[jenis] ?? jenis;
 }
 
 export async function GET(
@@ -57,156 +63,359 @@ export async function GET(
 
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
     const pageWidth = doc.internal.pageSize.getWidth();
-    const marginLeft = 20;
-    const marginRight = 20;
+    const marginLeft = 18;
+    const marginRight = 18;
     const contentWidth = pageWidth - marginLeft - marginRight;
-    let y = 20;
 
-    // Helper
-    const addText = (text: string, x: number, yPos: number, options?: { font?: string; size?: number; align?: "left" | "center" | "right"; maxWidth?: number }) => {
-      doc.setFontSize(options?.size ?? 11);
-      if (options?.font === "bold") {
-        doc.setFont("helvetica", "bold");
-      } else if (options?.font === "italic") {
-        doc.setFont("helvetica", "italic");
-      } else {
-        doc.setFont("helvetica", "normal");
-      }
-      if (options?.maxWidth) {
-        doc.text(text, x, yPos, { maxWidth: options.maxWidth, align: options?.align });
-      } else {
-        doc.text(text, x, yPos, { align: options?.align });
-      }
-    };
+    // Top accent bar
+    doc.setFillColor(139, 30, 36); // IAI Maroon
+    doc.rect(0, 0, pageWidth, 4, "F");
 
-    // Tempat & Tanggal
-    addText(`Jakarta, ${formatTanggalIndo(data.tanggalPengajuan)}`, pageWidth - marginRight, y, { align: "right" });
-    y += 12;
+    let y = 16;
 
-    // Tujuan
-    addText("Kepada Yth.", marginLeft, y);
-    y += 5;
-    addText(data.namaApprover ?? "[Approver]", marginLeft, y, { font: "bold" });
-    y += 5;
-    addText(data.jabatanApprover ?? "Direktur Eksekutif", marginLeft, y, { font: "italic" });
-    y += 5;
-    addText("Ikatan Akuntan Indonesia", marginLeft, y, { font: "bold" });
-    y += 5;
-    addText("Wilayah DKI Jakarta", marginLeft, y, { font: "bold" });
-    y += 5;
-    addText("Di Tempat", marginLeft, y);
-    y += 12;
+    // Header
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.setTextColor(139, 30, 36);
+    doc.text("IKATAN AKUNTAN INDONESIA · WILAYAH DKI JAKARTA", marginLeft, y);
 
-    // Pembuka
-    addText("Dengan hormat,", marginLeft, y);
-    y += 5;
-    addText("Saya yang bertanda tangan dibawah ini :", marginLeft, y);
-    y += 10;
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(16);
+    doc.setTextColor(15, 23, 42);
+    doc.text("Formulir Pengajuan Cuti", marginLeft, y + 6.5);
 
-    // Data Pemohon
-    const labelX = marginLeft;
-    const colonX = marginLeft + 40;
-    const valueX = marginLeft + 44;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Jakarta, ${formatTanggalIndo(data.tanggalPengajuan)}`, marginLeft, y + 11.5);
 
-    addText("Nama", labelX, y);
-    addText(":", colonX, y);
-    addText(data.namaPemohon, valueX, y);
-    y += 6;
+    // Status pill & ref code on top right
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(167, 243, 208);
+    doc.roundedRect(pageWidth - marginRight - 34, y - 3, 34, 7.5, 3, 3, "FD");
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8.5);
+    doc.setTextColor(4, 120, 87);
+    doc.text("DISETUJUI", pageWidth - marginRight - 17, y + 2, { align: "center" });
 
-    addText("Dept.", labelX, y);
-    addText(":", colonX, y);
-    addText(data.divisiPemohon, valueX, y);
-    y += 6;
-
-    addText("Tahun Bergabung", labelX, y);
-    addText(":", colonX, y);
-    addText(data.tahunBergabung, valueX, y);
-    y += 10;
-
-    // Isi Pengajuan
-    let isiText = `Mengajukan cuti tanggal ${formatTanggalIndo(data.tanggalMulai)}`;
-    if (data.tanggalMulai !== data.tanggalSelesai) {
-      isiText += ` s/d ${formatTanggalIndo(data.tanggalSelesai)}`;
+    if (data.approvalCode) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(`No. Ref: ${data.approvalCode}`, pageWidth - marginRight, y + 10.5, {
+        align: "right",
+      });
     }
-    isiText += ` untuk keperluan ${data.alasan}`;
-    addText(isiText, marginLeft, y, { maxWidth: contentWidth });
-    // Estimate lines for wrapping
-    const lines = doc.splitTextToSize(isiText, contentWidth);
-    y += lines.length * 5 + 8;
 
-    // Rangkuman Saldo
-    addText("Berikut rangkuman cuti saya :", marginLeft, y);
-    y += 8;
+    y += 16;
+    doc.setDrawColor(226, 232, 240);
+    doc.line(marginLeft, y, pageWidth - marginRight, y);
+    y += 7;
 
-    const saldoLabelX = marginLeft;
-    const saldoColonX = marginLeft + 75;
-    const saldoValueX = marginLeft + 79;
+    // 2-Column Info Cards (Pemohon & Tujuan)
+    const colGap = 6;
+    const colW = (contentWidth - colGap) / 2;
+    const cardH = 34;
 
-    const saldoItems = [
-      [`Cuti tahun ${data.tahunCuti}`, `${data.kuotaAwal} hari`],
-      [`Cuti bersama tahun ${data.tahunCuti}`, `${data.cutiBersamaTerpakai} hari`],
-      [`Cuti yg sudah diambil tahun ${data.tahunCuti}`, `${data.cutiSudahDiambil} hari`],
-      [`Cuti yg diambil bulan ${getNamaBulan(data.tanggalMulai)}`, `${data.cutiDiambilSekarang} hari`],
-      [`Sisa cuti tahun ${data.tahunCuti}`, `${data.sisaCuti} hari`],
+    // Left Card: Data Pemohon
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(marginLeft, y, colW, cardH, 2.5, 2.5, "FD");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text("DATA PEMOHON", marginLeft + 4, y + 6);
+
+    const pemohonRows: Array<[string, string]> = [
+      ["Nama", data.namaPemohon],
+      ...(data.jabatanPemohon ? ([["Jabatan", data.jabatanPemohon]] as Array<[string, string]>) : []),
+      ["Divisi", data.divisiPemohon],
+      ["Bergabung", data.tahunBergabung],
+    ];
+    let py = y + 12;
+    for (const [label, val] of pemohonRows) {
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(label, marginLeft + 4, py);
+      doc.setFont("helvetica", "bold");
+      doc.setTextColor(15, 23, 42);
+      doc.text(val, marginLeft + colW - 4, py, { align: "right" });
+      py += 5.2;
+    }
+
+    // Right Card: Kepada Yth.
+    const rightX = marginLeft + colW + colGap;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(rightX, y, colW, cardH, 2.5, 2.5, "FD");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text("KEPADA YTH.", rightX + 4, y + 6);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text(data.namaApprover ?? "Pimpinan", rightX + 4, y + 13);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(71, 85, 105);
+    doc.text(data.jabatanApprover ?? "Direktur Eksekutif", rightX + 4, y + 18);
+    doc.text("Ikatan Akuntan Indonesia", rightX + 4, y + 24);
+    doc.text("Wilayah DKI Jakarta — Di Tempat", rightX + 4, y + 29);
+
+    y += cardH + 7;
+
+    // Rincian Permohonan Cuti Card
+    const alasanLines = doc.splitTextToSize(data.alasan, contentWidth - 8) as string[];
+    const rincianH = 26 + alasanLines.length * 4.8 + 6;
+
+    doc.setFillColor(255, 255, 255);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(marginLeft, y, contentWidth, rincianH, 2.5, 2.5, "FD");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(139, 30, 36);
+    doc.text("RINCIAN PERMOHONAN CUTI", marginLeft + 4, y + 6);
+
+    const thirdW = (contentWidth - 8) / 3;
+    const periodeStr =
+      data.tanggalMulai === data.tanggalSelesai
+        ? formatTanggalIndo(data.tanggalMulai)
+        : `${formatTanggalIndo(data.tanggalMulai)} s/d ${formatTanggalIndo(data.tanggalSelesai)}`;
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text("Jenis Cuti", marginLeft + 4, y + 12.5);
+    doc.text("Periode Cuti", marginLeft + 4 + thirdW, y + 12.5);
+    doc.text("Durasi", marginLeft + 4 + thirdW * 2, y + 12.5);
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(formatJenisSurat(data.jenisCuti), marginLeft + 4, y + 18);
+    doc.setFontSize(8.5);
+    doc.text(periodeStr, marginLeft + 4 + thirdW, y + 18, { maxWidth: thirdW - 3 });
+    doc.setFontSize(10);
+    doc.setTextColor(139, 30, 36);
+    doc.text(`${data.jumlahHari} hari kerja`, marginLeft + 4 + thirdW * 2, y + 18);
+
+    doc.setDrawColor(241, 245, 249);
+    doc.line(marginLeft + 4, y + 23.5, pageWidth - marginRight - 4, y + 23.5);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    doc.setTextColor(100, 116, 139);
+    doc.text("Alasan / Keperluan", marginLeft + 4, y + 28.5);
+    doc.setFontSize(9);
+    doc.setTextColor(30, 41, 59);
+    doc.text(alasanLines, marginLeft + 4, y + 33.5);
+
+    y += rincianH + 7;
+
+    // Rangkuman Saldo 5-box strip
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`RANGKUMAN SALDO CUTI TAHUNAN (${data.tahunCuti})`, marginLeft, y);
+    y += 3;
+
+    const boxGap = 3;
+    const boxW = (contentWidth - boxGap * 4) / 5;
+    const boxH = 18;
+    const saldoBoxes = [
+      { label: "Kuota Awal", val: `${data.kuotaAwal} hr`, bg: [248, 250, 252], border: [226, 232, 240], text: [15, 23, 42] },
+      { label: "Cuti Bersama", val: `${data.cutiBersamaTerpakai} hr`, bg: [248, 250, 252], border: [226, 232, 240], text: [15, 23, 42] },
+      { label: "Sudah Diambil", val: `${data.cutiSudahDiambil} hr`, bg: [248, 250, 252], border: [226, 232, 240], text: [15, 23, 42] },
+      { label: "Pengajuan Ini", val: `${data.cutiDiambilSekarang} hr`, bg: [239, 246, 255], border: [191, 219, 254], text: [30, 64, 175] },
+      { label: "Sisa Cuti", val: `${data.sisaCuti} hr`, bg: [236, 253, 245], border: [167, 243, 208], text: [6, 95, 70] },
+    ] as const;
+
+    saldoBoxes.forEach((b, idx) => {
+      const bx = marginLeft + idx * (boxW + boxGap);
+      doc.setFillColor(b.bg[0], b.bg[1], b.bg[2]);
+      doc.setDrawColor(b.border[0], b.border[1], b.border[2]);
+      doc.roundedRect(bx, y, boxW, boxH, 2, 2, "FD");
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(b.label, bx + boxW / 2, y + 6.5, { align: "center" });
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.setTextColor(b.text[0], b.text[1], b.text[2]);
+      doc.text(b.val, bx + boxW / 2, y + 13.5, { align: "center" });
+    });
+
+    y += boxH + 9;
+
+    // Pengesahan & Persetujuan (2 or 3 signature cards)
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text("PENGESAHAN & PERSETUJUAN", marginLeft, y);
+    y += 3.5;
+
+    const isTwoSteps = data.approvalSteps.length >= 2;
+    const step1 = data.approvalSteps[0] ?? null;
+    const step2 = isTwoSteps ? data.approvalSteps[1] ?? null : null;
+
+    const sigCount = isTwoSteps ? 3 : 2;
+    const sigGap = 4;
+    const sigW = (contentWidth - sigGap * (sigCount - 1)) / sigCount;
+    const sigH = 44;
+
+    const sigCards: Array<{
+      roleTitle: string;
+      subtitle: string;
+      stampLine1: string;
+      stampLine2?: string;
+      stampGreen?: boolean;
+      name: string;
+      jabatan?: string | null;
+    }> = [
+      {
+        roleTitle: "Diajukan oleh",
+        subtitle: "Pemohon",
+        stampLine1: "Diajukan digital via ARKA",
+        stampLine2: formatTanggalIndo(data.tanggalPengajuan),
+        name: data.namaPemohon,
+        jabatan: data.jabatanPemohon ?? data.divisiPemohon,
+      },
+      ...(isTwoSteps && step1
+        ? [
+            {
+              roleTitle: "Mengetahui",
+              subtitle: step1.stepLabel,
+              stampLine1:
+                step1.status === "disetujui" ? "Disetujui Digital" : "Menunggu",
+              stampLine2: step1.actedAt
+                ? formatTanggalWaktuIndo(step1.actedAt)
+                : undefined,
+              stampGreen: step1.status === "disetujui",
+              name: step1.approverNama,
+              jabatan: step1.approverJabatan,
+            },
+          ]
+        : []),
+      {
+        roleTitle: "Menyetujui",
+        subtitle:
+          isTwoSteps && step2
+            ? step2.stepLabel
+            : step1?.stepLabel ?? "Approver",
+        stampLine1: "Disetujui Digital via ARKA",
+        stampLine2: data.approvedAt
+          ? `${formatTanggalWaktuIndo(data.approvedAt)}${data.approvalCode ? ` · ${data.approvalCode}` : ""}`
+          : undefined,
+        stampGreen: true,
+        name: data.namaApprover ?? "________________",
+        jabatan: data.jabatanApprover,
+      },
     ];
 
-    for (let i = 0; i < saldoItems.length; i++) {
-      const isLast = i === saldoItems.length - 1;
-      if (isLast) doc.setFont("helvetica", "bold");
-      addText(saldoItems[i]![0]!, saldoLabelX, y);
-      addText(":", saldoColonX, y);
-      addText(saldoItems[i]![1]!, saldoValueX, y);
-      if (isLast) doc.setFont("helvetica", "normal");
-      y += 6;
-    }
+    sigCards.forEach((c, idx) => {
+      const sx = marginLeft + idx * (sigW + sigGap);
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+      doc.roundedRect(sx, y, sigW, sigH, 2.5, 2.5, "FD");
 
-    y += 8;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.5);
+      doc.setTextColor(51, 65, 85);
+      doc.text(c.roleTitle, sx + 4, y + 6.5);
 
-    // Penutup
-    addText("Demikian saya sampaikan, atas perhatiannya saya ucapkan terima kasih.", marginLeft, y, { maxWidth: contentWidth });
-    y += 16;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(c.subtitle, sx + 4, y + 11, { maxWidth: sigW - 8 });
 
-    // Tanda Tangan
-    const ttdY = y;
-    addText("Hormat saya,", marginLeft, ttdY);
-    addText("Menyetujui,", pageWidth - marginRight, ttdY, { align: "right" });
+      // Digital stamp box
+      if (c.stampGreen) {
+        doc.setFillColor(236, 253, 245);
+        doc.setDrawColor(167, 243, 208);
+        doc.roundedRect(sx + 4, y + 15, sigW - 8, 12, 1.5, 1.5, "FD");
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(7.5);
+        doc.setTextColor(6, 95, 70);
+        doc.text(c.stampLine1, sx + 6, y + 19.5);
+        if (c.stampLine2) {
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(6.5);
+          doc.setTextColor(4, 120, 87);
+          doc.text(c.stampLine2, sx + 6, y + 24, { maxWidth: sigW - 12 });
+        }
+      } else {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(c.stampLine1, sx + 4, y + 20);
+        if (c.stampLine2) {
+          doc.setFontSize(7);
+          doc.text(c.stampLine2, sx + 4, y + 24.5);
+        }
+      }
 
-    const namaY = ttdY + 25;
-    addText(`( ${data.namaPemohon} )`, marginLeft, namaY);
-    addText(`( ${data.namaApprover ?? "________________"} )`, pageWidth - marginRight, namaY, { align: "right" });
+      doc.setDrawColor(226, 232, 240);
+      doc.line(sx + 4, y + 31.5, sx + sigW - 4, y + 31.5);
 
-    if (data.jabatanApprover) {
-      addText(data.jabatanApprover, pageWidth - marginRight, namaY + 5, { align: "right", size: 9 });
-    }
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(15, 23, 42);
+      doc.text(c.name, sx + 4, y + 36.5, { maxWidth: sigW - 8 });
 
-    // Stempel digital
-    if (data.approvalCode && data.approvedAt) {
-      const stempelY = namaY + (data.jabatanApprover ? 12 : 7);
-      doc.setDrawColor(150, 150, 150);
-      doc.line(pageWidth - marginRight - 60, stempelY, pageWidth - marginRight, stempelY);
-      doc.setFontSize(8);
-      doc.setTextColor(100, 100, 100);
-      doc.text("Disetujui digital via ARKA", pageWidth - marginRight, stempelY + 4, { align: "right" });
-      doc.text(
-        `${formatTanggalWaktuIndo(data.approvedAt)} · ${data.approvalCode}`,
-        pageWidth - marginRight,
-        stempelY + 8,
-        { align: "right" },
-      );
-      doc.setTextColor(0, 0, 0);
-    }
+      if (c.jabatan) {
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(c.jabatan, sx + 4, y + 41, { maxWidth: sigW - 8 });
+      }
+    });
 
-    // Catatan
-    const catatanY = 260;
-    doc.setDrawColor(200, 200, 200);
-    doc.line(marginLeft, catatanY, pageWidth - marginRight, catatanY);
-    doc.setFontSize(9);
-    doc.setTextColor(80, 80, 80);
-    doc.text("Catatan :", marginLeft, catatanY + 5);
+    // Footer Catatan
+    const catatanY = 254;
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.roundedRect(marginLeft, catatanY, contentWidth, 24, 2, 2, "FD");
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(8);
+    doc.setTextColor(71, 85, 105);
+    doc.text("Catatan:", marginLeft + 4, catatanY + 6);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(51, 65, 85);
     doc.text(
-      `No. Telepon yang dapat dihubungi selama cuti : ${data.noHpPemohon}`,
-      marginLeft,
-      catatanY + 10,
+      `No. Telepon yang dapat dihubungi selama cuti: ${data.noHpPemohon}`,
+      marginLeft + 4,
+      catatanY + 11.5,
+    );
+
+    if (data.namaDelegasi) {
+      const delegasiLine =
+        `PIC Pengganti: ${data.namaDelegasi}` +
+        (data.jabatanDelegasi ? ` (${data.jabatanDelegasi})` : "") +
+        (data.delegasiCatatan ? ` — ${data.delegasiCatatan}` : "");
+      doc.text(delegasiLine, marginLeft + 4, catatanY + 17, {
+        maxWidth: contentWidth - 8,
+      });
+    }
+
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184);
+    doc.text(
+      "Dokumen elektronik resmi · Diterbitkan melalui sistem ARKA IAI Wilayah DKI Jakarta",
+      pageWidth / 2,
+      286,
+      { align: "center" },
     );
 
     const pdfBuffer = doc.output("arraybuffer");

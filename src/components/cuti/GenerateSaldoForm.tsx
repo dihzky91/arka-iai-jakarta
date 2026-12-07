@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { Zap } from "lucide-react";
+import { RefreshCw, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,12 +21,16 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { generateSaldoTahunan } from "@/server/actions/saldoCuti";
+import {
+  generateSaldoTahunan,
+  syncSaldoKaryawanBaru,
+} from "@/server/actions/saldoCuti";
 
 export function GenerateSaldoForm() {
   const currentYear = new Date().getFullYear();
   const [tahun, setTahun] = useState(currentYear);
   const [submitting, setSubmitting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   const handleGenerate = async () => {
@@ -48,14 +52,30 @@ export function GenerateSaldoForm() {
     }
   };
 
+  const handleSyncBaru = async () => {
+    setSyncing(true);
+    try {
+      const res = await syncSaldoKaryawanBaru({ tahun });
+      if (res.ok) {
+        toast.success(res.data.pesan);
+      } else {
+        toast.error(res.error);
+      }
+    } catch {
+      toast.error("Gagal menyinkronkan saldo karyawan baru.");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <>
       <Card className="max-w-lg">
         <CardHeader>
-          <CardTitle>Generate Saldo Tahunan</CardTitle>
+          <CardTitle>Generate & Sync Saldo Tahunan</CardTitle>
           <CardDescription>
-            Buat saldo cuti awal tahun untuk seluruh karyawan aktif. Proses ini hanya bisa
-            dilakukan sekali per tahun.
+            Buat saldo cuti awal tahun untuk seluruh karyawan aktif, atau sinkronkan
+            karyawan aktif yang baru bergabung di tengah tahun.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -73,17 +93,34 @@ export function GenerateSaldoForm() {
           <div className="rounded-lg border border-border/60 bg-muted/30 p-3 text-sm text-muted-foreground">
             <p className="font-medium text-foreground">Yang akan dilakukan:</p>
             <ul className="mt-1 list-inside list-disc space-y-1">
-              <li>Membuat record saldo cuti tahunan untuk semua karyawan aktif</li>
-              <li>Membuat record saldo cuti kompensasi untuk semua karyawan aktif</li>
-              <li>Kuota diambil dari konfigurasi tahun {tahun}</li>
-              <li>Saldo tahun sebelumnya tidak terpengaruh (tetap sebagai histori)</li>
+              <li>
+                <strong>Generate Awal Tahun:</strong> Membuat record saldo cuti tahunan
+                & kompensasi untuk semua karyawan aktif (sekali per tahun).
+              </li>
+              <li>
+                <strong>Sync Karyawan Baru:</strong> Menambahkan saldo hanya untuk
+                karyawan aktif yang belum tercatat di tahun {tahun} tanpa mengubah
+                saldo karyawan yang sudah ada.
+              </li>
             </ul>
           </div>
 
-          <Button onClick={() => setConfirmOpen(true)}>
-            <Zap className="mr-2 h-4 w-4" />
-            Generate Saldo Tahun {tahun}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={() => setConfirmOpen(true)}>
+              <Zap className="mr-2 h-4 w-4" />
+              Generate Saldo Tahun {tahun}
+            </Button>
+            <Button
+              variant="outline"
+              onClick={handleSyncBaru}
+              disabled={syncing}
+            >
+              <RefreshCw
+                className={`mr-2 h-4 w-4 ${syncing ? "animate-spin" : ""}`}
+              />
+              {syncing ? "Menyinkronkan..." : "Sync Karyawan Baru"}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -93,7 +130,8 @@ export function GenerateSaldoForm() {
             <DialogTitle>Konfirmasi Generate Saldo</DialogTitle>
             <DialogDescription>
               Anda akan membuat saldo cuti tahun {tahun} untuk seluruh karyawan aktif.
-              Proses ini tidak bisa dibatalkan. Pastikan konfigurasi kuota sudah benar.
+              Pastikan konfigurasi kuota sudah benar. Jika saldo tahun {tahun} sudah
+              pernah di-generate, gunakan tombol &ldquo;Sync Karyawan Baru&rdquo;.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

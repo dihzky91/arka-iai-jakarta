@@ -20,6 +20,7 @@ const presignRequestSchema = z.object({
 
 const UPLOAD_FOLDER_CAPABILITIES: Record<string, Capability[]> = {
   announcements: ["announcement:create", "announcement:manage"],
+  "cuti-lampiran": ["cuti:create", "cuti:update"],
   honorarium: ["keuangan:process", "keuangan:pay"],
   projects: ["projects:upload"],
   "surat-keluar": ["surat_keluar:create", "surat_keluar:edit", "surat_keluar:generate"],

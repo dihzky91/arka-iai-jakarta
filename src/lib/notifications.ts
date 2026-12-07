@@ -7,11 +7,13 @@ export type NotificationCategoryKey =
   | "all"
   | "action_required"
   | "persuratan"
+  | "kepegawaian"
   | "project"
   | "honorarium";
 
 export type NotificationDomainCategory =
   | "persuratan"
+  | "kepegawaian"
   | "project"
   | "honorarium"
   | "system";
@@ -116,6 +118,22 @@ export const NOTIFICATION_META: Record<NotificationType, NotificationMeta> = {
     badgeLabel: "Honorarium",
     ctaLabel: "Lihat Batch",
   },
+  cuti_approval: {
+    category: "kepegawaian",
+    categoryLabel: "Kepegawaian",
+    actionRequired: true,
+    priority: "action",
+    badgeLabel: "Approval Cuti",
+    ctaLabel: "Proses Cuti",
+  },
+  cuti_status: {
+    category: "kepegawaian",
+    categoryLabel: "Kepegawaian",
+    actionRequired: false,
+    priority: "info",
+    badgeLabel: "Cuti",
+    ctaLabel: "Lihat Cuti",
+  },
   system: {
     category: "system",
     categoryLabel: "Sistem",
@@ -170,6 +188,11 @@ export function getNotificationTargetUrl(
       return `/pengumuman?open=${encodeURIComponent(entitasId)}`;
     case "weekend_briefing":
       return `/jadwal-ujian/catatan-weekend?weekend=${encodeURIComponent(entitasId)}`;
+    case "pengajuan_cuti":
+      if (type === "cuti_approval") {
+        return `/cuti?tab=approval&highlight=${encodeURIComponent(entitasId)}`;
+      }
+      return `/cuti?tab=mine&highlight=${encodeURIComponent(entitasId)}`;
     default:
       return null;
   }

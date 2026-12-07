@@ -2,6 +2,8 @@ import {
   AlertCircle,
   AtSign,
   Banknote,
+  CalendarCheck2,
+  CalendarOff,
   FileCheck,
   FileCheck2,
   FileX,
@@ -72,6 +74,16 @@ const ICON_CONFIG: Record<NotificationType, {
     icon: Banknote,
     surfaceClassName: "bg-emerald-50 dark:bg-emerald-950/30",
     iconClassName: "text-emerald-600 dark:text-emerald-400",
+  },
+  cuti_approval: {
+    icon: CalendarCheck2,
+    surfaceClassName: "bg-sky-50 dark:bg-sky-950/30",
+    iconClassName: "text-sky-600 dark:text-sky-400",
+  },
+  cuti_status: {
+    icon: CalendarOff,
+    surfaceClassName: "bg-blue-50 dark:bg-blue-950/30",
+    iconClassName: "text-blue-600 dark:text-blue-400",
   },
   system: {
     icon: Settings,

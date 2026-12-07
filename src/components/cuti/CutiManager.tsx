@@ -1,13 +1,29 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useRouter } from "next/navigation";
-import { Plus, ListChecks, FileDown } from "lucide-react";
+import Link from "next/link";
+import {
+  Plus,
+  ListChecks,
+  FileDown,
+  CheckSquare,
+  Users,
+  Eye,
+  Search,
+  Settings2,
+  Paperclip,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { CutiForm } from "./CutiForm";
-import { CutiApproval } from "./CutiApproval";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Table,
   TableBody,
@@ -18,36 +34,53 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { listPengajuanCuti, type CutiRow } from "@/server/actions/cuti";
+import {
+  getCutiSummaryCounts,
+  listPengajuanCuti,
+  type CutiRow,
+  type CutiSummaryCounts,
+} from "@/server/actions/cuti";
 import { getSaldoCuti, type SaldoCutiResponse } from "@/server/actions/saldoCuti";
+import {
+  formatIsoDateShortId,
+  JENIS_CUTI_LABEL,
+  JENIS_CUTI_OPTIONS,
+  STATUS_CUTI_BADGE,
+  STATUS_CUTI_LABEL,
+} from "@/lib/cuti-utils";
 import { APP_TIME_ZONE } from "@/lib/utils";
+import { CutiForm } from "./CutiForm";
+import { CutiApproval } from "./CutiApproval";
+import { CutiApprovalCompact } from "./CutiApprovalTimeline";
+import { CutiDetailDialog } from "./CutiDetailDialog";
 
-const STATUS_BADGE: Record<string, string> = {
-  draft: "bg-gray-100 text-gray-800",
-  diajukan: "bg-blue-100 text-blue-800",
-  disetujui: "bg-green-100 text-green-800",
-  ditolak: "bg-red-100 text-red-800",
-  dibatalkan: "bg-yellow-100 text-yellow-800",
-};
+type ActiveTab = "mine" | "approval" | "all" | "ajukan";
 
-const JENIS_LABEL: Record<string, string> = {
-  tahunan: "Cuti Tahunan",
-  kompensasi: "Cuti Kompensasi",
-  sakit: "Cuti Sakit",
-  melahirkan: "Cuti Melahirkan",
-  menikah: "Cuti Menikah",
-  kematian: "Cuti Kematian",
-  lainnya: "Lainnya",
-};
+function normalizeInitialTab(raw?: string | null): ActiveTab {
+  if (raw === "approval" || raw === "all" || raw === "ajukan" || raw === "mine") {
+    return raw;
+  }
+  return "mine";
+}
 
-export function CutiManager({
-  currentUserId,
+function CutiListTable({
+  scope,
+  refreshKey,
+  highlightId,
+  onMutated,
 }: {
-  currentUserId: string;
+  scope: "mine" | "all";
+  refreshKey: number;
+  highlightId?: string | null;
+  onMutated: () => void;
 }) {
-  const router = useRouter();
   const [page, setPage] = useState(1);
-  const [saldo, setSaldo] = useState<SaldoCutiResponse | null>(null);
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [jenisFilter, setJenisFilter] = useState("all");
+  const [searchInput, setSearchInput] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [detailRow, setDetailRow] = useState<CutiRow | null>(null);
+  const [loading, setLoading] = useState(true);
   const [data, setData] = useState<{
     rows: CutiRow[];
     total: number;
@@ -55,27 +88,390 @@ export function CutiManager({
     pageSize: number;
     totalPages: number;
   } | null>(null);
-  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearchQuery(searchInput);
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await listPengajuanCuti({ page, pageSize: 20 });
+      const res = await listPengajuanCuti({
+        scope,
+        status: statusFilter !== "all" ? statusFilter : undefined,
+        jenisCuti: jenisFilter !== "all" ? jenisFilter : undefined,
+        search: searchQuery.trim() || undefined,
+        page,
+        pageSize: 20,
+      });
       setData(res);
     } finally {
       setLoading(false);
     }
-  }, [page]);
+  }, [scope, statusFilter, jenisFilter, searchQuery, page]);
 
   useEffect(() => {
     fetchData();
-  }, [fetchData]);
+  }, [fetchData, refreshKey]);
 
-  // Fetch saldo
   useEffect(() => {
+    if (!highlightId || !data?.rows) return;
+    const match = data.rows.find((r) => r.id === highlightId);
+    if (match) setDetailRow(match);
+  }, [highlightId, data?.rows]);
+
+  const showPemohonColumn = scope === "all";
+
+  return (
+    <div className="space-y-4">
+      {/* Filter Bar */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 sm:max-w-xs">
+          <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            placeholder={
+              showPemohonColumn
+                ? "Cari nama pemohon, alasan, kode..."
+                : "Cari alasan atau kode approval..."
+            }
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            className="pl-9"
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Select
+            value={statusFilter}
+            onValueChange={(v) => {
+              setStatusFilter(v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-[165px]">
+              <SelectValue placeholder="Semua Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua Status</SelectItem>
+              <SelectItem value="diajukan">Menunggu Persetujuan</SelectItem>
+              <SelectItem value="disetujui">Disetujui</SelectItem>
+              <SelectItem value="ditolak">Ditolak</SelectItem>
+              <SelectItem value="dibatalkan">Dibatalkan</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={jenisFilter}
+            onValueChange={(v) => {
+              setJenisFilter(v);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-[165px]">
+              <SelectValue placeholder="Semua Jenis" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Semua Jenis</SelectItem>
+              {JENIS_CUTI_OPTIONS.map((j) => (
+                <SelectItem key={j.value} value={j.value}>
+                  {j.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="space-y-3">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      ) : !data || data.rows.length === 0 ? (
+        <div className="rounded-xl border border-border/60 bg-card p-6">
+          <EmptyState
+            icon={ListChecks}
+            title="Belum ada data pengajuan cuti"
+            description={
+              scope === "mine"
+                ? "Pengajuan cuti Anda akan muncul di sini lengkap dengan status persetujuannya."
+                : "Belum ada pengajuan cuti yang sesuai dengan filter."
+            }
+          />
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {/* Mobile Card View */}
+          <div className="space-y-2.5 md:hidden">
+            {data.rows.map((row) => (
+              <div
+                key={row.id}
+                className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    {showPemohonColumn && (
+                      <p className="text-sm font-semibold text-foreground">
+                        {row.namaUser ?? "-"}
+                        {row.divisiNama && (
+                          <span className="ml-1 text-xs font-normal text-muted-foreground">
+                            · {row.divisiNama}
+                          </span>
+                        )}
+                      </p>
+                    )}
+                    <p
+                      className={
+                        showPemohonColumn
+                          ? "text-xs font-medium text-foreground"
+                          : "text-sm font-semibold text-foreground"
+                      }
+                    >
+                      {JENIS_CUTI_LABEL[row.jenisCuti] ?? row.jenisCuti} ·{" "}
+                      {row.jumlahHari} hari kerja
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatIsoDateShortId(row.tanggalMulai)}
+                      {row.tanggalMulai !== row.tanggalSelesai &&
+                        ` — ${formatIsoDateShortId(row.tanggalSelesai)}`}
+                    </p>
+                  </div>
+                  <Badge className={STATUS_CUTI_BADGE[row.status] ?? ""}>
+                    {STATUS_CUTI_LABEL[row.status] ?? row.status}
+                  </Badge>
+                </div>
+
+                {row.alasan && (
+                  <p className="line-clamp-2 text-xs text-muted-foreground">
+                    {row.alasan}
+                  </p>
+                )}
+
+                <CutiApprovalCompact row={row} />
+
+                <div className="flex gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="flex-1"
+                    onClick={() => setDetailRow(row)}
+                  >
+                    <Eye className="mr-1.5 h-3.5 w-3.5" />
+                    Detail
+                  </Button>
+                  {row.status === "disetujui" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="flex-1"
+                      onClick={() =>
+                        window.open(`/api/cuti/${row.id}/pdf`, "_blank")
+                      }
+                    >
+                      <FileDown className="mr-1.5 h-3.5 w-3.5" />
+                      PDF
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  {showPemohonColumn && <TableHead>Pemohon</TableHead>}
+                  <TableHead>Tgl Diajukan</TableHead>
+                  <TableHead>Jenis & Tanggal</TableHead>
+                  <TableHead>Alasan</TableHead>
+                  <TableHead>Alur Persetujuan</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="text-right">Aksi</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.rows.map((row) => (
+                  <TableRow
+                    key={row.id}
+                    className={`transition-colors hover:bg-muted/40 ${
+                      highlightId === row.id ? "bg-primary/5" : ""
+                    }`}
+                  >
+                    {showPemohonColumn && (
+                      <TableCell>
+                        <p className="font-medium text-foreground">
+                          {row.namaUser ?? "-"}
+                        </p>
+                        {(row.divisiNama || row.jabatanUser) && (
+                          <p className="text-xs text-muted-foreground">
+                            {[row.divisiNama, row.jabatanUser]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        )}
+                      </TableCell>
+                    )}
+                    <TableCell className="whitespace-nowrap text-xs text-muted-foreground">
+                      {row.createdAt
+                        ? new Date(row.createdAt).toLocaleDateString("id-ID", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                            timeZone: APP_TIME_ZONE,
+                          })
+                        : "-"}
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-1.5">
+                        <span className="font-medium">
+                          {JENIS_CUTI_LABEL[row.jenisCuti] ?? row.jenisCuti}
+                        </span>
+                        <Badge variant="outline" className="text-[11px]">
+                          {row.jumlahHari} hr
+                        </Badge>
+                      </div>
+                      <p className="mt-0.5 whitespace-nowrap text-xs text-muted-foreground">
+                        {formatIsoDateShortId(row.tanggalMulai)}
+                        {row.tanggalMulai !== row.tanggalSelesai &&
+                          ` — ${formatIsoDateShortId(row.tanggalSelesai)}`}
+                      </p>
+                    </TableCell>
+                    <TableCell className="max-w-[200px]">
+                      <p className="truncate text-sm">{row.alasan ?? "-"}</p>
+                      <div className="mt-0.5 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+                        {row.namaDelegasi && (
+                          <span className="truncate">
+                            PIC: {row.namaDelegasi}
+                          </span>
+                        )}
+                        {row.lampiranUrl && (
+                          <span className="inline-flex items-center gap-0.5 text-primary">
+                            <Paperclip className="h-3 w-3" />
+                            Lampiran
+                          </span>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <CutiApprovalCompact row={row} />
+                    </TableCell>
+                    <TableCell>
+                      <Badge className={STATUS_CUTI_BADGE[row.status] ?? ""}>
+                        {STATUS_CUTI_LABEL[row.status] ?? row.status}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <div className="flex justify-end gap-1.5">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setDetailRow(row)}
+                        >
+                          <Eye className="mr-1 h-3.5 w-3.5" />
+                          Detail
+                        </Button>
+                        {row.status === "disetujui" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              window.open(`/api/cuti/${row.id}/pdf`, "_blank")
+                            }
+                          >
+                            <FileDown className="mr-1 h-3.5 w-3.5" />
+                            PDF
+                          </Button>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {data.totalPages > 1 && (
+            <div className="flex justify-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => p - 1)}
+              >
+                &larr; Sebelumnya
+              </Button>
+              <span className="self-center text-sm text-muted-foreground">
+                Halaman {page} dari {data.totalPages}
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={page >= data.totalPages}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Berikutnya &rarr;
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      <CutiDetailDialog
+        row={detailRow}
+        open={Boolean(detailRow)}
+        onOpenChange={(open) => {
+          if (!open) setDetailRow(null);
+        }}
+        onMutated={() => {
+          fetchData();
+          onMutated();
+        }}
+      />
+    </div>
+  );
+}
+
+export function CutiManager({
+  currentUserId,
+  canManageSaldo = false,
+  initialTab,
+  highlightId,
+}: {
+  currentUserId: string;
+  canManageSaldo?: boolean;
+  initialTab?: string | null;
+  highlightId?: string | null;
+}) {
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() =>
+    normalizeInitialTab(initialTab),
+  );
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [saldo, setSaldo] = useState<SaldoCutiResponse | null>(null);
+  const [summary, setSummary] = useState<CutiSummaryCounts | null>(null);
+
+  const fetchMeta = useCallback(() => {
     const tahun = new Date().getFullYear();
-    getSaldoCuti(currentUserId, tahun).then(setSaldo).catch(() => {});
+    getSaldoCuti(currentUserId, tahun)
+      .then(setSaldo)
+      .catch(() => {});
+    getCutiSummaryCounts()
+      .then(setSummary)
+      .catch(() => {});
   }, [currentUserId]);
+
+  useEffect(() => {
+    fetchMeta();
+  }, [fetchMeta, refreshKey]);
+
+  const triggerRefresh = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
 
   return (
     <div className="space-y-4">
@@ -86,17 +482,38 @@ export function CutiManager({
             <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
               <p className="text-sm text-muted-foreground">Cuti Tahunan</p>
               <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-2xl font-semibold">{saldo.tahunan.sisaCuti}</span>
-                <span className="text-sm text-muted-foreground">/ {saldo.tahunan.kuotaAwal} hari</span>
+                <span className="text-2xl font-semibold">
+                  {saldo.tahunan.sisaCuti}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  / {saldo.tahunan.kuotaAwal} hari
+                </span>
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
                 <div
                   className="h-full rounded-full bg-primary transition-all"
-                  style={{ width: `${Math.min(100, (saldo.tahunan.sisaCuti / saldo.tahunan.kuotaAwal) * 100)}%` }}
+                  style={{
+                    width: `${
+                      saldo.tahunan.kuotaAwal > 0
+                        ? Math.min(
+                            100,
+                            (saldo.tahunan.sisaCuti / saldo.tahunan.kuotaAwal) *
+                              100,
+                          )
+                        : 0
+                    }%`,
+                  }}
                 />
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
-                Terpakai: {saldo.tahunan.cutiTerpakai} · Cuti bersama: {saldo.tahunan.cutiBersamaTerpakai}
+                Terpakai: {saldo.tahunan.cutiTerpakai} · Cuti bersama:{" "}
+                {saldo.tahunan.cutiBersamaTerpakai}
+                {saldo.tahunan.pendingHari > 0 && (
+                  <span className="font-medium text-blue-600 dark:text-blue-400">
+                    {" "}
+                    · Pending: {saldo.tahunan.pendingHari}
+                  </span>
+                )}
               </p>
             </div>
           )}
@@ -104,17 +521,37 @@ export function CutiManager({
             <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
               <p className="text-sm text-muted-foreground">Cuti Kompensasi</p>
               <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-2xl font-semibold">{saldo.kompensasi.sisa}</span>
-                <span className="text-sm text-muted-foreground">/ {saldo.kompensasi.kuota} hari</span>
+                <span className="text-2xl font-semibold">
+                  {saldo.kompensasi.sisa}
+                </span>
+                <span className="text-sm text-muted-foreground">
+                  / {saldo.kompensasi.kuota} hari
+                </span>
               </div>
               <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
                 <div
                   className="h-full rounded-full bg-emerald-500 transition-all"
-                  style={{ width: `${Math.min(100, (saldo.kompensasi.sisa / saldo.kompensasi.kuota) * 100)}%` }}
+                  style={{
+                    width: `${
+                      saldo.kompensasi.kuota > 0
+                        ? Math.min(
+                            100,
+                            (saldo.kompensasi.sisa / saldo.kompensasi.kuota) *
+                              100,
+                          )
+                        : 0
+                    }%`,
+                  }}
                 />
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
                 Terpakai: {saldo.kompensasi.terpakai}
+                {saldo.kompensasi.pendingHari > 0 && (
+                  <span className="font-medium text-blue-600 dark:text-blue-400">
+                    {" "}
+                    · Pending: {saldo.kompensasi.pendingHari}
+                  </span>
+                )}
               </p>
             </div>
           )}
@@ -122,181 +559,122 @@ export function CutiManager({
             <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
               <p className="text-sm text-muted-foreground">Cuti Bersama</p>
               <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-2xl font-semibold">{saldo.tahunan.cutiBersamaTerpakai}</span>
+                <span className="text-2xl font-semibold">
+                  {saldo.tahunan.cutiBersamaTerpakai}
+                </span>
                 <span className="text-sm text-muted-foreground">hari</span>
               </div>
               <p className="mt-2 text-xs text-muted-foreground">
-                Memotong saldo cuti tahunan
+                Memotong saldo cuti tahunan (maksimal sesuai konfigurasi)
               </p>
             </div>
           )}
         </div>
       )}
 
-      <Tabs defaultValue="list">
-        <TabsList>
-          <TabsTrigger value="list">
-            <ListChecks className="mr-2 h-4 w-4" />
-            Daftar Cuti
-          </TabsTrigger>
-          <TabsTrigger value="ajukan">
-            <Plus className="mr-2 h-4 w-4" />
-            Ajukan Cuti
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="list">
-          {loading ? (
-            <div className="space-y-3">
-              <Skeleton className="h-8 w-full" />
-              <Skeleton className="h-8 w-full" />
-              <Skeleton className="h-8 w-full" />
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {/* Mobile Card View */}
-              <div className="space-y-2.5 md:hidden">
-                {data?.rows.length === 0 ? (
-                  <div className="rounded-xl border border-border/60 bg-card p-6">
-                    <EmptyState
-                      icon={ListChecks}
-                      title="Belum ada pengajuan cuti"
-                      description="Pengajuan cuti Anda akan tampil di sini setelah dibuat."
-                    />
-                  </div>
-                ) : (
-                  data?.rows.map((row) => (
-                    <div
-                      key={row.id}
-                      className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-semibold">
-                            {JENIS_LABEL[row.jenisCuti] ?? row.jenisCuti}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {row.tanggalMulai} — {row.tanggalSelesai} ({row.jumlahHari} hari)
-                          </p>
-                        </div>
-                        <Badge className={STATUS_BADGE[row.status] ?? ""}>
-                          {row.status}
-                        </Badge>
-                      </div>
-                      {row.alasan && (
-                        <p className="text-xs text-muted-foreground">{row.alasan}</p>
-                      )}
-                      {row.status === "disetujui" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-9 w-full"
-                          onClick={() => window.open(`/api/cuti/${row.id}/pdf`, "_blank")}
-                        >
-                          <FileDown className="mr-1.5 h-4 w-4" />
-                          Unduh Surat Cuti (PDF)
-                        </Button>
-                      )}
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <div className="hidden overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm md:block">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Tgl Diajukan</TableHead>
-                    <TableHead>Jenis</TableHead>
-                    <TableHead>Tanggal</TableHead>
-                    <TableHead>Hari</TableHead>
-                    <TableHead>Alasan</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Aksi</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {data?.rows.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={7} className="p-6">
-                        <EmptyState
-                          icon={ListChecks}
-                          title="Belum ada pengajuan cuti"
-                          description="Pengajuan cuti Anda akan tampil di sini setelah dibuat."
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    data?.rows.map((row) => (
-                      <TableRow key={row.id} className="transition-colors hover:bg-muted/40">
-                        <TableCell>
-                          {row.createdAt
-                            ? new Date(row.createdAt).toLocaleDateString("id-ID", {
-                                timeZone: APP_TIME_ZONE,
-                              })
-                            : "-"}
-                        </TableCell>
-                        <TableCell>{JENIS_LABEL[row.jenisCuti] ?? row.jenisCuti}</TableCell>
-                        <TableCell>
-                          {row.tanggalMulai} — {row.tanggalSelesai}
-                        </TableCell>
-                        <TableCell>{row.jumlahHari} hari</TableCell>
-                        <TableCell className="max-w-[200px] truncate">
-                          {row.alasan ?? "-"}
-                        </TableCell>
-                        <TableCell>
-                          <Badge className={STATUS_BADGE[row.status] ?? ""}>
-                            {row.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>
-                          {row.status === "disetujui" && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => window.open(`/api/cuti/${row.id}/pdf`, "_blank")}
-                            >
-                              <FileDown className="mr-1 h-4 w-4" />
-                              PDF
-                            </Button>
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))
-                  )}
-                </TableBody>
-              </Table>
-              </div>
-
-              {data && data.totalPages > 1 && (
-                <div className="flex justify-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => p - 1)}
-                  >
-                    &larr; Sebelumnya
-                  </Button>
-                  <span className="self-center text-sm text-muted-foreground">
-                    Halaman {page} dari {data.totalPages}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={page >= data.totalPages}
-                    onClick={() => setPage((p) => p + 1)}
-                  >
-                    Berikutnya &rarr;
-                  </Button>
-                </div>
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v as ActiveTab)}
+        className="space-y-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList className="flex-wrap">
+            <TabsTrigger value="mine">
+              <ListChecks className="mr-1.5 h-4 w-4" />
+              Cuti Saya
+              {summary && summary.myPendingCount > 0 && (
+                <Badge
+                  variant="secondary"
+                  className="ml-1.5 h-5 rounded-full px-1.5 text-[11px]"
+                >
+                  {summary.myPendingCount}
+                </Badge>
               )}
-            </div>
+            </TabsTrigger>
+
+            {summary?.canApprove && (
+              <TabsTrigger value="approval">
+                <CheckSquare className="mr-1.5 h-4 w-4" />
+                Perlu Persetujuan
+                {summary.pendingMyApprovalCount > 0 && (
+                  <Badge className="ml-1.5 h-5 rounded-full bg-red-600 px-1.5 text-[11px] text-white">
+                    {summary.pendingMyApprovalCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+            )}
+
+            {summary?.canViewAll && (
+              <TabsTrigger value="all">
+                <Users className="mr-1.5 h-4 w-4" />
+                Semua Pengajuan
+                {summary.totalPendingAll > 0 && (
+                  <Badge
+                    variant="outline"
+                    className="ml-1.5 h-5 rounded-full px-1.5 text-[11px]"
+                  >
+                    {summary.totalPendingAll}
+                  </Badge>
+                )}
+              </TabsTrigger>
+            )}
+
+            {(summary === null || summary.canCreate) && (
+              <TabsTrigger value="ajukan">
+                <Plus className="mr-1.5 h-4 w-4" />
+                Ajukan Cuti
+              </TabsTrigger>
+            )}
+          </TabsList>
+
+          {canManageSaldo && (
+            <Button asChild size="sm" variant="outline">
+              <Link href="/cuti/kelola">
+                <Settings2 className="mr-1.5 h-4 w-4" />
+                Kelola Saldo & Flow
+              </Link>
+            </Button>
           )}
+        </div>
+
+        <TabsContent value="mine">
+          <CutiListTable
+            scope="mine"
+            refreshKey={refreshKey}
+            highlightId={activeTab === "mine" ? highlightId : null}
+            onMutated={triggerRefresh}
+          />
         </TabsContent>
 
+        {summary?.canApprove && (
+          <TabsContent value="approval">
+            <CutiApproval
+              refreshKey={refreshKey}
+              highlightId={activeTab === "approval" ? highlightId : null}
+              onProcessed={triggerRefresh}
+            />
+          </TabsContent>
+        )}
+
+        {summary?.canViewAll && (
+          <TabsContent value="all">
+            <CutiListTable
+              scope="all"
+              refreshKey={refreshKey}
+              highlightId={activeTab === "all" ? highlightId : null}
+              onMutated={triggerRefresh}
+            />
+          </TabsContent>
+        )}
+
         <TabsContent value="ajukan">
-          <CutiForm currentUserId={currentUserId} />
+          <CutiForm
+            currentUserId={currentUserId}
+            onSuccess={() => {
+              triggerRefresh();
+              setActiveTab("mine");
+            }}
+          />
         </TabsContent>
       </Tabs>
     </div>

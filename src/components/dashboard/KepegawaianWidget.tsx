@@ -16,6 +16,7 @@ interface KepegawaianWidgetProps {
 
 const JENIS_CUTI_LABELS: Record<string, string> = {
   tahunan: "Cuti Tahunan",
+  kompensasi: "Cuti Kompensasi",
   sakit: "Sakit",
   melahirkan: "Melahirkan",
   menikah: "Menikah",
@@ -77,7 +78,7 @@ export function KepegawaianWidget({
             </p>
           </div>
           <Link
-            href="/cuti"
+            href="/cuti?tab=approval"
             className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline sm:text-sm"
           >
             Lihat semua
@@ -90,7 +91,7 @@ export function KepegawaianWidget({
             {pendingCuti.map((item) => (
               <Link
                 key={item.id}
-                href="/cuti"
+                href={`/cuti?tab=approval&highlight=${encodeURIComponent(item.id)}`}
                 className="grid gap-2 rounded-2xl border border-border/60 bg-muted/25 p-4 transition-colors hover:bg-muted/45 sm:grid-cols-[1fr_auto] sm:items-center"
               >
                 <div className="min-w-0">
