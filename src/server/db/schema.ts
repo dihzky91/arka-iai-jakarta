@@ -3730,3 +3730,103 @@ export type PertanyaanTft = typeof pertanyaanTft.$inferSelect;
 export type NewPertanyaanTft = typeof pertanyaanTft.$inferInsert;
 export type JawabanTft = typeof jawabanTft.$inferSelect;
 export type NewJawabanTft = typeof jawabanTft.$inferInsert;
+
+// ─── CATATAN & LOGBOOK ADMIN WEEKEND ─────────────────────────────────────────
+
+export const weekendBriefings = pgTable(
+  "weekend_briefings",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    weekendStartDate: date("weekend_start_date").notNull(), // Sabtu (YYYY-MM-DD)
+    weekendEndDate: date("weekend_end_date").notNull(), // Minggu (YYYY-MM-DD)
+    title: varchar("title", { length: 200 }).notNull(),
+    summaryNote: text("summary_note"),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => users.id),
+    updatedBy: text("updated_by").references(() => users.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("uniq_weekend_briefing_start_date").on(t.weekendStartDate)],
+);
+
+export const weekendBriefingComments = pgTable(
+  "weekend_briefing_comments",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    briefingId: text("briefing_id")
+      .notNull()
+      .references(() => weekendBriefings.id, { onDelete: "cascade" }),
+    parentId: text("parent_id"),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => users.id),
+    content: text("content").notNull(),
+    attachmentUrl: text("attachment_url"),
+    attachmentName: varchar("attachment_name", { length: 255 }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [index("idx_wbc_briefing_created").on(t.briefingId, t.createdAt)],
+);
+
+export const weekendBriefingAcks = pgTable(
+  "weekend_briefing_acks",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    briefingId: text("briefing_id")
+      .notNull()
+      .references(() => weekendBriefings.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    note: varchar("note", { length: 255 }),
+    acknowledgedAt: timestamp("acknowledged_at").defaultNow().notNull(),
+  },
+  (t) => [uniqueIndex("uniq_weekend_briefing_ack").on(t.briefingId, t.userId)],
+);
+
+export const weekendLogbookEntries = pgTable(
+  "weekend_logbook_entries",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    briefingId: text("briefing_id")
+      .notNull()
+      .references(() => weekendBriefings.id, { onDelete: "cascade" }),
+    eventDate: date("event_date").notNull(),
+    eventTime: varchar("event_time", { length: 5 }),
+    lokasi: varchar("lokasi", { length: 120 }),
+    kelasNama: varchar("kelas_nama", { length: 200 }),
+    kategori: varchar("kategori", { length: 30 }).default("lancar").notNull(),
+    deskripsi: text("deskripsi").notNull(),
+    status: varchar("status", { length: 30 }).default("selesai").notNull(),
+    followupResolvedAt: timestamp("followup_resolved_at"),
+    followupResolvedBy: text("followup_resolved_by").references(() => users.id),
+    followupResolutionNote: text("followup_resolution_note"),
+    attachmentUrl: text("attachment_url"),
+    attachmentName: varchar("attachment_name", { length: 255 }),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_wle_briefing_date").on(t.briefingId, t.eventDate),
+    index("idx_wle_status").on(t.status),
+  ],
+);
+
+export type WeekendBriefing = typeof weekendBriefings.$inferSelect;
+export type WeekendBriefingComment = typeof weekendBriefingComments.$inferSelect;
+export type WeekendBriefingAck = typeof weekendBriefingAcks.$inferSelect;
+export type WeekendLogbookEntry = typeof weekendLogbookEntries.$inferSelect;

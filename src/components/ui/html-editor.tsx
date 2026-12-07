@@ -23,6 +23,11 @@ import { cn } from "@/lib/utils";
 
 type EditorMode = "visual" | "html" | "preview";
 
+export interface HtmlEditorMentionOption {
+  id: string;
+  label: string;
+}
+
 interface HtmlEditorProps {
   value: string;
   onChange: (next: string) => void;
@@ -30,6 +35,7 @@ interface HtmlEditorProps {
   minHeight?: number;
   maxHeight?: number;
   defaultMode?: EditorMode;
+  mentionOptions?: HtmlEditorMentionOption[];
 }
 
 function ToolbarButton({
@@ -114,12 +120,82 @@ export function HtmlEditor({
   minHeight = 220,
   maxHeight = 320,
   defaultMode = "visual",
+  mentionOptions,
 }: HtmlEditorProps) {
   const [mode, setMode] = useState<EditorMode>(defaultMode);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const [mentionState, setMentionState] = useState<{
+    query: string;
+    rangeFrom: number;
+    rangeTo: number;
+    top: number;
+    left: number;
+  } | null>(null);
+  const [selectedMentionIdx, setSelectedMentionIdx] = useState(0);
+
+  const mentionOptionsRef = useRef(mentionOptions);
+  mentionOptionsRef.current = mentionOptions;
+
+  const filteredMentions = useMemo(() => {
+    if (!mentionState || !mentionOptions?.length) return [];
+    const q = mentionState.query.trim().toLowerCase();
+    return mentionOptions
+      .filter((opt) => !q || opt.label.toLowerCase().includes(q))
+      .slice(0, 8);
+  }, [mentionState, mentionOptions]);
+
+  const mentionStateRef = useRef(mentionState);
+  mentionStateRef.current = mentionState;
+  const filteredMentionsRef = useRef(filteredMentions);
+  filteredMentionsRef.current = filteredMentions;
+  const selectedMentionIdxRef = useRef(selectedMentionIdx);
+  selectedMentionIdxRef.current = selectedMentionIdx;
 
   useEffect(() => {
     setMode(defaultMode);
   }, [defaultMode]);
+
+  const detectMention = useCallback(
+    (instance: ReturnType<typeof useEditor>) => {
+      if (!instance || !mentionOptionsRef.current?.length) {
+        setMentionState(null);
+        return;
+      }
+      const { from, empty } = instance.state.selection;
+      if (!empty) {
+        setMentionState(null);
+        return;
+      }
+      const $from = instance.state.selection.$from;
+      const textBefore = $from.parent.textBetween(0, $from.parentOffset, "\n", "\0");
+      const match = /(?:^|\s)@([^\s@]*)$/.exec(textBefore);
+      if (!match) {
+        setMentionState(null);
+        return;
+      }
+      const query = match[1] ?? "";
+      const atLength = query.length + 1; // "@" + query
+      const rangeFrom = Math.max(0, from - atLength);
+      const rangeTo = from;
+
+      let top = 48;
+      let left = 12;
+      try {
+        const coords = instance.view.coordsAtPos(from);
+        const wrapperRect = wrapperRef.current?.getBoundingClientRect();
+        if (wrapperRect) {
+          top = coords.bottom - wrapperRect.top + 6;
+          left = Math.max(8, Math.min(coords.left - wrapperRect.left, wrapperRect.width - 260));
+        }
+      } catch {
+        // fallback to default position
+      }
+
+      setMentionState({ query, rangeFrom, rangeTo, top, left });
+      setSelectedMentionIdx(0);
+    },
+    [],
+  );
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -142,11 +218,64 @@ export function HtmlEditor({
         class: "announcement-editor-content",
         "data-placeholder": placeholder,
       },
+      handleKeyDown: (view, event) => {
+        const activeState = mentionStateRef.current;
+        const candidates = filteredMentionsRef.current;
+        if (!activeState || candidates.length === 0) return false;
+
+        if (event.key === "ArrowDown") {
+          event.preventDefault();
+          setSelectedMentionIdx((prev) => (prev + 1) % candidates.length);
+          return true;
+        }
+        if (event.key === "ArrowUp") {
+          event.preventDefault();
+          setSelectedMentionIdx((prev) => (prev - 1 + candidates.length) % candidates.length);
+          return true;
+        }
+        if (event.key === "Enter" || event.key === "Tab") {
+          event.preventDefault();
+          const chosen = candidates[selectedMentionIdxRef.current] ?? candidates[0];
+          if (chosen) {
+            const tr = view.state.tr.insertText(
+              `@${chosen.label} `,
+              activeState.rangeFrom,
+              activeState.rangeTo,
+            );
+            view.dispatch(tr);
+            setMentionState(null);
+          }
+          return true;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          setMentionState(null);
+          return true;
+        }
+        return false;
+      },
     },
     onUpdate: ({ editor: instance }) => {
       onChange(instance.getHTML());
+      detectMention(instance);
+    },
+    onSelectionUpdate: ({ editor: instance }) => {
+      detectMention(instance);
     },
   });
+
+  function applyMentionOption(opt: HtmlEditorMentionOption) {
+    if (!editor || !mentionState) return;
+    editor
+      .chain()
+      .focus()
+      .insertContentAt(
+        { from: mentionState.rangeFrom, to: mentionState.rangeTo },
+        `@${opt.label} `,
+      )
+      .run();
+    setMentionState(null);
+  }
 
   useEffect(() => {
     if (!editor) return;
@@ -183,8 +312,9 @@ export function HtmlEditor({
 
   return (
     <div
+      ref={wrapperRef}
       className={cn(
-        "announcement-editor rounded-2xl border border-input bg-background",
+        "announcement-editor relative rounded-2xl border border-input bg-background",
         isHtml && "announcement-editor-html-mode",
       )}
     >
@@ -303,6 +433,39 @@ export function HtmlEditor({
           <EditorContent editor={editor} />
         </div>
       )}
+
+      {/* Floating @mention suggestion popup */}
+      {isVisual && mentionState && filteredMentions.length > 0 ? (
+        <div
+          style={{ top: mentionState.top, left: mentionState.left }}
+          className="absolute z-30 w-64 rounded-lg border border-border bg-popover p-1 shadow-lg"
+        >
+          <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Sebut Staf (↑↓ Enter)
+          </p>
+          <div className="max-h-48 overflow-y-auto">
+            {filteredMentions.map((opt, idx) => (
+              <button
+                key={opt.id}
+                type="button"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  applyMentionOption(opt);
+                }}
+                onMouseEnter={() => setSelectedMentionIdx(idx)}
+                className={cn(
+                  "flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-xs font-medium transition-colors",
+                  idx === selectedMentionIdx
+                    ? "bg-primary/10 text-primary"
+                    : "text-foreground hover:bg-muted",
+                )}
+              >
+                @{opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

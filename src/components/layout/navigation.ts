@@ -352,6 +352,15 @@ export const navigationSections: NavigationSection[] = [
         allowedRoles: ["admin", "staff"],
         requiredCapability: "jadwal_ujian:manage",
       },
+      {
+        href: "/jadwal-ujian/catatan-weekend",
+        label: "Catatan Weekend",
+        icon: BookOpen,
+        active: true,
+        group: "Operasional",
+        allowedRoles: ["admin", "staff"],
+        requiredCapability: "jadwal_ujian:view",
+      },
       // — Monitoring
       {
         href: "/kalender",
