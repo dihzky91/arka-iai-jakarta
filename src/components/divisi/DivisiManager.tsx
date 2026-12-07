@@ -143,11 +143,14 @@ export function DivisiManager({ initialData, canManage }: DivisiManagerProps) {
 
   return (
     <>
-      <Card className="rounded-[24px]">
+      <Card className="min-w-0 rounded-[24px]">
         <CardContent className="pt-6">
           {canManage ? (
             <div className="mb-4 flex justify-end">
-              <Button onClick={() => setFormState({ open: true, mode: "create" })}>
+              <Button
+                className="w-full sm:w-auto"
+                onClick={() => setFormState({ open: true, mode: "create" })}
+              >
                 <Plus className="h-4 w-4" />
                 Tambah Divisi
               </Button>
@@ -159,6 +162,48 @@ export function DivisiManager({ initialData, canManage }: DivisiManagerProps) {
             searchColumnId="nama"
             searchPlaceholder="Cari nama divisi..."
             emptyMessage="Belum ada divisi. Klik 'Tambah Divisi' untuk memulai."
+            renderMobileCard={(row) => (
+              <div className="space-y-2.5 rounded-2xl border border-border/60 bg-card p-4 shadow-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-foreground">{row.nama}</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      {row.kode && (
+                        <Badge variant="secondary" className="font-mono text-[11px]">
+                          {row.kode}
+                        </Badge>
+                      )}
+                      <span>{row.jumlahPegawai} pegawai</span>
+                      <span>·</span>
+                      <span>{formatTanggal(row.createdAt)}</span>
+                    </div>
+                  </div>
+                  {canManage && (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() =>
+                          setFormState({ open: true, mode: "edit", row })
+                        }
+                      >
+                        <Pencil className="h-4 w-4" />
+                        <span className="sr-only">Ubah</span>
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        className="text-destructive hover:text-destructive"
+                        onClick={() => setDeleteTarget(row)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        <span className="sr-only">Hapus</span>
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           />
         </CardContent>
       </Card>

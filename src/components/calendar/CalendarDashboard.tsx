@@ -74,6 +74,7 @@ export function CalendarDashboard({
   const [currentDate, setCurrentDate] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [showProjects, setShowProjects] = useState(false);
+  const [onlyMyEvents, setOnlyMyEvents] = useState(false);
   const [projectEntries, setProjectEntries] = useState<
     Array<{
       projectId: string;
@@ -169,8 +170,22 @@ export function CalendarDashboard({
         }
       }
     }
+    if (onlyMyEvents && userId) {
+      return base.filter((event) => event.userId === userId);
+    }
     return base;
-  }, [initialEvents, showProjects, projectEntries, userId]);
+  }, [initialEvents, showProjects, projectEntries, userId, onlyMyEvents]);
+
+  const isMyDutyEvent = useCallback(
+    (event: CalendarDisplayEvent) =>
+      Boolean(
+        userId &&
+          event.userId === userId &&
+          (event.eventType === "ujian_pengawas" ||
+            event.eventType === "admin_jaga"),
+      ),
+    [userId],
+  );
 
   const eventsByDate = useMemo(() => {
     const map = new Map<string, CalendarDisplayEvent[]>();
@@ -225,7 +240,22 @@ export function CalendarDashboard({
           <CardTitle className="text-lg">
             {format(currentDate, "MMMM yyyy", { locale: id })}
           </CardTitle>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {userId && (
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="only-my-events"
+                  checked={onlyMyEvents}
+                  onCheckedChange={(checked) => setOnlyMyEvents(checked === true)}
+                />
+                <Label
+                  htmlFor="only-my-events"
+                  className="text-xs text-muted-foreground cursor-pointer"
+                >
+                  Jadwal Saya
+                </Label>
+              </div>
+            )}
             <div className="flex items-center gap-2">
               <Checkbox
                 id="show-projects"
@@ -273,6 +303,7 @@ export function CalendarDashboard({
             ))}
             {daysInMonth.map((date, index) => {
               const dateEvents = getEventsForDate(date);
+              const hasMyDuty = dateEvents.some(isMyDutyEvent);
               const isSelected =
                 selectedDate && isSameDay(date, selectedDate);
               const isCurrentMonth = isSameMonth(date, currentDate);
@@ -284,15 +315,19 @@ export function CalendarDashboard({
                   onClick={() => setSelectedDate(date)}
                   className={`group relative min-h-[5.5rem] rounded-2xl p-2.5 text-left transition-all duration-300 ${
                     isCurrentMonth
-                      ? "bg-card hover:bg-muted/35 hover:shadow-sm"
+                      ? hasMyDuty
+                        ? "bg-orange-50/70 hover:bg-orange-100/70 dark:bg-orange-950/25 dark:hover:bg-orange-950/40 hover:shadow-sm"
+                        : "bg-card hover:bg-muted/35 hover:shadow-sm"
                       : "bg-transparent text-muted-foreground/50"
                   } ${
                     isSelected
                       ? "ring-2 ring-primary ring-offset-2 bg-muted/40"
-                      : "border border-transparent"
+                      : hasMyDuty
+                        ? "border border-orange-300/80 dark:border-orange-800/70"
+                        : "border border-transparent"
                   }`}
                 >
-                  <div className="flex w-full justify-start">
+                  <div className="flex w-full items-center justify-between gap-1">
                     <span
                       className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold transition-all duration-300 ${
                         isTodayDate 
@@ -302,6 +337,11 @@ export function CalendarDashboard({
                     >
                       {format(date, "d")}
                     </span>
+                    {hasMyDuty && (
+                      <span className="rounded-full bg-orange-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-orange-700 dark:text-orange-300">
+                        Tugas
+                      </span>
+                    )}
                   </div>
 
                   {/* Event Indicators */}
@@ -344,21 +384,37 @@ export function CalendarDashboard({
             {selectedDate ? (
               selectedDateEvents.length > 0 ? (
                 <div className="space-y-4 pr-3 py-2">
-                  {selectedDateEvents.map((event) => (
+                  {selectedDateEvents.map((event) => {
+                    const isMine = isMyDutyEvent(event);
+                    return (
                     <div
                       key={event.id}
-                      className="group rounded-2xl border border-border/60 bg-card p-4 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-primary/30 hover:bg-muted/35 hover:shadow-md"
+                      className={`group rounded-2xl border p-4 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md ${
+                        isMine
+                          ? "border-orange-300/80 bg-orange-50/50 hover:border-orange-400 dark:border-orange-800/70 dark:bg-orange-950/20"
+                          : "border-border/60 bg-card hover:border-primary/30 hover:bg-muted/35"
+                      }`}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0 flex-1">
-                          <Badge
-                            className={`${
-                              eventTypeColors[event.eventType] || "bg-slate-500"
-                            } mb-3 text-white border-0 font-medium`}
-                          >
-                            {eventTypeLabels[event.eventType] ||
-                              event.eventType}
-                          </Badge>
+                          <div className="mb-3 flex flex-wrap items-center gap-1.5">
+                            <Badge
+                              className={`${
+                                eventTypeColors[event.eventType] || "bg-slate-500"
+                              } text-white border-0 font-medium`}
+                            >
+                              {eventTypeLabels[event.eventType] ||
+                                event.eventType}
+                            </Badge>
+                            {isMine && (
+                              <Badge
+                                variant="outline"
+                                className="border-orange-400/80 bg-orange-100/80 text-orange-800 dark:border-orange-700 dark:bg-orange-950/60 dark:text-orange-300 font-semibold"
+                              >
+                                Tugas Anda
+                              </Badge>
+                            )}
+                          </div>
                           <h4 className="font-outfit text-base font-semibold text-foreground transition-colors group-hover:text-primary">
                             {event.title}
                           </h4>
@@ -385,12 +441,15 @@ export function CalendarDashboard({
                             <Clock className="h-3 w-3" />
                             {event.allDay
                               ? "Sepanjang hari"
-                              : format(new Date(event.startDate), "HH:mm")}
+                              : event.endDate
+                                ? `${format(new Date(event.startDate), "HH:mm")} – ${format(new Date(event.endDate), "HH:mm")}`
+                                : format(new Date(event.startDate), "HH:mm")}
                           </div>
                         </div>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               ) : (
                 <EmptyState

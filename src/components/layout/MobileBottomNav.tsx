@@ -49,7 +49,7 @@ export function MobileBottomNav({
     },
     {
       href: "/lembur",
-      label: "Lembur",
+      label: "Penugasan",
       icon: Timer,
       show: canSee("lembur:view"),
     },

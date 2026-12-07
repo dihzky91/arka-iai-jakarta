@@ -41,7 +41,82 @@ export function PenilaianTable({ data, total, periodes }: PenilaianTableProps) {
         Total: {total} penilaian
       </div>
 
-      <div>
+      {/* Mobile Card List */}
+      <div className="space-y-3 md:hidden">
+        {data.length === 0 ? (
+          <div className="rounded-xl border border-dashed py-8 text-center text-sm text-muted-foreground">
+            Belum ada data penilaian.
+          </div>
+        ) : (
+          data.map((row) => (
+            <button
+              key={row.id}
+              type="button"
+              onClick={() => router.push(`/penilaian-kinerja/${row.id}`)}
+              className="w-full space-y-2.5 rounded-2xl border border-border/60 bg-card p-4 text-left shadow-xs transition hover:border-primary/40 active:scale-[0.99]"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold text-foreground">
+                    {row.namaKaryawan}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    {[row.jabatan, row.divisiNama].filter(Boolean).join(" · ") ||
+                      "-"}
+                  </p>
+                </div>
+                <Badge
+                  variant={STATUS_VARIANTS[row.status] ?? "outline"}
+                  className="shrink-0"
+                >
+                  {STATUS_LABELS[row.status] ?? row.status}
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 rounded-xl bg-muted/35 p-2.5 text-center">
+                <div>
+                  <p className="text-[10px] uppercase text-muted-foreground">
+                    Tugas
+                  </p>
+                  <p className="font-mono text-sm font-medium">
+                    {row.totalNilaiTugas
+                      ? parseFloat(row.totalNilaiTugas).toFixed(1)
+                      : "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase text-muted-foreground">
+                    Perilaku
+                  </p>
+                  <p className="font-mono text-sm font-medium">
+                    {row.totalNilaiPerilaku
+                      ? parseFloat(row.totalNilaiPerilaku).toFixed(1)
+                      : "-"}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase text-muted-foreground">
+                    Akhir
+                  </p>
+                  <p className="font-mono text-sm font-bold text-primary">
+                    {row.nilaiAkhir
+                      ? parseFloat(row.nilaiAkhir).toFixed(1)
+                      : "-"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>{row.periodeNama}</span>
+                <span>Penilai: {row.namaPenilai}</span>
+              </div>
+            </button>
+          ))
+        )}
+      </div>
+
+      {/* Desktop Table */}
+      <div className="hidden overflow-x-auto rounded-xl border border-border/60 md:block">
         <Table>
           <TableHeader>
             <TableRow>

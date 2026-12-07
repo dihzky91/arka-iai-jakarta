@@ -2,6 +2,7 @@
 
 import { db } from "@/server/db";
 import { calendarEvents, type CalendarEvent, disposisi, suratKeluar, jadwalUjian, kelasUjian, penugasanPengawas, pengawas, adminJaga, jadwalAdminJaga as jadwalAdminJagaTable } from "@/server/db/schema";
+import { getEffectivePengawasInfoMap } from "@/server/lib/pengawas-name";
 import { eq, and, gte, lte, desc, or, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { parseIsoDateTimeInJakarta } from "@/lib/utils";
@@ -310,6 +311,7 @@ export async function syncPenugasanPengawasEvent(
   tanggalUjian: string,
   jamMulai: string,
   jamSelesai: string,
+  userId?: string | null,
 ): Promise<void> {
   const title = `Pengawas: ${pengawasNama} — ${mataPelajaran.join(", ")}`;
   const startDate = parseIsoDateTimeInJakarta(tanggalUjian, jamMulai);
@@ -328,7 +330,15 @@ export async function syncPenugasanPengawasEvent(
   if (existing[0]) {
     await db
       .update(calendarEvents)
-      .set({ title, startDate, endDate, updatedAt: new Date() })
+      .set({
+        title,
+        description: `Kelas: ${namaKelas}`,
+        startDate,
+        endDate,
+        userId: userId ?? null,
+        isPublic: true,
+        updatedAt: new Date(),
+      })
       .where(eq(calendarEvents.id, existing[0].id));
   } else {
     await createCalendarEvent({
@@ -340,6 +350,7 @@ export async function syncPenugasanPengawasEvent(
       startDate,
       endDate,
       allDay: false,
+      userId: userId ?? undefined,
       isPublic: true,
     });
   }
@@ -361,6 +372,7 @@ export async function syncAdminJagaEvent(
   tanggalUjian: string,
   jamMulai: string,
   jamSelesai: string,
+  userId?: string | null,
 ): Promise<void> {
   const title = `Admin Jaga: ${pengawasNama} — ${mataPelajaran.join(", ")}`;
   const startDate = parseIsoDateTimeInJakarta(tanggalUjian, jamMulai);
@@ -379,7 +391,15 @@ export async function syncAdminJagaEvent(
   if (existing[0]) {
     await db
       .update(calendarEvents)
-      .set({ title, startDate, endDate, updatedAt: new Date() })
+      .set({
+        title,
+        description: `Kelas: ${namaKelas}`,
+        startDate,
+        endDate,
+        userId: userId ?? null,
+        isPublic: true,
+        updatedAt: new Date(),
+      })
       .where(eq(calendarEvents.id, existing[0].id));
   } else {
     await createCalendarEvent({
@@ -391,6 +411,7 @@ export async function syncAdminJagaEvent(
       startDate,
       endDate,
       allDay: false,
+      userId: userId ?? undefined,
       isPublic: true,
     });
   }
@@ -412,6 +433,7 @@ export async function syncJadwalAdminJagaEvent(
   jamMulai: string | null,
   jamSelesai: string | null,
   materi: string,
+  userId?: string | null,
 ): Promise<void> {
   const title = `Admin Jaga: ${pengawasNama} — ${materi}`;
   const startDate = parseIsoDateTimeInJakarta(tanggal, jamMulai ?? "17:15");
@@ -430,7 +452,15 @@ export async function syncJadwalAdminJagaEvent(
   if (existing[0]) {
     await db
       .update(calendarEvents)
-      .set({ title, startDate, endDate, updatedAt: new Date() })
+      .set({
+        title,
+        description: `Kelas: ${kelasNama}`,
+        startDate,
+        endDate,
+        userId: userId ?? null,
+        isPublic: true,
+        updatedAt: new Date(),
+      })
       .where(eq(calendarEvents.id, existing[0].id));
   } else {
     await createCalendarEvent({
@@ -442,6 +472,7 @@ export async function syncJadwalAdminJagaEvent(
       startDate,
       endDate,
       allDay: false,
+      userId: userId ?? undefined,
       isPublic: true,
     });
   }
@@ -494,11 +525,8 @@ export async function backfillCalendarEvents(): Promise<void> {
       .where(eq(penugasanPengawas.ujianId, ujian.id));
 
     const pengawasIds = penugasans.map((p) => p.pengawasId);
-    const pengawasList = pengawasIds.length > 0
-      ? await db.select({ id: pengawas.id, nama: pengawas.nama }).from(pengawas).where(inArray(pengawas.id, pengawasIds))
-      : [];
-    const pengawasMap = new Map(pengawasList.map((p) => [p.id, p.nama]));
-    const pengawasNama = pengawasList.map((p) => p.nama);
+    const pengawasInfoMap = await getEffectivePengawasInfoMap(pengawasIds);
+    const pengawasNama = pengawasIds.map((pid) => pengawasInfoMap.get(pid)?.nama ?? "");
 
     const adminJagas = await db
       .select({ id: adminJaga.id, pengawasId: adminJaga.pengawasId })
@@ -506,20 +534,37 @@ export async function backfillCalendarEvents(): Promise<void> {
       .where(eq(adminJaga.ujianId, ujian.id));
 
     const adminJagaIds = adminJagas.map((a) => a.pengawasId);
-    const adminJagaList = adminJagaIds.length > 0
-      ? await db.select({ id: pengawas.id, nama: pengawas.nama }).from(pengawas).where(inArray(pengawas.id, adminJagaIds))
-      : [];
-    const adminJagaMap = new Map(adminJagaList.map((a) => [a.id, a.nama]));
-    const adminJagaNama = adminJagaList.map((a) => a.nama);
+    const adminJagaInfoMap = await getEffectivePengawasInfoMap(adminJagaIds);
+    const adminJagaNama = adminJagaIds.map((aid) => adminJagaInfoMap.get(aid)?.nama ?? "");
 
     await syncUjianEvent(ujian.id, ujian.mataPelajaran, namaKelas, ujian.tanggalUjian, ujian.jamMulai, ujian.jamSelesai, ujian.catatan, pengawasNama, adminJagaNama);
 
     for (const p of penugasans) {
-      await syncPenugasanPengawasEvent(p.id, pengawasMap.get(p.pengawasId) ?? "", ujian.mataPelajaran, namaKelas, ujian.tanggalUjian, ujian.jamMulai, ujian.jamSelesai);
+      const info = pengawasInfoMap.get(p.pengawasId);
+      await syncPenugasanPengawasEvent(
+        p.id,
+        info?.nama ?? "",
+        ujian.mataPelajaran,
+        namaKelas,
+        ujian.tanggalUjian,
+        ujian.jamMulai,
+        ujian.jamSelesai,
+        info?.userId,
+      );
     }
 
     for (const a of adminJagas) {
-      await syncAdminJagaEvent(a.id, adminJagaMap.get(a.pengawasId) ?? "", ujian.mataPelajaran, namaKelas, ujian.tanggalUjian, ujian.jamMulai, ujian.jamSelesai);
+      const info = adminJagaInfoMap.get(a.pengawasId);
+      await syncAdminJagaEvent(
+        a.id,
+        info?.nama ?? "",
+        ujian.mataPelajaran,
+        namaKelas,
+        ujian.tanggalUjian,
+        ujian.jamMulai,
+        ujian.jamSelesai,
+        info?.userId,
+      );
     }
   }
 
@@ -541,16 +586,25 @@ export async function backfillCalendarEvents(): Promise<void> {
     ? await db.select({ id: kelasUjian.id, namaKelas: kelasUjian.namaKelas }).from(kelasUjian).where(inArray(kelasUjian.id, jajKelasIds))
     : [];
   const jajKelasMap = new Map(jajKelasMapArr.map((k) => [k.id, k.namaKelas]));
+  const jajPengawasInfoMap = await getEffectivePengawasInfoMap(
+    allJadwalAdminJaga.map((j) => j.pengawasId),
+  );
 
   for (const j of allJadwalAdminJaga) {
-    const [jajPengawas] = await db
-      .select({ nama: pengawas.nama })
-      .from(pengawas)
-      .where(eq(pengawas.id, j.pengawasId));
+    const info = jajPengawasInfoMap.get(j.pengawasId);
     const jajNamaKelas = jajKelasMap.get(j.kelasId) ?? "";
 
-    if (jajPengawas) {
-      await syncJadwalAdminJagaEvent(j.id, jajPengawas.nama, jajNamaKelas, j.tanggal, j.jamMulai, j.jamSelesai, j.materi);
+    if (info) {
+      await syncJadwalAdminJagaEvent(
+        j.id,
+        info.nama,
+        jajNamaKelas,
+        j.tanggal,
+        j.jamMulai,
+        j.jamSelesai,
+        j.materi,
+        info.userId,
+      );
     }
   }
 }

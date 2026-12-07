@@ -165,8 +165,8 @@ export function PegawaiManager({
   }
 
   return (
-    <div className="space-y-6">
-      <section className="grid gap-4 xl:grid-cols-4">
+    <div className="min-w-0 space-y-6">
+      <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <SummaryCard label="Total Pegawai" value={String(initialData.length)} hint="Data akun pegawai yang tercatat" />
         <SummaryCard
           label="Pegawai Aktif"
@@ -185,12 +185,15 @@ export function PegawaiManager({
         />
       </section>
 
-      <section className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
-        <Card className="gap-0 overflow-hidden rounded-[24px]">
+      <section className="grid min-w-0 gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+        <Card className="min-w-0 gap-0 overflow-hidden rounded-[24px]">
           <CardContent className="px-0 pt-5">
-            <div className="mb-3 flex flex-col gap-4 px-6 sm:flex-row sm:items-center sm:justify-between">
+            <div className="mb-3 flex flex-col gap-3 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
               {canManage ? (
-                <Button onClick={() => setFormState({ open: true, mode: "create" })}>
+                <Button
+                  className="w-full sm:w-auto"
+                  onClick={() => setFormState({ open: true, mode: "create" })}
+                >
                   <Plus className="h-4 w-4" />
                   Tambah Pegawai
                 </Button>
@@ -199,7 +202,7 @@ export function PegawaiManager({
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Cari nama, email, jabatan, atau divisi..."
-                className="max-w-md"
+                className="w-full sm:max-w-md"
               />
             </div>
             <div className="divide-y divide-border/60">
@@ -274,28 +277,28 @@ export function PegawaiManager({
         </Card>
 
         {selected ? (
-          <Card className="rounded-[24px]">
+          <Card className="min-w-0 overflow-hidden rounded-[24px]">
             <CardHeader className="border-b border-border/60">
               <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-                <div>
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <CardTitle>{selected.namaLengkap}</CardTitle>
+                    <CardTitle className="break-words">{selected.namaLengkap}</CardTitle>
                     <Badge>{selected.role ?? "staff"}</Badge>
                     <Badge variant="outline">{selected.jenisPegawai ?? "Tetap"}</Badge>
                   </div>
-                  <CardDescription className="mt-2">
+                  <CardDescription className="mt-2 break-all">
                     {selected.email} · {selected.divisiNama ?? "Tanpa divisi"}
                   </CardDescription>
                 </div>
-                <div className="grid gap-2 text-sm text-muted-foreground">
+                <div className="grid gap-1 text-xs text-muted-foreground sm:text-sm">
                   <span>Tanggal masuk: {selected.tanggalMasuk ? formatTanggal(selected.tanggalMasuk) : "-"}</span>
                   <span>Biodata terakhir: {selected.biodata ? formatTanggal(selected.biodataUpdatedAt) : "Belum diisi"}</span>
                 </div>
               </div>
             </CardHeader>
-            <CardContent>
-              <Tabs defaultValue="biodata" className="gap-6">
-                <div className="-mx-6 overflow-x-auto px-6 pb-px">
+            <CardContent className="min-w-0">
+              <Tabs defaultValue="biodata" className="min-w-0 gap-6">
+                <div className="-mx-4 overflow-x-auto px-4 pb-1 sm:-mx-6 sm:px-6">
                   <TabsList variant="line" className="h-auto w-max min-w-full flex-nowrap justify-start gap-2 rounded-none p-0">
                     {DETAIL_TABS.map((tab) => (
                       <TabsTrigger key={tab.value} value={tab.value} className="shrink-0 rounded-full border border-border/60 bg-background px-4 py-2 transition-colors hover:bg-muted/40 data-[state=active]:border-primary data-[state=active]:bg-primary/5">
@@ -476,11 +479,11 @@ export function PegawaiManager({
 
 function SummaryCard({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
-    <Card className="rounded-[24px] py-5">
-      <CardContent className="space-y-2">
-        <p className="text-xs font-normal tracking-[0.2em] text-muted-foreground uppercase">{label}</p>
-        <p className="text-3xl font-medium text-foreground">{value}</p>
-        <p className="text-sm text-muted-foreground">{hint}</p>
+    <Card className="min-w-0 rounded-[20px] py-4 sm:rounded-[24px] sm:py-5">
+      <CardContent className="space-y-1.5 px-4 sm:space-y-2 sm:px-6">
+        <p className="text-[10px] font-medium tracking-[0.12em] text-muted-foreground uppercase sm:text-xs sm:tracking-[0.2em]">{label}</p>
+        <p className="text-2xl font-semibold text-foreground sm:text-3xl sm:font-medium">{value}</p>
+        <p className="text-xs leading-snug text-muted-foreground sm:text-sm">{hint}</p>
       </CardContent>
     </Card>
   );

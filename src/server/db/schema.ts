@@ -616,6 +616,9 @@ export const systemSettings = pgTable("system_settings", {
   prefixOrganisasi: varchar("prefix_organisasi", { length: 80 })
     .notNull()
     .default("IAI-DKIJKT"),
+  penugasanPicUserId: text("penugasan_pic_user_id").references(() => users.id, {
+    onDelete: "set null",
+  }),
   updatedAt: timestamp("updated_at").defaultNow(),
   updatedBy: text("updated_by").references(() => users.id),
 });
@@ -2734,6 +2737,35 @@ export const statusLemburEnum = pgEnum("status_lembur", [
   "dibatalkan",
 ]);
 
+export const jenisPenugasanEnum = pgEnum("jenis_penugasan", [
+  "pengawas_ujian",
+  "admin_jaga",
+  "lainnya",
+]);
+
+export const statusPenugasanEnum = pgEnum("status_penugasan", [
+  "menunggu_pic",
+  "perlu_koreksi",
+  "menunggu_hrd",
+  "direkap",
+  "dibatalkan",
+]);
+
+export type PenugasanRiwayatItem = {
+  waktu: string;
+  aktorId: string;
+  aktorNama: string;
+  aksi:
+    | "diajukan"
+    | "dikoreksi_ulang"
+    | "minta_koreksi"
+    | "diteruskan_hrd"
+    | "direkap_hrd"
+    | "dibatalkan"
+    | "pic_dialihkan";
+  catatan?: string | null;
+};
+
 export const jenisCutiEnum = pgEnum("jenis_cuti", [
   "tahunan",
   "kompensasi",
@@ -2956,6 +2988,77 @@ export const pengajuanLembur = pgTable(
     idxLemburUserId: index("idx_lembur_user_id").on(t.userId),
     idxLemburStatus: index("idx_lembur_status").on(t.status),
     idxLemburTanggal: index("idx_lembur_tanggal").on(t.tanggal),
+  }),
+);
+
+// ─── PENGAJUAN PENUGASAN (PENGAWAS UJIAN / ADMIN JAGA / LAINNYA) ─────────────
+
+export const pengajuanPenugasan = pgTable(
+  "pengajuan_penugasan",
+  {
+    id: text("id").primaryKey(),
+    kode: varchar("kode", { length: 40 }).notNull().unique(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    jenis: jenisPenugasanEnum("jenis").notNull(),
+    sumberJadwal: varchar("sumber_jadwal", { length: 30 })
+      .notNull()
+      .default("manual"),
+    sumberJadwalId: text("sumber_jadwal_id"),
+    program: varchar("program", { length: 100 }),
+    namaKelas: varchar("nama_kelas", { length: 200 }),
+    judulKegiatan: varchar("judul_kegiatan", { length: 255 }).notNull(),
+    tanggal: date("tanggal").notNull(),
+    jamMulai: varchar("jam_mulai", { length: 5 }).notNull(),
+    jamSelesai: varchar("jam_selesai", { length: 5 }).notNull(),
+    durasiMenit: integer("durasi_menit").notNull(),
+    lokasi: varchar("lokasi", { length: 200 }),
+    isTukarJadwal: boolean("is_tukar_jadwal").default(false).notNull(),
+    penggantiDariNama: varchar("pengganti_dari_nama", { length: 200 }),
+    keterangan: text("keterangan"),
+    status: statusPenugasanEnum("status").notNull().default("menunggu_pic"),
+    picUserId: text("pic_user_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    picReviewedBy: text("pic_reviewed_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    picReviewedAt: timestamp("pic_reviewed_at", { withTimezone: true }),
+    picCatatan: text("pic_catatan"),
+    koreksiCatatan: text("koreksi_catatan"),
+    koreksiOleh: text("koreksi_oleh").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    koreksiAt: timestamp("koreksi_at", { withTimezone: true }),
+    revisiCount: integer("revisi_count").default(0).notNull(),
+    hrdApprovedBy: text("hrd_approved_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    hrdApprovedAt: timestamp("hrd_approved_at", { withTimezone: true }),
+    hrdCatatan: text("hrd_catatan"),
+    riwayat: jsonb("riwayat")
+      .$type<PenugasanRiwayatItem[]>()
+      .default([])
+      .notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => ({
+    idxPenugasanUserId: index("idx_pengajuan_penugasan_user_id").on(t.userId),
+    idxPenugasanPicUserId: index("idx_pengajuan_penugasan_pic_user_id").on(
+      t.picUserId,
+    ),
+    idxPenugasanStatus: index("idx_pengajuan_penugasan_status").on(t.status),
+    idxPenugasanTanggal: index("idx_pengajuan_penugasan_tanggal").on(t.tanggal),
+    idxPenugasanSumber: index("idx_pengajuan_penugasan_sumber").on(
+      t.sumberJadwal,
+      t.sumberJadwalId,
+    ),
   }),
 );
 
@@ -3206,6 +3309,8 @@ export type AbsensiConfig = typeof absensiConfig.$inferSelect;
 export type NewAbsensiConfig = typeof absensiConfig.$inferInsert;
 export type PengajuanLembur = typeof pengajuanLembur.$inferSelect;
 export type NewPengajuanLembur = typeof pengajuanLembur.$inferInsert;
+export type PengajuanPenugasan = typeof pengajuanPenugasan.$inferSelect;
+export type NewPengajuanPenugasan = typeof pengajuanPenugasan.$inferInsert;
 
 // ─── TYPE EXPORTS (Saldo Cuti) ────────────────────────────────────────────────
 

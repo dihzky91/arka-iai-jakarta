@@ -118,8 +118,8 @@ export function DataTable<TData, TValue>({
       <div
         className={
           renderMobileCard
-            ? "hidden overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm md:block"
-            : "overflow-hidden rounded-xl border border-border/60 bg-card shadow-sm"
+            ? "hidden overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm md:block"
+            : "overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm"
         }
       >
         <Table className="min-w-[42rem]">

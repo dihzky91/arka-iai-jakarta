@@ -6,28 +6,40 @@ import {
   getLemburSummary,
   listPengajuanLembur,
 } from "@/server/actions/lembur";
+import {
+  getPenugasanPicConfig,
+  listPengajuanPenugasan,
+} from "@/server/actions/penugasan";
 
 export const metadata: Metadata = {
-  title: "Pengajuan Lembur | ARKA",
+  title: "Penugasan | ARKA",
 };
 
 export default async function Page() {
   const session = await requireSession();
-  const [{ rows, isApprover }, summary] = await Promise.all([
+  const [lemburRes, summary, penugasanRes, picConfig] = await Promise.all([
     listPengajuanLembur({ scope: "all" }),
     getLemburSummary(),
+    listPengajuanPenugasan(),
+    getPenugasanPicConfig(),
   ]);
 
   return (
     <PageWrapper
-      title="Pengajuan Lembur"
-      description="Ajukan jam lembur, proses persetujuan, dan rekap lembur bulanan."
+      title="Penugasan"
+      description="Ajukan lembur maupun penugasan (pengawas ujian, admin jaga, dan kegiatan lainnya), verifikasi PIC, serta rekap bulanan HRD."
     >
       <LemburManager
         currentUserId={session.user.id}
-        initialRows={rows}
-        initialIsApprover={isApprover}
+        currentUserName={session.user.name}
+        initialRows={lemburRes.rows}
+        initialIsApprover={lemburRes.isApprover}
         initialSummary={summary}
+        initialPenugasanRows={penugasanRes.rows}
+        initialIsPic={penugasanRes.isPic}
+        initialIsSuperAdmin={penugasanRes.isSuperAdmin}
+        initialPic={picConfig.pic}
+        orgMeta={picConfig.org}
       />
     </PageWrapper>
   );

@@ -188,6 +188,14 @@ export function getNotificationTargetUrl(
       return `/pengumuman?open=${encodeURIComponent(entitasId)}`;
     case "weekend_briefing":
       return `/jadwal-ujian/catatan-weekend?weekend=${encodeURIComponent(entitasId)}`;
+    case "jadwal_ujian":
+      return `/jadwal-ujian/${entitasId}`;
+    case "jadwal_admin_jaga":
+      return "/jadwal-ujian/admin-jaga";
+    case "kalender":
+      return "/kalender";
+    case "pengajuan_penugasan":
+      return `/lembur?highlight=${encodeURIComponent(entitasId)}`;
     case "pengajuan_cuti":
       if (type === "cuti_approval") {
         return `/cuti?tab=approval&highlight=${encodeURIComponent(entitasId)}`;

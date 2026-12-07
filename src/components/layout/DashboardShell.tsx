@@ -81,7 +81,7 @@ export function DashboardShell({
       />
       {/* Inset Workspace Frame */}
       <div className="flex min-h-screen min-w-0 flex-1 flex-col lg:py-2.5 lg:pr-2.5">
-        <div className="flex min-h-0 flex-1 flex-col bg-background lg:overflow-clip lg:rounded-2xl lg:border lg:border-border/80 lg:shadow-[0_2px_16px_-4px_rgba(15,23,42,0.08)]">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip bg-background lg:overflow-clip lg:rounded-2xl lg:border lg:border-border/80 lg:shadow-[0_2px_16px_-4px_rgba(15,23,42,0.08)]">
           <Header
             userName={userName}
             userId={userId}
@@ -94,7 +94,7 @@ export function DashboardShell({
           <main
             id="konten-utama"
             tabIndex={-1}
-            className="flex-1 bg-linear-to-b from-background via-muted/25 to-background px-4 pt-5 pb-24 outline-none sm:px-5 sm:pt-6 lg:px-6 lg:pb-6"
+            className="min-w-0 flex-1 overflow-x-clip bg-linear-to-b from-background via-muted/25 to-background px-4 pt-5 pb-24 outline-none sm:px-5 sm:pt-6 lg:px-6 lg:pb-6"
           >
             {children}
           </main>

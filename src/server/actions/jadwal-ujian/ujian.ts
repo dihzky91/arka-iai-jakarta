@@ -8,7 +8,8 @@ import { getTodayIsoInJakarta } from "@/lib/utils";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
-import { getEffectivePengawasNameMap } from "@/server/lib/pengawas-name";
+import { getEffectivePengawasInfoMap } from "@/server/lib/pengawas-name";
+import { notifyPenugasanPengawas } from "@/server/actions/notifications";
 import {
   jadwalUjian,
   kelasUjian,
@@ -431,18 +432,18 @@ export async function createUjian(data: UjianCreateInput & { pengawasIds?: strin
     },
   });
 
-  // Sync to calendar
+  // Sync to calendar & notify linked users
   const [kelas] = await db
     .select({ namaKelas: kelasUjian.namaKelas })
     .from(kelasUjian)
     .where(eq(kelasUjian.id, parsed.kelasId));
   const namaKelas = kelas?.namaKelas ?? "";
 
-  const pengawasMap = await getEffectivePengawasNameMap(pengawasIds);
-  const pengawasNama = pengawasIds.map((id) => pengawasMap.get(id) ?? "");
+  const pengawasInfoMap = await getEffectivePengawasInfoMap(pengawasIds);
+  const pengawasNama = pengawasIds.map((pgId) => pengawasInfoMap.get(pgId)?.nama ?? "");
 
-  const adminJagaMap = await getEffectivePengawasNameMap(adminJagaIds);
-  const adminJagaNama = adminJagaIds.map((id) => adminJagaMap.get(id) ?? "");
+  const adminJagaInfoMap = await getEffectivePengawasInfoMap(adminJagaIds);
+  const adminJagaNama = adminJagaIds.map((ajId) => adminJagaInfoMap.get(ajId)?.nama ?? "");
 
   await syncUjianEvent(id, parsed.mataPelajaran, namaKelas, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai, parsed.catatan ?? null, pengawasNama, adminJagaNama);
 
@@ -451,7 +452,31 @@ export async function createUjian(data: UjianCreateInput & { pengawasIds?: strin
     .from(penugasanPengawas)
     .where(eq(penugasanPengawas.ujianId, id));
   for (const p of insertedPenugasan) {
-    await syncPenugasanPengawasEvent(p.id, pengawasMap.get(p.pengawasId) ?? "", parsed.mataPelajaran, namaKelas, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai);
+    const info = pengawasInfoMap.get(p.pengawasId);
+    await syncPenugasanPengawasEvent(
+      p.id,
+      info?.nama ?? "",
+      parsed.mataPelajaran,
+      namaKelas,
+      parsed.tanggalUjian,
+      parsed.jamMulai,
+      parsed.jamSelesai,
+      info?.userId,
+    );
+    if (info?.userId) {
+      await notifyPenugasanPengawas({
+        userId: info.userId,
+        action: "assigned",
+        role: "pengawas",
+        mataPelajaran: parsed.mataPelajaran,
+        namaKelas,
+        tanggal: parsed.tanggalUjian,
+        jamMulai: parsed.jamMulai,
+        jamSelesai: parsed.jamSelesai,
+        entitasType: "jadwal_ujian",
+        entitasId: id,
+      });
+    }
   }
 
   const insertedAdminJaga = await db
@@ -459,7 +484,31 @@ export async function createUjian(data: UjianCreateInput & { pengawasIds?: strin
     .from(adminJaga)
     .where(eq(adminJaga.ujianId, id));
   for (const a of insertedAdminJaga) {
-    await syncAdminJagaEvent(a.id, adminJagaMap.get(a.pengawasId) ?? "", parsed.mataPelajaran, namaKelas, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai);
+    const info = adminJagaInfoMap.get(a.pengawasId);
+    await syncAdminJagaEvent(
+      a.id,
+      info?.nama ?? "",
+      parsed.mataPelajaran,
+      namaKelas,
+      parsed.tanggalUjian,
+      parsed.jamMulai,
+      parsed.jamSelesai,
+      info?.userId,
+    );
+    if (info?.userId) {
+      await notifyPenugasanPengawas({
+        userId: info.userId,
+        action: "assigned",
+        role: "admin_jaga",
+        mataPelajaran: parsed.mataPelajaran,
+        namaKelas,
+        tanggal: parsed.tanggalUjian,
+        jamMulai: parsed.jamMulai,
+        jamSelesai: parsed.jamSelesai,
+        entitasType: "jadwal_ujian",
+        entitasId: id,
+      });
+    }
   }
 
   revalidatePath("/jadwal-ujian");
@@ -508,7 +557,23 @@ export async function updateUjian(data: UjianUpdateInput & { pengawasIds?: strin
   if (!row) return { ok: false as const, error: "Jadwal ujian tidak ditemukan." };
 
   const konflikIds: string[] = [];
+  let addedPengawasIds: string[] = [];
+  let removedPengawasIds: string[] = [];
   if (data.pengawasIds !== undefined) {
+    const prevPenugasan = await db
+      .select({ id: penugasanPengawas.id, pengawasId: penugasanPengawas.pengawasId })
+      .from(penugasanPengawas)
+      .where(eq(penugasanPengawas.ujianId, parsed.id));
+    const prevSet = new Set(prevPenugasan.map((p) => p.pengawasId));
+    const nextSet = new Set(data.pengawasIds);
+    addedPengawasIds = data.pengawasIds.filter((pgId) => !prevSet.has(pgId));
+    removedPengawasIds = prevPenugasan
+      .map((p) => p.pengawasId)
+      .filter((pgId) => !nextSet.has(pgId));
+
+    for (const prev of prevPenugasan) {
+      await removePenugasanPengawasEvent(prev.id);
+    }
     await db.delete(penugasanPengawas).where(eq(penugasanPengawas.ujianId, parsed.id));
     if (data.pengawasIds.length > 0) {
       const konflikMap = await buildKonflikMap(data.pengawasIds, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai, parsed.id);
@@ -525,8 +590,24 @@ export async function updateUjian(data: UjianUpdateInput & { pengawasIds?: strin
   }
 
   const konflikAdminJagaIds: string[] = [];
+  let addedAdminJagaIds: string[] = [];
+  let removedAdminJagaIds: string[] = [];
   if (data.adminJagaIds !== undefined) {
     const adminJagaIds = [...new Set(data.adminJagaIds)];
+    const prevAdminJaga = await db
+      .select({ id: adminJaga.id, pengawasId: adminJaga.pengawasId })
+      .from(adminJaga)
+      .where(eq(adminJaga.ujianId, parsed.id));
+    const prevAjSet = new Set(prevAdminJaga.map((a) => a.pengawasId));
+    const nextAjSet = new Set(adminJagaIds);
+    addedAdminJagaIds = adminJagaIds.filter((pgId) => !prevAjSet.has(pgId));
+    removedAdminJagaIds = prevAdminJaga
+      .map((a) => a.pengawasId)
+      .filter((pgId) => !nextAjSet.has(pgId));
+
+    for (const prev of prevAdminJaga) {
+      await removeAdminJagaEvent(prev.id);
+    }
     await db.delete(adminJaga).where(eq(adminJaga.ujianId, parsed.id));
     if (adminJagaIds.length > 0) {
       const konflikMap = await buildAdminJagaKonflikMap(adminJagaIds, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai, parsed.id);
@@ -555,7 +636,7 @@ export async function updateUjian(data: UjianUpdateInput & { pengawasIds?: strin
     },
   });
 
-  // Sync to calendar
+  // Sync to calendar & notify added/removed pengawas
   const [kelas] = await db
     .select({ namaKelas: kelasUjian.namaKelas })
     .from(kelasUjian)
@@ -567,24 +648,119 @@ export async function updateUjian(data: UjianUpdateInput & { pengawasIds?: strin
     .from(penugasanPengawas)
     .where(eq(penugasanPengawas.ujianId, parsed.id));
   const ppIds = currentPenugasan.map((p) => p.pengawasId);
-  const ppMap = await getEffectivePengawasNameMap(ppIds);
-  const ppNama = ppIds.map((id) => ppMap.get(id) ?? "");
+  const ppInfoMap = await getEffectivePengawasInfoMap([
+    ...ppIds,
+    ...removedPengawasIds,
+  ]);
+  const ppNama = ppIds.map((pgId) => ppInfoMap.get(pgId)?.nama ?? "");
 
   const currentAdminJaga = await db
     .select({ id: adminJaga.id, pengawasId: adminJaga.pengawasId })
     .from(adminJaga)
     .where(eq(adminJaga.ujianId, parsed.id));
   const ajIds = currentAdminJaga.map((a) => a.pengawasId);
-  const ajMap = await getEffectivePengawasNameMap(ajIds);
-  const ajNama = ajIds.map((id) => ajMap.get(id) ?? "");
+  const ajInfoMap = await getEffectivePengawasInfoMap([
+    ...ajIds,
+    ...removedAdminJagaIds,
+  ]);
+  const ajNama = ajIds.map((ajId) => ajInfoMap.get(ajId)?.nama ?? "");
 
   await syncUjianEvent(parsed.id, parsed.mataPelajaran, namaKelas, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai, parsed.catatan ?? null, ppNama, ajNama);
 
   for (const p of currentPenugasan) {
-    await syncPenugasanPengawasEvent(p.id, ppMap.get(p.pengawasId) ?? "", parsed.mataPelajaran, namaKelas, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai);
+    const info = ppInfoMap.get(p.pengawasId);
+    await syncPenugasanPengawasEvent(
+      p.id,
+      info?.nama ?? "",
+      parsed.mataPelajaran,
+      namaKelas,
+      parsed.tanggalUjian,
+      parsed.jamMulai,
+      parsed.jamSelesai,
+      info?.userId,
+    );
   }
   for (const a of currentAdminJaga) {
-    await syncAdminJagaEvent(a.id, ajMap.get(a.pengawasId) ?? "", parsed.mataPelajaran, namaKelas, parsed.tanggalUjian, parsed.jamMulai, parsed.jamSelesai);
+    const info = ajInfoMap.get(a.pengawasId);
+    await syncAdminJagaEvent(
+      a.id,
+      info?.nama ?? "",
+      parsed.mataPelajaran,
+      namaKelas,
+      parsed.tanggalUjian,
+      parsed.jamMulai,
+      parsed.jamSelesai,
+      info?.userId,
+    );
+  }
+
+  for (const pgId of addedPengawasIds) {
+    const info = ppInfoMap.get(pgId);
+    if (info?.userId) {
+      await notifyPenugasanPengawas({
+        userId: info.userId,
+        action: "assigned",
+        role: "pengawas",
+        mataPelajaran: parsed.mataPelajaran,
+        namaKelas,
+        tanggal: parsed.tanggalUjian,
+        jamMulai: parsed.jamMulai,
+        jamSelesai: parsed.jamSelesai,
+        entitasType: "jadwal_ujian",
+        entitasId: parsed.id,
+      });
+    }
+  }
+  for (const pgId of removedPengawasIds) {
+    const info = ppInfoMap.get(pgId);
+    if (info?.userId) {
+      await notifyPenugasanPengawas({
+        userId: info.userId,
+        action: "unassigned",
+        role: "pengawas",
+        mataPelajaran: parsed.mataPelajaran,
+        namaKelas,
+        tanggal: parsed.tanggalUjian,
+        jamMulai: parsed.jamMulai,
+        jamSelesai: parsed.jamSelesai,
+        entitasType: "jadwal_ujian",
+        entitasId: parsed.id,
+      });
+    }
+  }
+  for (const ajId of addedAdminJagaIds) {
+    const info = ajInfoMap.get(ajId);
+    if (info?.userId) {
+      await notifyPenugasanPengawas({
+        userId: info.userId,
+        action: "assigned",
+        role: "admin_jaga",
+        mataPelajaran: parsed.mataPelajaran,
+        namaKelas,
+        tanggal: parsed.tanggalUjian,
+        jamMulai: parsed.jamMulai,
+        jamSelesai: parsed.jamSelesai,
+        entitasType: "jadwal_ujian",
+        entitasId: parsed.id,
+      });
+    }
+  }
+  for (const ajId of removedAdminJagaIds) {
+    const info = ajInfoMap.get(ajId);
+    if (info?.userId) {
+      await notifyPenugasanPengawas({
+        userId: info.userId,
+        action: "unassigned",
+        role: "admin_jaga",
+        mataPelajaran: parsed.mataPelajaran,
+        namaKelas,
+        tanggal: parsed.tanggalUjian,
+        jamMulai: parsed.jamMulai,
+        jamSelesai: parsed.jamSelesai,
+        entitasType: "jadwal_ujian",
+        entitasId: parsed.id,
+      });
+    }
   }
 
   revalidatePath("/jadwal-ujian");

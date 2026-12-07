@@ -20,7 +20,7 @@ import {
   syncJadwalAdminJagaEvent,
   syncPenugasanPengawasEvent,
 } from "@/server/actions/calendar";
-import { getEffectivePengawasName } from "@/server/lib/pengawas-name";
+import { getEffectivePengawasInfo } from "@/server/lib/pengawas-name";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 import {
   pengawasCreateSchema,
@@ -190,8 +190,9 @@ export async function deletePengawas(id: string) {
 // ─── SINKRONISASI NAMA KE EVENT KALENDER ────────────────────────────────────
 
 async function resyncPengawasCalendarEvents(pengawasId: string) {
-  const nama = await getEffectivePengawasName(pengawasId);
-  if (!nama) return;
+  const info = await getEffectivePengawasInfo(pengawasId);
+  if (!info) return;
+  const { nama, userId } = info;
 
   const penugasanRows = await db
     .select({
@@ -216,6 +217,7 @@ async function resyncPengawasCalendarEvents(pengawasId: string) {
       row.tanggalUjian,
       row.jamMulai ?? "",
       row.jamSelesai ?? "",
+      userId,
     );
   }
 
@@ -242,6 +244,7 @@ async function resyncPengawasCalendarEvents(pengawasId: string) {
       row.tanggalUjian,
       row.jamMulai ?? "",
       row.jamSelesai ?? "",
+      userId,
     );
   }
 
@@ -266,6 +269,7 @@ async function resyncPengawasCalendarEvents(pengawasId: string) {
       row.jamMulai,
       row.jamSelesai,
       row.materi,
+      userId,
     );
   }
 }

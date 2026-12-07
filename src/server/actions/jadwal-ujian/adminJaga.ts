@@ -5,13 +5,14 @@ import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
-import { getEffectivePengawasName } from "@/server/lib/pengawas-name";
+import { getEffectivePengawasInfo } from "@/server/lib/pengawas-name";
 import { adminJaga, jadwalUjian, kelasUjian, pengawas, auditLog, users } from "@/server/db/schema";
 import { requirePermission } from "@/server/actions/auth";
 import {
   syncAdminJagaEvent,
   removeAdminJagaEvent,
 } from "@/server/actions/calendar";
+import { notifyPenugasanPengawas } from "@/server/actions/notifications";
 import {
   adminJagaAssignSchema,
   type AdminJagaAssignInput,
@@ -168,7 +169,7 @@ export async function assignAdminJaga(
     detail: { pengawasId: parsed.pengawasId, konflik },
   });
 
-  // Sync to calendar
+  // Sync to calendar & notify linked user
   const [ajUjian] = await db
     .select({
       mataPelajaran: jadwalUjian.mataPelajaran,
@@ -177,9 +178,32 @@ export async function assignAdminJaga(
     .from(jadwalUjian)
     .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
     .where(eq(jadwalUjian.id, parsed.ujianId));
-  const ajNama = await getEffectivePengawasName(parsed.pengawasId);
-  if (ajUjian && ajNama) {
-    await syncAdminJagaEvent(id, ajNama, ajUjian.mataPelajaran, ajUjian.namaKelas ?? "", data.tanggalUjian, data.jamMulai, data.jamSelesai);
+  const ajInfo = await getEffectivePengawasInfo(parsed.pengawasId);
+  if (ajUjian && ajInfo) {
+    await syncAdminJagaEvent(
+      id,
+      ajInfo.nama,
+      ajUjian.mataPelajaran,
+      ajUjian.namaKelas ?? "",
+      data.tanggalUjian,
+      data.jamMulai,
+      data.jamSelesai,
+      ajInfo.userId,
+    );
+    if (ajInfo.userId) {
+      await notifyPenugasanPengawas({
+        userId: ajInfo.userId,
+        action: "assigned",
+        role: "admin_jaga",
+        mataPelajaran: ajUjian.mataPelajaran,
+        namaKelas: ajUjian.namaKelas ?? "",
+        tanggal: data.tanggalUjian,
+        jamMulai: data.jamMulai,
+        jamSelesai: data.jamSelesai,
+        entitasType: "jadwal_ujian",
+        entitasId: parsed.ujianId,
+      });
+    }
   }
 
   revalidatePath("/jadwal-ujian");
@@ -193,13 +217,40 @@ export async function unassignAdminJaga(id: string) {
   const session = await requirePermission("jadwalUjian", "manage");
 
   const rows = await db
-    .select({ pengawasId: adminJaga.pengawasId, ujianId: adminJaga.ujianId })
+    .select({
+      pengawasId: adminJaga.pengawasId,
+      ujianId: adminJaga.ujianId,
+      mataPelajaran: jadwalUjian.mataPelajaran,
+      tanggalUjian: jadwalUjian.tanggalUjian,
+      jamMulai: jadwalUjian.jamMulai,
+      jamSelesai: jadwalUjian.jamSelesai,
+      namaKelas: kelasUjian.namaKelas,
+    })
     .from(adminJaga)
+    .leftJoin(jadwalUjian, eq(adminJaga.ujianId, jadwalUjian.id))
+    .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
     .where(eq(adminJaga.id, id));
   if (!rows[0]) return { ok: false as const, error: "Admin jaga tidak ditemukan." };
 
+  const ajInfo = await getEffectivePengawasInfo(rows[0].pengawasId);
+
   await removeAdminJagaEvent(id);
   await db.delete(adminJaga).where(eq(adminJaga.id, id));
+
+  if (ajInfo?.userId && rows[0].tanggalUjian) {
+    await notifyPenugasanPengawas({
+      userId: ajInfo.userId,
+      action: "unassigned",
+      role: "admin_jaga",
+      mataPelajaran: rows[0].mataPelajaran ?? [],
+      namaKelas: rows[0].namaKelas ?? "",
+      tanggal: rows[0].tanggalUjian,
+      jamMulai: rows[0].jamMulai,
+      jamSelesai: rows[0].jamSelesai,
+      entitasType: "jadwal_ujian",
+      entitasId: rows[0].ujianId,
+    });
+  }
 
   await writeAuditLog({
     userId: session.user.id,

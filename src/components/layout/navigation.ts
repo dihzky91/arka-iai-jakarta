@@ -173,7 +173,7 @@ export const navigationSections: NavigationSection[] = [
       },
       {
         href: "/lembur",
-        label: "Pengajuan Lembur",
+        label: "Penugasan",
         icon: Timer,
         active: true,
         requiredCapability: "lembur:view",
