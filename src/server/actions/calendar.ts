@@ -1,12 +1,34 @@
 "use server";
 
 import { db } from "@/server/db";
-import { calendarEvents, type CalendarEvent, disposisi, suratKeluar, jadwalUjian, kelasUjian, penugasanPengawas, pengawas, adminJaga, jadwalAdminJaga as jadwalAdminJagaTable } from "@/server/db/schema";
+import {
+  calendarEvents,
+  type CalendarEvent,
+  disposisi,
+  suratKeluar,
+  jadwalUjian,
+  kelasUjian,
+  penugasanPengawas,
+  pengawas,
+  adminJaga,
+  jadwalAdminJaga as jadwalAdminJagaTable,
+  pengajuanCuti,
+  cutiBersama,
+  nationalHolidays,
+  pengajuanLembur,
+  pengajuanPenugasan,
+  classSessions,
+  makeupSessions,
+  kelasPelatihan,
+  projects,
+  projectMilestones,
+  users,
+} from "@/server/db/schema";
 import { getEffectivePengawasInfoMap } from "@/server/lib/pengawas-name";
-import { eq, and, gte, lte, desc, or, inArray } from "drizzle-orm";
+import { eq, and, gte, lte, desc, asc, or, inArray, ne, isNotNull } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { parseIsoDateTimeInJakarta } from "@/lib/utils";
-import { requireSession, requirePermission } from "./auth";
+import { requireSession, requirePermission, getCurrentUserAccess } from "./auth";
 
 export interface CalendarEventInput {
   title: string;
@@ -683,4 +705,902 @@ export async function removeProjectCalendarEvent(projectId: string): Promise<voi
     .where(
       and(eq(calendarEvents.entitasType, "project"), eq(calendarEvents.entitasId, projectId)),
     );
+}
+
+// ─── UNIFIED CALENDAR FEED (OPTIMIZED FOR NEON) ───────────────────────────────
+
+export type CalendarFeedCategory =
+  | "ujian"
+  | "ujian_pengawas"
+  | "admin_jaga"
+  | "kelas_pelatihan"
+  | "cuti"
+  | "hari_libur"
+  | "lembur"
+  | "penugasan"
+  | "project"
+  | "disposisi_deadline"
+  | "surat_deadline"
+  | "rapat"
+  | "reminder"
+  | "other";
+
+export interface CalendarFeedItem {
+  id: string;
+  sourceId: string;
+  title: string;
+  description: string | null;
+  category: CalendarFeedCategory;
+  /** YYYY-MM-DD in Asia/Jakarta */
+  startDateIso: string;
+  /** YYYY-MM-DD in Asia/Jakarta (inclusive for multi-day) */
+  endDateIso: string;
+  /** HH:mm in Asia/Jakarta, null if allDay */
+  startTime: string | null;
+  /** HH:mm in Asia/Jakarta, null if allDay or open-ended */
+  endTime: string | null;
+  allDay: boolean;
+  userId: string | null;
+  isPublic: boolean;
+  isMine: boolean;
+  isMyDuty: boolean;
+  canEdit: boolean;
+  href: string | null;
+  meta?: {
+    location?: string | null;
+    statusLabel?: string | null;
+    badgeText?: string | null;
+    personName?: string | null;
+    kelasNama?: string | null;
+  };
+}
+
+export interface CalendarMonthFeedResult {
+  monthKey: string;
+  items: CalendarFeedItem[];
+  canSeeAllHrEvents: boolean;
+}
+
+const jakartaDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Jakarta",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const jakartaTimeFormatter = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Jakarta",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+function toJakartaDateIso(d: Date): string {
+  return jakartaDateFormatter.format(d);
+}
+
+function toJakartaTimeHm(d: Date): string {
+  return jakartaTimeFormatter.format(d);
+}
+
+function computeMonthGridIsoRange(year: number, month: number): {
+  startIso: string;
+  endIso: string;
+} {
+  // Include 6-day buffer before & after the month so leading/trailing calendar grid days
+  // and week views spanning month boundaries are covered in a single query.
+  const firstOfMonth = new Date(Date.UTC(year, month - 1, 1));
+  const lastOfMonth = new Date(Date.UTC(year, month, 0));
+
+  const startBuf = new Date(firstOfMonth);
+  startBuf.setUTCDate(startBuf.getUTCDate() - 6);
+
+  const endBuf = new Date(lastOfMonth);
+  endBuf.setUTCDate(endBuf.getUTCDate() + 6);
+
+  const fmt = (dt: Date) =>
+    `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, "0")}-${String(dt.getUTCDate()).padStart(2, "0")}`;
+
+  return {
+    startIso: fmt(startBuf),
+    endIso: fmt(endBuf),
+  };
+}
+
+function resolveEntityHref(
+  entitasType: string | null,
+  entitasId: string | null,
+): string | null {
+  if (!entitasType) return null;
+  switch (entitasType) {
+    case "project":
+    case "project_milestone":
+      return entitasId ? `/projects/${entitasId}` : "/projects";
+    case "ujian":
+    case "ujian_pengawas":
+    case "admin_jaga":
+    case "jadwal_admin_jaga":
+      return "/jadwal-ujian";
+    case "disposisi":
+      return "/disposisi";
+    case "surat_keluar":
+      return entitasId ? `/surat-keluar/${entitasId}` : "/surat-keluar";
+    default:
+      return null;
+  }
+}
+
+const jenisCutiLabels: Record<string, string> = {
+  tahunan: "Cuti Tahunan",
+  kompensasi: "Cuti Kompensasi",
+  sakit: "Cuti Sakit",
+  melahirkan: "Cuti Melahirkan",
+  menikah: "Cuti Menikah",
+  kematian: "Cuti Kedukaan",
+  lainnya: "Cuti Lainnya",
+};
+
+const jenisPenugasanLabels: Record<string, string> = {
+  pengawas_ujian: "Pengawas Ujian",
+  admin_jaga: "Admin Jaga",
+  lainnya: "Penugasan Lainnya",
+};
+
+const statusPenugasanLabels: Record<string, string> = {
+  menunggu_pic: "Menunggu PIC",
+  perlu_koreksi: "Perlu Koreksi",
+  menunggu_hrd: "Menunggu HRD",
+  direkap: "Direkap",
+};
+
+/**
+ * Fetches all calendar layers for a single month grid window in parallel.
+ * Designed to minimize Neon DB round-trips & row transfer:
+ * - Strict 1-month (+6d grid buffer) indexed range filters on every table
+ * - Minimal column projections (no SELECT *)
+ * - Zero N+1 joins (user & class names joined in SQL)
+ * - Scoped visibility enforced server-side (cuti public/privacy-safe, lembur & penugasan scoped)
+ */
+export async function getCalendarMonthFeed(
+  year: number,
+  month: number,
+): Promise<CalendarMonthFeedResult> {
+  const session = await requireSession();
+  const userId = session.user.id;
+  const access = await getCurrentUserAccess();
+
+  const canSeeAllHrEvents = Boolean(
+    access?.isSuperAdmin ||
+      access?.capabilities.includes("lembur:approve") ||
+      access?.capabilities.includes("cuti:approve"),
+  );
+
+  const monthKey = `${year}-${String(month).padStart(2, "0")}`;
+  const { startIso, endIso } = computeMonthGridIsoRange(year, month);
+  const startTs = parseIsoDateTimeInJakarta(startIso, "00:00");
+  const endTs = parseIsoDateTimeInJakarta(endIso, "23:59");
+
+  const [
+    baseEventsRows,
+    cutiRows,
+    cutiBersamaRows,
+    holidayRows,
+    lemburRows,
+    penugasanRows,
+    classSessionRows,
+    makeupSessionRows,
+    projectRows,
+    milestoneRows,
+  ] = await Promise.all([
+    // 1. Core calendar_events (ujian, pengawas, admin_jaga, disposisi, surat, manual rapat/reminder/other)
+    db
+      .select({
+        id: calendarEvents.id,
+        title: calendarEvents.title,
+        description: calendarEvents.description,
+        eventType: calendarEvents.eventType,
+        entitasType: calendarEvents.entitasType,
+        entitasId: calendarEvents.entitasId,
+        startDate: calendarEvents.startDate,
+        endDate: calendarEvents.endDate,
+        allDay: calendarEvents.allDay,
+        userId: calendarEvents.userId,
+        isPublic: calendarEvents.isPublic,
+      })
+      .from(calendarEvents)
+      .where(
+        and(
+          or(
+            eq(calendarEvents.userId, userId),
+            eq(calendarEvents.isPublic, true),
+          ),
+          gte(calendarEvents.startDate, startTs),
+          lte(calendarEvents.startDate, endTs),
+        ),
+      )
+      .orderBy(asc(calendarEvents.startDate))
+      .catch(() => []),
+
+    // 2. Cuti Pegawai — PUBLIC (approved only, privacy-safe for non-owner/non-HR)
+    db
+      .select({
+        id: pengajuanCuti.id,
+        userId: pengajuanCuti.userId,
+        namaLengkap: users.namaLengkap,
+        jenisCuti: pengajuanCuti.jenisCuti,
+        tanggalMulai: pengajuanCuti.tanggalMulai,
+        tanggalSelesai: pengajuanCuti.tanggalSelesai,
+        jumlahHari: pengajuanCuti.jumlahHari,
+        alasan: pengajuanCuti.alasan,
+      })
+      .from(pengajuanCuti)
+      .innerJoin(users, eq(users.id, pengajuanCuti.userId))
+      .where(
+        and(
+          eq(pengajuanCuti.status, "disetujui"),
+          lte(pengajuanCuti.tanggalMulai, endIso),
+          gte(pengajuanCuti.tanggalSelesai, startIso),
+        ),
+      )
+      .orderBy(asc(pengajuanCuti.tanggalMulai))
+      .catch(() => []),
+
+    // 3. Cuti Bersama — PUBLIC
+    db
+      .select({
+        id: cutiBersama.id,
+        tanggal: cutiBersama.tanggal,
+        keterangan: cutiBersama.keterangan,
+      })
+      .from(cutiBersama)
+      .where(
+        and(
+          gte(cutiBersama.tanggal, startIso),
+          lte(cutiBersama.tanggal, endIso),
+        ),
+      )
+      .orderBy(asc(cutiBersama.tanggal))
+      .catch(() => []),
+
+    // 4. National Holidays — PUBLIC
+    db
+      .select({
+        id: nationalHolidays.id,
+        date: nationalHolidays.date,
+        name: nationalHolidays.name,
+      })
+      .from(nationalHolidays)
+      .where(
+        and(
+          gte(nationalHolidays.date, startIso),
+          lte(nationalHolidays.date, endIso),
+        ),
+      )
+      .orderBy(asc(nationalHolidays.date))
+      .catch(() => []),
+
+    // 5. Lembur — SCOPED (self or HR/Approver)
+    db
+      .select({
+        id: pengajuanLembur.id,
+        userId: pengajuanLembur.userId,
+        namaLengkap: users.namaLengkap,
+        tanggal: pengajuanLembur.tanggal,
+        jamMulai: pengajuanLembur.jamMulai,
+        jamSelesai: pengajuanLembur.jamSelesai,
+        alasan: pengajuanLembur.alasan,
+        status: pengajuanLembur.status,
+      })
+      .from(pengajuanLembur)
+      .innerJoin(users, eq(users.id, pengajuanLembur.userId))
+      .where(
+        and(
+          gte(pengajuanLembur.tanggal, startIso),
+          lte(pengajuanLembur.tanggal, endIso),
+          inArray(pengajuanLembur.status, ["disetujui", "diajukan"]),
+          canSeeAllHrEvents ? undefined : eq(pengajuanLembur.userId, userId),
+        ),
+      )
+      .orderBy(asc(pengajuanLembur.tanggal))
+      .catch(() => []),
+
+    // 6. Penugasan — SCOPED (self, PIC/Atasan, or HR/Approver)
+    db
+      .select({
+        id: pengajuanPenugasan.id,
+        userId: pengajuanPenugasan.userId,
+        picUserId: pengajuanPenugasan.picUserId,
+        namaLengkap: users.namaLengkap,
+        jenis: pengajuanPenugasan.jenis,
+        namaKelas: pengajuanPenugasan.namaKelas,
+        judulKegiatan: pengajuanPenugasan.judulKegiatan,
+        tanggal: pengajuanPenugasan.tanggal,
+        jamMulai: pengajuanPenugasan.jamMulai,
+        jamSelesai: pengajuanPenugasan.jamSelesai,
+        lokasi: pengajuanPenugasan.lokasi,
+        status: pengajuanPenugasan.status,
+      })
+      .from(pengajuanPenugasan)
+      .innerJoin(users, eq(users.id, pengajuanPenugasan.userId))
+      .where(
+        and(
+          gte(pengajuanPenugasan.tanggal, startIso),
+          lte(pengajuanPenugasan.tanggal, endIso),
+          ne(pengajuanPenugasan.status, "dibatalkan"),
+          canSeeAllHrEvents
+            ? undefined
+            : or(
+                eq(pengajuanPenugasan.userId, userId),
+                eq(pengajuanPenugasan.picUserId, userId),
+              ),
+        ),
+      )
+      .orderBy(asc(pengajuanPenugasan.tanggal))
+      .catch(() => []),
+
+    // 7. Jadwal Kelas (class_sessions) — PUBLIC (active/completed classes, non-cancelled sessions)
+    db
+      .select({
+        id: classSessions.id,
+        kelasId: classSessions.kelasId,
+        namaKelas: kelasPelatihan.namaKelas,
+        mode: kelasPelatihan.mode,
+        lokasi: kelasPelatihan.lokasi,
+        sessionNumber: classSessions.sessionNumber,
+        isExamDay: classSessions.isExamDay,
+        examSubjects: classSessions.examSubjects,
+        scheduledDate: classSessions.scheduledDate,
+        timeSlotStart: classSessions.timeSlotStart,
+        timeSlotEnd: classSessions.timeSlotEnd,
+        materiName: classSessions.materiName,
+        status: classSessions.status,
+      })
+      .from(classSessions)
+      .innerJoin(kelasPelatihan, eq(kelasPelatihan.id, classSessions.kelasId))
+      .where(
+        and(
+          gte(classSessions.scheduledDate, startIso),
+          lte(classSessions.scheduledDate, endIso),
+          ne(classSessions.status, "cancelled"),
+          ne(kelasPelatihan.status, "cancelled"),
+        ),
+      )
+      .orderBy(asc(classSessions.scheduledDate), asc(classSessions.timeSlotStart))
+      .catch(() => []),
+
+    // 8. Sesi Pengganti / Makeup (makeup_sessions) — PUBLIC
+    db
+      .select({
+        id: makeupSessions.id,
+        kelasId: makeupSessions.kelasId,
+        namaKelas: kelasPelatihan.namaKelas,
+        mode: kelasPelatihan.mode,
+        lokasi: kelasPelatihan.lokasi,
+        sessionNumber: makeupSessions.sessionNumber,
+        isExamDay: makeupSessions.isExamDay,
+        examSubjects: makeupSessions.examSubjects,
+        scheduledDate: makeupSessions.scheduledDate,
+        timeSlotStart: makeupSessions.timeSlotStart,
+        timeSlotEnd: makeupSessions.timeSlotEnd,
+        materiName: makeupSessions.materiName,
+      })
+      .from(makeupSessions)
+      .innerJoin(kelasPelatihan, eq(kelasPelatihan.id, makeupSessions.kelasId))
+      .where(
+        and(
+          gte(makeupSessions.scheduledDate, startIso),
+          lte(makeupSessions.scheduledDate, endIso),
+          ne(makeupSessions.status, "cancelled"),
+          ne(kelasPelatihan.status, "cancelled"),
+        ),
+      )
+      .orderBy(asc(makeupSessions.scheduledDate), asc(makeupSessions.timeSlotStart))
+      .catch(() => []),
+
+    // 9. Projects (overlapping month window, non-template) — PUBLIC
+    db
+      .select({
+        id: projects.id,
+        title: projects.title,
+        startDate: projects.startDate,
+        endDate: projects.endDate,
+        lokasi: projects.lokasi,
+        waktuMulai: projects.waktuMulai,
+        waktuSelesai: projects.waktuSelesai,
+        status: projects.status,
+      })
+      .from(projects)
+      .where(
+        and(
+          eq(projects.isTemplate, false),
+          isNotNull(projects.startDate),
+          lte(projects.startDate, endIso),
+          or(gte(projects.endDate, startIso), gte(projects.startDate, startIso)),
+        ),
+      )
+      .orderBy(asc(projects.startDate))
+      .catch(() => []),
+
+    // 10. Project Milestones in month window — PUBLIC
+    db
+      .select({
+        id: projectMilestones.id,
+        projectId: projectMilestones.projectId,
+        projectTitle: projects.title,
+        title: projectMilestones.title,
+        targetDate: projectMilestones.targetDate,
+        isCompleted: projectMilestones.isCompleted,
+      })
+      .from(projectMilestones)
+      .innerJoin(projects, eq(projects.id, projectMilestones.projectId))
+      .where(
+        and(
+          eq(projects.isTemplate, false),
+          isNotNull(projectMilestones.targetDate),
+          gte(projectMilestones.targetDate, startIso),
+          lte(projectMilestones.targetDate, endIso),
+        ),
+      )
+      .orderBy(asc(projectMilestones.targetDate))
+      .catch(() => []),
+  ]);
+
+  const items: CalendarFeedItem[] = [];
+
+  // Map 1: Base calendar_events
+  // Note: because of SQL NULL semantics on `ne(entitasType, "project")`, also fetch null entitasType cleanly.
+  // Actually let's handle NULL entitasType properly in base query above? Wait: `ne(col, 'project')` excludes NULL in SQL!
+  // We'll fix that condition cleanly by filtering out project in JS or using isNull(calendarEvents.entitasType).
+  for (const row of baseEventsRows) {
+    if (row.entitasType === "project") continue;
+    const startIsoDate = toJakartaDateIso(row.startDate);
+    const endIsoDate = row.endDate ? toJakartaDateIso(row.endDate) : startIsoDate;
+    const isMine = row.userId === userId;
+    const isMyDuty = Boolean(
+      isMine &&
+        (row.eventType === "ujian_pengawas" || row.eventType === "admin_jaga"),
+    );
+    const canEdit = Boolean(!row.entitasType && isMine);
+
+    items.push({
+      id: `cal-${row.id}`,
+      sourceId: row.id,
+      title: row.title,
+      description: row.description,
+      category: row.eventType as CalendarFeedCategory,
+      startDateIso: startIsoDate,
+      endDateIso: endIsoDate >= startIsoDate ? endIsoDate : startIsoDate,
+      startTime: row.allDay ? null : toJakartaTimeHm(row.startDate),
+      endTime: row.allDay || !row.endDate ? null : toJakartaTimeHm(row.endDate),
+      allDay: row.allDay,
+      userId: row.userId,
+      isPublic: row.isPublic,
+      isMine,
+      isMyDuty,
+      canEdit,
+      href: resolveEntityHref(row.entitasType, row.entitasId),
+    });
+  }
+
+  // Map 2: Cuti Pegawai (Public, privacy-safe)
+  for (const row of cutiRows) {
+    const isOwnerOrHr = row.userId === userId || canSeeAllHrEvents;
+    const jenisLabel = jenisCutiLabels[row.jenisCuti] ?? "Cuti";
+    const descParts: string[] = [];
+    if (isOwnerOrHr) {
+      descParts.push(`${jenisLabel} (${row.jumlahHari} hari)`);
+      if (row.alasan) descParts.push(row.alasan);
+    } else {
+      descParts.push(`Sedang cuti (${row.jumlahHari} hari)`);
+    }
+
+    items.push({
+      id: `cuti-${row.id}`,
+      sourceId: row.id,
+      title: `Cuti: ${row.namaLengkap}`,
+      description: descParts.join(" — "),
+      category: "cuti",
+      startDateIso: row.tanggalMulai,
+      endDateIso: row.tanggalSelesai >= row.tanggalMulai ? row.tanggalSelesai : row.tanggalMulai,
+      startTime: null,
+      endTime: null,
+      allDay: true,
+      userId: row.userId,
+      isPublic: true,
+      isMine: row.userId === userId,
+      isMyDuty: false,
+      canEdit: false,
+      href: isOwnerOrHr ? "/cuti" : null,
+      meta: {
+        personName: row.namaLengkap,
+        badgeText: isOwnerOrHr ? jenisLabel : "Out of Office",
+      },
+    });
+  }
+
+  // Map 3 & 4: Cuti Bersama + National Holidays (deduplicated by date)
+  const holidayDateSeen = new Set<string>();
+  for (const row of cutiBersamaRows) {
+    holidayDateSeen.add(row.tanggal);
+    items.push({
+      id: `cutibersama-${row.id}`,
+      sourceId: String(row.id),
+      title: `Cuti Bersama: ${row.keterangan}`,
+      description: "Cuti bersama kantor",
+      category: "hari_libur",
+      startDateIso: row.tanggal,
+      endDateIso: row.tanggal,
+      startTime: null,
+      endTime: null,
+      allDay: true,
+      userId: null,
+      isPublic: true,
+      isMine: false,
+      isMyDuty: false,
+      canEdit: false,
+      href: null,
+      meta: { badgeText: "Cuti Bersama" },
+    });
+  }
+  for (const row of holidayRows) {
+    if (holidayDateSeen.has(row.date)) continue;
+    items.push({
+      id: `holiday-${row.id}`,
+      sourceId: row.id,
+      title: row.name,
+      description: "Hari libur nasional",
+      category: "hari_libur",
+      startDateIso: row.date,
+      endDateIso: row.date,
+      startTime: null,
+      endTime: null,
+      allDay: true,
+      userId: null,
+      isPublic: true,
+      isMine: false,
+      isMyDuty: false,
+      canEdit: false,
+      href: null,
+      meta: { badgeText: "Libur Nasional" },
+    });
+  }
+
+  // Map 5: Lembur (Scoped)
+  for (const row of lemburRows) {
+    const isMine = row.userId === userId;
+    items.push({
+      id: `lembur-${row.id}`,
+      sourceId: row.id,
+      title: `Lembur: ${row.namaLengkap}`,
+      description: row.alasan,
+      category: "lembur",
+      startDateIso: row.tanggal,
+      endDateIso: row.tanggal,
+      startTime: row.jamMulai,
+      endTime: row.jamSelesai,
+      allDay: false,
+      userId: row.userId,
+      isPublic: false,
+      isMine,
+      isMyDuty: isMine,
+      canEdit: false,
+      href: "/lembur",
+      meta: {
+        personName: row.namaLengkap,
+        statusLabel: row.status === "diajukan" ? "Menunggu Persetujuan" : "Disetujui",
+      },
+    });
+  }
+
+  // Map 6: Penugasan (Scoped)
+  for (const row of penugasanRows) {
+    const isMine = row.userId === userId;
+    const jenisLabel = jenisPenugasanLabels[row.jenis] ?? "Penugasan";
+    const descParts: string[] = [jenisLabel];
+    if (row.namaKelas) descParts.push(`Kelas: ${row.namaKelas}`);
+    if (row.lokasi) descParts.push(`Lokasi: ${row.lokasi}`);
+
+    items.push({
+      id: `penugasan-${row.id}`,
+      sourceId: row.id,
+      title: `Penugasan: ${row.namaLengkap} — ${row.judulKegiatan}`,
+      description: descParts.join(" · "),
+      category: "penugasan",
+      startDateIso: row.tanggal,
+      endDateIso: row.tanggal,
+      startTime: row.jamMulai,
+      endTime: row.jamSelesai,
+      allDay: false,
+      userId: row.userId,
+      isPublic: false,
+      isMine,
+      isMyDuty: isMine,
+      canEdit: false,
+      href: "/lembur",
+      meta: {
+        personName: row.namaLengkap,
+        location: row.lokasi,
+        kelasNama: row.namaKelas,
+        statusLabel: statusPenugasanLabels[row.status] ?? row.status,
+      },
+    });
+  }
+
+  // Map 7: Jadwal Kelas (class_sessions)
+  for (const row of classSessionRows) {
+    const labelMateri = row.isExamDay
+      ? `Ujian (${(row.examSubjects ?? []).join(", ") || "Sesi Ujian"})`
+      : row.materiName || (row.sessionNumber ? `Sesi ${row.sessionNumber}` : "Sesi Kelas");
+    const descParts: string[] = [labelMateri];
+    if (row.mode) descParts.push(row.mode === "online" ? "Online" : "Offline");
+    if (row.lokasi) descParts.push(row.lokasi);
+
+    items.push({
+      id: `kelas-${row.id}`,
+      sourceId: row.id,
+      title: `${row.namaKelas}${row.sessionNumber ? ` (Sesi ${row.sessionNumber})` : ""}`,
+      description: descParts.join(" · "),
+      category: "kelas_pelatihan",
+      startDateIso: row.scheduledDate,
+      endDateIso: row.scheduledDate,
+      startTime: row.timeSlotStart,
+      endTime: row.timeSlotEnd,
+      allDay: false,
+      userId: null,
+      isPublic: true,
+      isMine: false,
+      isMyDuty: false,
+      canEdit: false,
+      href: "/jadwal-otomatis",
+      meta: {
+        kelasNama: row.namaKelas,
+        location: row.lokasi,
+        badgeText: row.isExamDay ? "Hari Ujian Kelas" : row.mode === "online" ? "Online" : "Offline",
+      },
+    });
+  }
+
+  // Map 8: Makeup Sessions
+  for (const row of makeupSessionRows) {
+    const labelMateri = row.isExamDay
+      ? `Ujian Pengganti (${(row.examSubjects ?? []).join(", ") || "Sesi Ujian"})`
+      : row.materiName || (row.sessionNumber ? `Sesi ${row.sessionNumber}` : "Sesi Pengganti");
+
+    items.push({
+      id: `makeup-${row.id}`,
+      sourceId: row.id,
+      title: `[Pengganti] ${row.namaKelas}`,
+      description: `${labelMateri}${row.lokasi ? ` · ${row.lokasi}` : ""}`,
+      category: "kelas_pelatihan",
+      startDateIso: row.scheduledDate,
+      endDateIso: row.scheduledDate,
+      startTime: row.timeSlotStart,
+      endTime: row.timeSlotEnd,
+      allDay: false,
+      userId: null,
+      isPublic: true,
+      isMine: false,
+      isMyDuty: false,
+      canEdit: false,
+      href: "/jadwal-otomatis",
+      meta: {
+        kelasNama: row.namaKelas,
+        location: row.lokasi,
+        badgeText: "Sesi Pengganti",
+      },
+    });
+  }
+
+  // Map 9: Projects
+  for (const row of projectRows) {
+    if (!row.startDate) continue;
+    const endDateIso =
+      row.endDate && row.endDate >= row.startDate ? row.endDate : row.startDate;
+    const hasTime = Boolean(row.waktuMulai);
+
+    items.push({
+      id: `project-${row.id}`,
+      sourceId: row.id,
+      title: `Project: ${row.title}`,
+      description:
+        row.lokasi
+          ? `Lokasi: ${row.lokasi}`
+          : endDateIso !== row.startDate
+            ? `Periode: ${row.startDate} s/d ${endDateIso}`
+            : null,
+      category: "project",
+      startDateIso: row.startDate,
+      endDateIso,
+      startTime: hasTime ? row.waktuMulai : null,
+      endTime: hasTime ? row.waktuSelesai : null,
+      allDay: !hasTime,
+      userId: null,
+      isPublic: true,
+      isMine: false,
+      isMyDuty: false,
+      canEdit: false,
+      href: `/projects/${row.id}`,
+      meta: {
+        location: row.lokasi,
+        badgeText: "Project",
+      },
+    });
+  }
+
+  // Map 10: Project Milestones
+  for (const row of milestoneRows) {
+    if (!row.targetDate) continue;
+    items.push({
+      id: `milestone-${row.id}`,
+      sourceId: row.id,
+      title: `Milestone: ${row.title}`,
+      description: `Project: ${row.projectTitle}${row.isCompleted ? " (Selesai)" : ""}`,
+      category: "project",
+      startDateIso: row.targetDate,
+      endDateIso: row.targetDate,
+      startTime: null,
+      endTime: null,
+      allDay: true,
+      userId: null,
+      isPublic: true,
+      isMine: false,
+      isMyDuty: false,
+      canEdit: false,
+      href: `/projects/${row.projectId}`,
+      meta: {
+        badgeText: row.isCompleted ? "Milestone Selesai" : "Milestone",
+      },
+    });
+  }
+
+  return {
+    monthKey,
+    items,
+    canSeeAllHrEvents,
+  };
+}
+
+// ─── MANUAL EVENT CRUD (FOR KALENDER UI) ──────────────────────────────────────
+
+export interface ManualCalendarEventInput {
+  title: string;
+  description?: string | null;
+  category: "rapat" | "reminder" | "other";
+  /** YYYY-MM-DD */
+  startDateIso: string;
+  /** YYYY-MM-DD */
+  endDateIso?: string;
+  /** HH:mm */
+  startTime?: string | null;
+  /** HH:mm */
+  endTime?: string | null;
+  allDay: boolean;
+  isPublic: boolean;
+}
+
+export async function createManualCalendarEvent(
+  input: ManualCalendarEventInput,
+): Promise<CalendarFeedItem> {
+  const session = await requireSession();
+  const userId = session.user.id;
+
+  const title = input.title.trim();
+  if (!title) throw new Error("Judul agenda wajib diisi");
+
+  const startDateIso = input.startDateIso;
+  const endDateIso =
+    input.endDateIso && input.endDateIso >= startDateIso
+      ? input.endDateIso
+      : startDateIso;
+
+  const startDate = parseIsoDateTimeInJakarta(
+    startDateIso,
+    input.allDay ? "00:00" : input.startTime || "09:00",
+  );
+  const endDate =
+    input.allDay && endDateIso === startDateIso
+      ? null
+      : parseIsoDateTimeInJakarta(
+          endDateIso,
+          input.allDay ? "23:59" : input.endTime || input.startTime || "10:00",
+        );
+
+  const created = await createCalendarEvent({
+    title,
+    description: input.description?.trim() || undefined,
+    eventType: input.category,
+    startDate,
+    endDate: endDate ?? undefined,
+    allDay: input.allDay,
+    userId,
+    isPublic: input.isPublic,
+  });
+
+  return {
+    id: `cal-${created.id}`,
+    sourceId: created.id,
+    title: created.title,
+    description: created.description,
+    category: created.eventType as CalendarFeedCategory,
+    startDateIso,
+    endDateIso,
+    startTime: created.allDay ? null : toJakartaTimeHm(created.startDate),
+    endTime:
+      created.allDay || !created.endDate ? null : toJakartaTimeHm(created.endDate),
+    allDay: created.allDay,
+    userId: created.userId,
+    isPublic: created.isPublic,
+    isMine: true,
+    isMyDuty: false,
+    canEdit: true,
+    href: null,
+  };
+}
+
+export async function updateManualCalendarEvent(
+  sourceId: string,
+  input: ManualCalendarEventInput,
+): Promise<CalendarFeedItem> {
+  const session = await requireSession();
+  const userId = session.user.id;
+
+  const title = input.title.trim();
+  if (!title) throw new Error("Judul agenda wajib diisi");
+
+  const startDateIso = input.startDateIso;
+  const endDateIso =
+    input.endDateIso && input.endDateIso >= startDateIso
+      ? input.endDateIso
+      : startDateIso;
+
+  const startDate = parseIsoDateTimeInJakarta(
+    startDateIso,
+    input.allDay ? "00:00" : input.startTime || "09:00",
+  );
+  const endDate =
+    input.allDay && endDateIso === startDateIso
+      ? undefined
+      : parseIsoDateTimeInJakarta(
+          endDateIso,
+          input.allDay ? "23:59" : input.endTime || input.startTime || "10:00",
+        );
+
+  const updated = await updateCalendarEvent(
+    sourceId,
+    {
+      title,
+      description: input.description?.trim() || undefined,
+      eventType: input.category,
+      startDate,
+      endDate,
+      allDay: input.allDay,
+      isPublic: input.isPublic,
+    },
+    userId,
+  );
+
+  return {
+    id: `cal-${updated.id}`,
+    sourceId: updated.id,
+    title: updated.title,
+    description: updated.description,
+    category: updated.eventType as CalendarFeedCategory,
+    startDateIso,
+    endDateIso,
+    startTime: updated.allDay ? null : toJakartaTimeHm(updated.startDate),
+    endTime:
+      updated.allDay || !updated.endDate ? null : toJakartaTimeHm(updated.endDate),
+    allDay: updated.allDay,
+    userId: updated.userId,
+    isPublic: updated.isPublic,
+    isMine: true,
+    isMyDuty: false,
+    canEdit: true,
+    href: null,
+  };
+}
+
+export async function deleteManualCalendarEvent(sourceId: string): Promise<void> {
+  const session = await requireSession();
+  await deleteCalendarEvent(sourceId, session.user.id);
 }
