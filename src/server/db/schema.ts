@@ -3743,6 +3743,7 @@ export const weekendBriefings = pgTable(
     weekendEndDate: date("weekend_end_date").notNull(), // Minggu (YYYY-MM-DD)
     title: varchar("title", { length: 200 }).notNull(),
     summaryNote: text("summary_note"),
+    picUserId: text("pic_user_id").references(() => users.id, { onDelete: "set null" }),
     createdBy: text("created_by")
       .notNull()
       .references(() => users.id),

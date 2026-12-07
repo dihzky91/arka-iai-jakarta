@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -132,9 +132,11 @@ export type WeekendBriefingWorkspace = {
     id: string;
     title: string;
     summaryNote: string | null;
+    picUserId: string | null;
     createdByName: string;
     updatedAt: Date;
   } | null;
+  picUser: { id: string; namaLengkap: string } | null;
   defaultTitle: string;
   autoSessions: WeekendAutoSession[];
   locationSummary: Array<{ lokasi: string; totalKelas: number; onlineCount: number; offlineCount: number }>;
@@ -225,6 +227,14 @@ async function ensureBriefingExists(
 
   if (existing) return existing;
 
+  // Inherit default PIC from the most recent weekend briefing that had a PIC assigned
+  const [latestWithPic] = await db
+    .select({ picUserId: weekendBriefings.picUserId })
+    .from(weekendBriefings)
+    .where(isNotNull(weekendBriefings.picUserId))
+    .orderBy(desc(weekendBriefings.weekendStartDate))
+    .limit(1);
+
   const title = customTitle?.trim() || buildDefaultWeekendTitle(saturday, sunday);
   const [created] = await db
     .insert(weekendBriefings)
@@ -232,6 +242,7 @@ async function ensureBriefingExists(
       weekendStartDate: saturday,
       weekendEndDate: sunday,
       title,
+      picUserId: latestWithPic?.picUserId ?? null,
       createdBy: userId,
       updatedBy: userId,
     })
@@ -264,6 +275,7 @@ export async function getWeekendBriefingWorkspace(
 
   const [
     briefingRows,
+    latestPicRow,
     trainingSessions,
     examSessions,
     recentBriefingsRaw,
@@ -274,12 +286,20 @@ export async function getWeekendBriefingWorkspace(
         id: weekendBriefings.id,
         title: weekendBriefings.title,
         summaryNote: weekendBriefings.summaryNote,
+        picUserId: weekendBriefings.picUserId,
         updatedAt: weekendBriefings.updatedAt,
         createdByName: users.namaLengkap,
       })
       .from(weekendBriefings)
       .leftJoin(users, eq(weekendBriefings.createdBy, users.id))
       .where(eq(weekendBriefings.weekendStartDate, saturday))
+      .limit(1),
+
+    db
+      .select({ picUserId: weekendBriefings.picUserId })
+      .from(weekendBriefings)
+      .where(isNotNull(weekendBriefings.picUserId))
+      .orderBy(desc(weekendBriefings.weekendStartDate))
       .limit(1),
 
     db
@@ -564,6 +584,12 @@ export async function getWeekendBriefingWorkspace(
     offlineCount: v.offlineSet.size,
   }));
 
+  const effectivePicUserId =
+    briefingRow?.picUserId ?? latestPicRow[0]?.picUserId ?? null;
+  const picStaffMatch = effectivePicUserId
+    ? staffRows.find((u) => u.id === effectivePicUserId)
+    : null;
+
   return {
     weekendStartDate: saturday,
     weekendEndDate: sunday,
@@ -572,9 +598,13 @@ export async function getWeekendBriefingWorkspace(
           id: briefingRow.id,
           title: briefingRow.title,
           summaryNote: briefingRow.summaryNote,
+          picUserId: briefingRow.picUserId,
           createdByName: briefingRow.createdByName ?? "Admin",
           updatedAt: briefingRow.updatedAt,
         }
+      : null,
+    picUser: picStaffMatch
+      ? { id: picStaffMatch.id, namaLengkap: picStaffMatch.namaLengkap ?? "Staf" }
       : null,
     defaultTitle,
     autoSessions,
@@ -634,12 +664,83 @@ export async function saveWeekendBriefingSummary(input: z.infer<typeof summarySc
       detail: { message: "Memperbarui catatan utama briefing weekend." },
     });
 
+    if (briefing.picUserId && briefing.picUserId !== session.user.id) {
+      await createNotification({
+        userId: briefing.picUserId,
+        type: "mention",
+        title: `Update ${briefing.title}`,
+        message: "Catatan utama briefing weekend telah diperbarui. Mohon dicek & konfirmasi siap bertugas.",
+        entitasType: "weekend_briefing",
+        entitasId: saturday,
+      }).catch(() => null);
+    }
+
     revalidatePath("/jadwal-ujian/catatan-weekend");
     return { ok: true as const };
   } catch (err) {
     return {
       ok: false as const,
       error: err instanceof Error ? err.message : "Gagal menyimpan ringkasan briefing.",
+    };
+  }
+}
+
+const setPicSchema = z.object({
+  weekendStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  picUserId: z.string().nullable(),
+});
+
+export async function setWeekendBriefingPic(input: z.infer<typeof setPicSchema>) {
+  try {
+    const parsed = setPicSchema.parse(input);
+    const session = await requirePermission("jadwalUjian", "view");
+    const { saturday, sunday } = normalizeToWeekendPair(parsed.weekendStartDate);
+    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id);
+
+    await db
+      .update(weekendBriefings)
+      .set({
+        picUserId: parsed.picUserId || null,
+        updatedBy: session.user.id,
+        updatedAt: new Date(),
+      })
+      .where(eq(weekendBriefings.id, briefing.id));
+
+    let picName = "Belum ditentukan";
+    if (parsed.picUserId) {
+      const [picRow] = await db
+        .select({ namaLengkap: users.namaLengkap })
+        .from(users)
+        .where(eq(users.id, parsed.picUserId))
+        .limit(1);
+      picName = picRow?.namaLengkap ?? "Staf";
+
+      if (parsed.picUserId !== session.user.id) {
+        await createNotification({
+          userId: parsed.picUserId,
+          type: "mention",
+          title: `PIC ${briefing.title}`,
+          message: `Anda ditunjuk sebagai PIC Staf Admin Weekend untuk ${briefing.title}.`,
+          entitasType: "weekend_briefing",
+          entitasId: saturday,
+        }).catch(() => null);
+      }
+    }
+
+    await writeAuditLog({
+      userId: session.user.id,
+      aksi: "WEEKEND_BRIEFING_PIC_UPDATED",
+      entitasType: "weekend_briefing",
+      entitasId: briefing.id,
+      detail: { message: `PIC Staf Admin Weekend diubah ke ${picName}.` },
+    });
+
+    revalidatePath("/jadwal-ujian/catatan-weekend");
+    return { ok: true as const };
+  } catch (err) {
+    return {
+      ok: false as const,
+      error: err instanceof Error ? err.message : "Gagal mengatur PIC Staf Admin Weekend.",
     };
   }
 }
@@ -823,6 +924,19 @@ export async function acknowledgeWeekendBriefing(input: z.infer<typeof ackSchema
     const session = await requirePermission("jadwalUjian", "view");
     const { saturday, sunday } = normalizeToWeekendPair(parsed.weekendStartDate);
     const briefing = await ensureBriefingExists(saturday, sunday, session.user.id);
+
+    if (!briefing.picUserId) {
+      return {
+        ok: false as const,
+        error: "PIC Staf Admin Weekend belum ditentukan.",
+      };
+    }
+    if (briefing.picUserId !== session.user.id) {
+      return {
+        ok: false as const,
+        error: "Hanya PIC Staf Admin Weekend yang ditunjuk yang dapat mengonfirmasi siap bertugas.",
+      };
+    }
 
     await db
       .insert(weekendBriefingAcks)

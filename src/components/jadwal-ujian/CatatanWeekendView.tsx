@@ -77,6 +77,7 @@ import {
   getWeekendBriefingWorkspace,
   resolveWeekendLogbookFollowup,
   saveWeekendBriefingSummary,
+  setWeekendBriefingPic,
   uploadWeekendAttachment,
   type LogbookKategori,
   type LogbookStatus,
@@ -195,6 +196,7 @@ function formatAuditActionLabel(aksi: string): string {
     WEEKEND_COMMENT_REPLY: "Membalas diskusi",
     WEEKEND_COMMENT_DELETED: "Menghapus catatan diskusi",
     WEEKEND_BRIEFING_ACKNOWLEDGED: "Konfirmasi dibaca / siap bertugas",
+    WEEKEND_BRIEFING_PIC_UPDATED: "Mengatur PIC Staf Admin Weekend",
     WEEKEND_LOGBOOK_CREATED: "Mencatat entri logbook",
     WEEKEND_LOGBOOK_RESOLVED: "Menyelesaikan follow-up",
     WEEKEND_LOGBOOK_DELETED: "Menghapus entri logbook",
@@ -283,7 +285,28 @@ export function CatatanWeekendView({
   const openFollowups = data.logbookEntries.filter(
     (l) => l.status === "perlu_followup",
   );
+  const isCurrentUserPic = Boolean(
+    data.picUser && data.picUser.id === data.currentUserId,
+  );
+  const picAck = data.picUser
+    ? data.acks.find((a) => a.userId === data.picUser!.id)
+    : undefined;
   const currentUserAck = data.acks.find((a) => a.userId === data.currentUserId);
+
+  function handleChangePic(nextPicUserId: string) {
+    startTransition(async () => {
+      const res = await setWeekendBriefingPic({
+        weekendStartDate: data.weekendStartDate,
+        picUserId: nextPicUserId === "__none__" ? null : nextPicUserId,
+      });
+      if (res.ok) {
+        toast.success("PIC Staf Admin Weekend diperbarui.");
+        refreshWorkspace();
+      } else {
+        toast.error(res.error);
+      }
+    });
+  }
 
   const uniqueClassNames = useMemo(() => {
     const set = new Set<string>();
@@ -553,21 +576,22 @@ export function CatatanWeekendView({
   return (
     <div className="space-y-5">
       {/* Top Weekend Period Bar */}
-      <div className="flex flex-col gap-3 rounded-xl border border-border/60 bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-col gap-3 rounded-xl border border-border/60 bg-card p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex items-center justify-between gap-2 sm:justify-start">
           <Button
             type="button"
             variant="outline"
             size="icon-sm"
+            className="h-9 w-9 shrink-0 sm:h-8 sm:w-8"
             onClick={() => navigateWeekend(shiftIsoDate(data.weekendStartDate, -7))}
             disabled={isPending}
             title="Weekend sebelumnya"
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
-          <div className="px-1">
-            <p className="text-sm font-semibold text-foreground">{displayTitle}</p>
-            <p className="text-xs text-muted-foreground">
+          <div className="min-w-0 flex-1 px-1 text-center sm:flex-initial sm:text-left">
+            <p className="truncate text-sm font-semibold text-foreground">{displayTitle}</p>
+            <p className="truncate text-xs text-muted-foreground">
               Sabtu, {formatTanggal(data.weekendStartDate)} – Minggu,{" "}
               {formatTanggal(data.weekendEndDate)}
             </p>
@@ -576,6 +600,7 @@ export function CatatanWeekendView({
             type="button"
             variant="outline"
             size="icon-sm"
+            className="h-9 w-9 shrink-0 sm:h-8 sm:w-8"
             onClick={() => navigateWeekend(shiftIsoDate(data.weekendStartDate, 7))}
             disabled={isPending}
             title="Weekend berikutnya"
@@ -586,7 +611,7 @@ export function CatatanWeekendView({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-8 text-xs"
+            className="hidden h-8 text-xs sm:inline-flex"
             onClick={() => {
               router.push("/jadwal-ujian/catatan-weekend");
               startTransition(async () => {
@@ -600,24 +625,43 @@ export function CatatanWeekendView({
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 print:hidden">
-          <Button
-            type="button"
-            variant={currentUserAck ? "secondary" : "default"}
-            size="sm"
-            onClick={() => {
-              setAckNote(currentUserAck?.note ?? "");
-              setAckDialogOpen(true);
-            }}
-            disabled={isPending}
-          >
-            <UserCheck className="h-4 w-4" />
-            {currentUserAck ? "Sudah Konfirmasi" : "Konfirmasi Siap Bertugas"}
-          </Button>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center print:hidden">
+          {isCurrentUserPic ? (
+            <Button
+              type="button"
+              variant={currentUserAck ? "secondary" : "default"}
+              size="sm"
+              className="col-span-2 h-9 sm:col-span-1 sm:h-8"
+              onClick={() => {
+                setAckNote(currentUserAck?.note ?? "");
+                setAckDialogOpen(true);
+              }}
+              disabled={isPending}
+            >
+              <UserCheck className="h-4 w-4" />
+              {currentUserAck ? "Sudah Konfirmasi" : "Konfirmasi Siap Bertugas"}
+            </Button>
+          ) : data.picUser ? (
+            <div
+              className={`col-span-2 inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-3 text-xs font-medium sm:col-span-1 sm:h-8 ${
+                picAck
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/30 dark:text-emerald-300"
+                  : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-300"
+              }`}
+            >
+              <UserCheck className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                {picAck
+                  ? `Siap bertugas · ${data.picUser.namaLengkap}`
+                  : `Menunggu konfirmasi ${data.picUser.namaLengkap}`}
+              </span>
+            </div>
+          ) : null}
           <Button
             type="button"
             variant="outline"
             size="sm"
+            className="h-9 sm:h-8"
             onClick={handleCopyWhatsappSummary}
           >
             {copiedSummary ? (
@@ -631,6 +675,7 @@ export function CatatanWeekendView({
             type="button"
             variant="outline"
             size="sm"
+            className="h-9 sm:h-8"
             onClick={handlePrintReport}
           >
             <Printer className="h-4 w-4" />
@@ -639,120 +684,163 @@ export function CatatanWeekendView({
         </div>
       </div>
 
-      {/* Auto-Summary KPI Strip */}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Kelas / Sesi Weekend</span>
-            <CalendarDays className="h-4 w-4 text-primary" />
+      {/* Auto-Summary KPI Strip (compact 2x2 on mobile) */}
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+        <div className="rounded-xl border border-border/60 bg-card p-3 shadow-sm sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-muted-foreground sm:text-xs">
+            <span className="truncate">Kelas Weekend</span>
+            <CalendarDays className="h-3.5 w-3.5 shrink-0 text-primary sm:h-4 sm:w-4" />
           </div>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-foreground">
+          <p className="mt-1 text-xl font-bold tabular-nums text-foreground sm:mt-1.5 sm:text-2xl">
             {data.autoSessions.length}
           </p>
-          <p className="mt-1 truncate text-xs text-muted-foreground">
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground sm:mt-1 sm:text-xs">
             {data.locationSummary.length > 0
               ? data.locationSummary
                 .map((l) => `${l.lokasi}: ${l.totalKelas}`)
                 .join(" · ")
-              : "Belum ada sesi terjadwal"}
+              : "Belum ada sesi"}
           </p>
         </div>
 
-        <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Catatan Koordinasi</span>
-            <MessageSquare className="h-4 w-4 text-sky-600" />
+        <div className="rounded-xl border border-border/60 bg-card p-3 shadow-sm sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-muted-foreground sm:text-xs">
+            <span className="truncate">Koordinasi</span>
+            <MessageSquare className="h-3.5 w-3.5 shrink-0 text-sky-600 sm:h-4 sm:w-4" />
           </div>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-foreground">
+          <p className="mt-1 text-xl font-bold tabular-nums text-foreground sm:mt-1.5 sm:text-2xl">
             {data.comments.length}
           </p>
-          <p className="mt-1 truncate text-xs text-muted-foreground">
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground sm:mt-1 sm:text-xs">
             {data.comments.length > 0
-              ? `Terakhir oleh ${data.comments[0]?.authorName}`
-              : "Belum ada catatan diskusi"}
+              ? `Terakhir: ${data.comments[0]?.authorName}`
+              : "Belum ada catatan"}
           </p>
         </div>
 
-        <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Konfirmasi Staf</span>
-            <UserCheck className="h-4 w-4 text-emerald-600" />
+        <div className="rounded-xl border border-border/60 bg-card p-3 shadow-sm sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-muted-foreground sm:text-xs">
+            <span className="truncate">PIC Weekend</span>
+            <UserCheck className="h-3.5 w-3.5 shrink-0 text-emerald-600 sm:h-4 sm:w-4" />
           </div>
-          <p className="mt-1.5 text-2xl font-bold tabular-nums text-foreground">
-            {data.acks.length}
+          <p className="mt-1 truncate text-sm font-bold text-foreground sm:mt-1.5 sm:text-base">
+            {data.picUser ? data.picUser.namaLengkap : "Belum dipilih"}
           </p>
-          <p className="mt-1 truncate text-xs text-muted-foreground">
-            {data.acks.length > 0
-              ? `Terakhir: ${data.acks[0]?.userName}`
-              : "Belum ada staf konfirmasi"}
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground sm:mt-1 sm:text-xs">
+            {!data.picUser
+              ? "Pilih PIC di panel samping"
+              : picAck
+                ? "Sudah konfirmasi siap"
+                : "Menunggu konfirmasi"}
           </p>
         </div>
 
-        <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-          <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-            <span>Buku Logbook</span>
-            <BookOpen className="h-4 w-4 text-amber-600" />
+        <div className="rounded-xl border border-border/60 bg-card p-3 shadow-sm sm:p-4">
+          <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-muted-foreground sm:text-xs">
+            <span className="truncate">Logbook</span>
+            <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-600 sm:h-4 sm:w-4" />
           </div>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <p className="text-2xl font-bold tabular-nums text-foreground">
+          <div className="mt-1 flex flex-wrap items-baseline gap-1.5 sm:mt-1.5 sm:gap-2">
+            <p className="text-xl font-bold tabular-nums text-foreground sm:text-2xl">
               {data.logbookEntries.length}
             </p>
             {openFollowups.length > 0 ? (
               <Badge
                 variant="outline"
-                className="border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+                className="border-amber-300 bg-amber-50 px-1.5 py-0 text-[10px] text-amber-800 sm:text-[11px] dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
               >
-                {openFollowups.length} perlu follow-up
+                {openFollowups.length} follow-up
               </Badge>
             ) : null}
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-0.5 truncate text-[11px] text-muted-foreground sm:mt-1 sm:text-xs">
             {openFollowups.length > 0
-              ? "Ada catatan perlu tindak lanjut Senin"
-              : "Semua logbook tercatat & terkendali"}
+              ? "Perlu tindak lanjut Senin"
+              : "Tercatat & terkendali"}
           </p>
         </div>
       </div>
 
       {/* Main Content + Right Sidebar */}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
-        <Tabs defaultValue="briefing" className="space-y-4">
-          <TabsList
-            variant="line"
-            className="flex h-auto w-full justify-start gap-1 overflow-x-auto overflow-y-hidden border-b border-border/60 bg-transparent p-0 print:hidden"
-          >
-            <TabsTrigger value="briefing" className="flex-none gap-1.5 px-3 py-2 text-sm">
-              <MessageSquare className="h-4 w-4" />
-              Briefing & Diskusi
-              {data.comments.length > 0 ? (
-                <Badge variant="secondary" className="h-5 min-w-5 rounded-full px-1.5 text-[11px]">
-                  {data.comments.length}
-                </Badge>
-              ) : null}
-            </TabsTrigger>
-            <TabsTrigger value="logbook" className="flex-none gap-1.5 px-3 py-2 text-sm">
-              <BookOpen className="h-4 w-4" />
-              Buku Logbook
-              {data.logbookEntries.length > 0 ? (
-                <Badge variant="secondary" className="h-5 min-w-5 rounded-full px-1.5 text-[11px]">
-                  {data.logbookEntries.length}
-                </Badge>
-              ) : null}
-            </TabsTrigger>
-            <TabsTrigger value="schedule" className="flex-none gap-1.5 px-3 py-2 text-sm">
-              <CalendarDays className="h-4 w-4" />
-              Jadwal Kelas Weekend
-              {data.autoSessions.length > 0 ? (
-                <Badge variant="secondary" className="h-5 min-w-5 rounded-full px-1.5 text-[11px]">
-                  {data.autoSessions.length}
-                </Badge>
-              ) : null}
-            </TabsTrigger>
-            <TabsTrigger value="audit" className="flex-none gap-1.5 px-3 py-2 text-sm">
-              <History className="h-4 w-4" />
-              Riwayat
-            </TabsTrigger>
-          </TabsList>
+        <Tabs defaultValue="briefing" className="min-w-0 space-y-4">
+          <div className="sticky top-14 z-10 -mx-1 bg-background/95 px-1 pt-1 backdrop-blur supports-[backdrop-filter]:bg-background/85 print:hidden">
+            <TabsList
+              variant="line"
+              className="grid !h-auto w-full grid-cols-4 gap-1 rounded-xl border border-border/60 bg-muted/40 p-1 sm:flex sm:justify-start sm:rounded-none sm:border-0 sm:border-b sm:border-border/60 sm:bg-transparent sm:p-0"
+            >
+              <TabsTrigger
+                value="briefing"
+                className="relative flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 text-[11px] font-medium data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm sm:min-h-0 sm:flex-none sm:flex-row sm:gap-1.5 sm:rounded-none sm:rounded-t-lg sm:px-3 sm:py-2 sm:text-sm sm:data-[state=active]:bg-primary/5 sm:data-[state=active]:shadow-none"
+              >
+                <div className="relative flex items-center justify-center">
+                  <MessageSquare className="h-4 w-4" />
+                  {data.comments.length > 0 ? (
+                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-semibold tabular-nums text-primary-foreground sm:hidden">
+                      {data.comments.length}
+                    </span>
+                  ) : null}
+                </div>
+                <span className="truncate sm:hidden">Briefing</span>
+                <span className="hidden sm:inline">Briefing &amp; Diskusi</span>
+                {data.comments.length > 0 ? (
+                  <Badge variant="secondary" className="hidden h-5 min-w-5 rounded-full px-1.5 text-[11px] sm:inline-flex">
+                    {data.comments.length}
+                  </Badge>
+                ) : null}
+              </TabsTrigger>
+
+              <TabsTrigger
+                value="logbook"
+                className="relative flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 text-[11px] font-medium data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm sm:min-h-0 sm:flex-none sm:flex-row sm:gap-1.5 sm:rounded-none sm:rounded-t-lg sm:px-3 sm:py-2 sm:text-sm sm:data-[state=active]:bg-primary/5 sm:data-[state=active]:shadow-none"
+              >
+                <div className="relative flex items-center justify-center">
+                  <BookOpen className="h-4 w-4" />
+                  {data.logbookEntries.length > 0 ? (
+                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-600 px-1 text-[9px] font-semibold tabular-nums text-white sm:hidden">
+                      {data.logbookEntries.length}
+                    </span>
+                  ) : null}
+                </div>
+                <span className="truncate sm:hidden">Logbook</span>
+                <span className="hidden sm:inline">Buku Logbook</span>
+                {data.logbookEntries.length > 0 ? (
+                  <Badge variant="secondary" className="hidden h-5 min-w-5 rounded-full px-1.5 text-[11px] sm:inline-flex">
+                    {data.logbookEntries.length}
+                  </Badge>
+                ) : null}
+              </TabsTrigger>
+
+              <TabsTrigger
+                value="schedule"
+                className="relative flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 text-[11px] font-medium data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm sm:min-h-0 sm:flex-none sm:flex-row sm:gap-1.5 sm:rounded-none sm:rounded-t-lg sm:px-3 sm:py-2 sm:text-sm sm:data-[state=active]:bg-primary/5 sm:data-[state=active]:shadow-none"
+              >
+                <div className="relative flex items-center justify-center">
+                  <CalendarDays className="h-4 w-4" />
+                  {data.autoSessions.length > 0 ? (
+                    <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[9px] font-semibold tabular-nums text-secondary-foreground sm:hidden">
+                      {data.autoSessions.length}
+                    </span>
+                  ) : null}
+                </div>
+                <span className="truncate sm:hidden">Jadwal</span>
+                <span className="hidden sm:inline">Jadwal Kelas Weekend</span>
+                {data.autoSessions.length > 0 ? (
+                  <Badge variant="secondary" className="hidden h-5 min-w-5 rounded-full px-1.5 text-[11px] sm:inline-flex">
+                    {data.autoSessions.length}
+                  </Badge>
+                ) : null}
+              </TabsTrigger>
+
+              <TabsTrigger
+                value="audit"
+                className="relative flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-lg px-1.5 py-1.5 text-[11px] font-medium data-[state=active]:bg-background data-[state=active]:text-primary data-[state=active]:shadow-sm sm:min-h-0 sm:flex-none sm:flex-row sm:gap-1.5 sm:rounded-none sm:rounded-t-lg sm:px-3 sm:py-2 sm:text-sm sm:data-[state=active]:bg-primary/5 sm:data-[state=active]:shadow-none"
+              >
+                <History className="h-4 w-4" />
+                <span className="truncate">Riwayat</span>
+              </TabsTrigger>
+            </TabsList>
+          </div>
 
           {/* TAB 1: BRIEFING & DISKUSI */}
           <TabsContent value="briefing" className="mt-0 space-y-4">
@@ -1498,39 +1586,66 @@ export function CatatanWeekendView({
         {/* Right Sidebar: Confirmations & Weekend Archive */}
         <aside className="space-y-4 print:hidden">
           <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Staf Konfirmasi ({data.acks.length})
+            <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              PIC Staf Admin Weekend
             </h3>
-            {data.acks.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                Belum ada staf yang mengonfirmasi briefing weekend ini.
-              </p>
+            {data.canManage ? (
+              <div className="space-y-1.5">
+                <Select
+                  value={data.picUser?.id ?? "__none__"}
+                  onValueChange={handleChangePic}
+                  disabled={isPending}
+                >
+                  <SelectTrigger className="h-9 w-full text-xs">
+                    <SelectValue placeholder="Pilih PIC Staf Weekend..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Belum ditentukan</SelectItem>
+                    {data.staffOptions.map((staff) => (
+                      <SelectItem key={staff.id} value={staff.id}>
+                        {staff.namaLengkap}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">
+                  Hanya PIC terpilih yang dapat klik &ldquo;Konfirmasi Siap Bertugas&rdquo;. Pilihan ini otomatis jadi default weekend berikutnya.
+                </p>
+              </div>
             ) : (
-              <div className="space-y-2.5">
-                {data.acks.map((ack) => (
-                  <div
-                    key={ack.id}
-                    className="rounded-lg border border-border/50 bg-muted/20 px-3 py-2"
-                  >
+              <p className="text-sm font-medium text-foreground">
+                {data.picUser ? data.picUser.namaLengkap : "Belum ditentukan"}
+              </p>
+            )}
+
+            {data.picUser ? (
+              <div className="mt-3 rounded-lg border border-border/50 bg-muted/20 px-3 py-2">
+                {picAck ? (
+                  <>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-semibold text-foreground">
-                        {ack.userName}
+                      <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                        Siap Bertugas
                       </span>
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-600" />
                     </div>
-                    {ack.note ? (
-                      <p className="mt-0.5 text-xs text-muted-foreground">{ack.note}</p>
+                    {picAck.note ? (
+                      <p className="mt-0.5 text-xs text-muted-foreground">{picAck.note}</p>
                     ) : null}
                     <p className="mt-0.5 text-[11px] text-muted-foreground">
-                      {formatDistanceToNow(new Date(ack.acknowledgedAt), {
+                      Dikonfirmasi{" "}
+                      {formatDistanceToNow(new Date(picAck.acknowledgedAt), {
                         addSuffix: true,
                         locale: idLocale,
                       })}
                     </p>
-                  </div>
-                ))}
+                  </>
+                ) : (
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    Menunggu konfirmasi siap bertugas dari {data.picUser.namaLengkap}.
+                  </p>
+                )}
               </div>
-            )}
+            ) : null}
           </div>
 
           <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
