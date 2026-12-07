@@ -93,6 +93,36 @@ export async function getNotificationsWithMeta(options?: {
   };
 }
 
+export interface NotificationBellData {
+  items: Notification[];
+  unreadCount: number;
+}
+
+export async function getNotificationBellData(
+  limit = 15,
+): Promise<NotificationBellData> {
+  const session = await requireSession();
+  const userId = session.user.id;
+
+  const [items, unreadRows] = await Promise.all([
+    db
+      .select()
+      .from(notifications)
+      .where(eq(notifications.userId, userId))
+      .orderBy(desc(notifications.createdAt))
+      .limit(limit),
+    db
+      .select({ count: count() })
+      .from(notifications)
+      .where(and(eq(notifications.userId, userId), eq(notifications.isRead, false))),
+  ]);
+
+  return {
+    items,
+    unreadCount: unreadRows[0]?.count ?? 0,
+  };
+}
+
 export async function getNotifications(options?: {
   unreadOnly?: boolean;
   limit?: number;

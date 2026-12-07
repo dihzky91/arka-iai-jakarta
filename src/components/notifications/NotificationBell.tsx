@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -21,8 +21,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
   deleteNotification,
-  getNotifications,
-  getUnreadNotificationCount,
+  getNotificationBellData,
   markAllNotificationsAsRead,
   markNotificationAsRead,
 } from "@/server/actions/notifications";
@@ -36,6 +35,13 @@ interface NotificationBellProps {
 }
 
 const PANEL_ITEM_LIMIT = 15;
+// Interval polling saat tab aktif & user sedang berinteraksi (3 menit).
+const POLL_INTERVAL_MS = 3 * 60 * 1000;
+// Hentikan polling jika user idle > 4 menit agar Neon bisa scale-to-zero (threshold 5 menit).
+const IDLE_THRESHOLD_MS = 4 * 60 * 1000;
+// Minimal jeda sebelum re-fetch saat kembali ke tab atau buka dropdown.
+const FOCUS_REFETCH_COOLDOWN_MS = 30 * 1000;
+const DROPDOWN_REFETCH_COOLDOWN_MS = 15 * 1000;
 type BellTab = "all" | "unread";
 
 export function NotificationBell({ userId }: NotificationBellProps) {
@@ -44,30 +50,74 @@ export function NotificationBell({ userId }: NotificationBellProps) {
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<BellTab>("all");
+  const lastFetchedAtRef = useRef<number>(0);
+  const lastActivityAtRef = useRef<number>(Date.now());
+  const isFetchingRef = useRef<boolean>(false);
 
-  const fetchNotifications = useCallback(async () => {
+  const fetchNotifications = useCallback(async (force = false) => {
+    if (isFetchingRef.current) return;
+    if (!force && document.visibilityState === "hidden") return;
+
+    isFetchingRef.current = true;
     try {
-      const [notifs, count] = await Promise.all([
-        getNotifications({ limit: PANEL_ITEM_LIMIT }),
-        getUnreadNotificationCount(),
-      ]);
-      setNotifications(notifs);
+      const { items, unreadCount: count } = await getNotificationBellData(PANEL_ITEM_LIMIT);
+      setNotifications(items);
       setUnreadCount(count);
+      lastFetchedAtRef.current = Date.now();
     } catch (err) {
-      // Session expired atau belum login: interval berikutnya akan retry.
+      // Session expired atau belum login: fetch berikutnya akan retry.
       console.warn("[NotificationBell] Failed to fetch notifications:", err);
+    } finally {
+      isFetchingRef.current = false;
     }
   }, []);
 
   useEffect(() => {
-    void fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000);
-    const handleSync = () => {
-      void fetchNotifications();
+    lastActivityAtRef.current = Date.now();
+    void fetchNotifications(true);
+
+    const markActivity = () => {
+      const now = Date.now();
+      const wasIdle = now - lastActivityAtRef.current >= IDLE_THRESHOLD_MS;
+      lastActivityAtRef.current = now;
+
+      if (
+        wasIdle &&
+        document.visibilityState === "visible" &&
+        now - lastFetchedAtRef.current >= FOCUS_REFETCH_COOLDOWN_MS
+      ) {
+        void fetchNotifications();
+      }
     };
+
+    const interval = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      if (Date.now() - lastActivityAtRef.current >= IDLE_THRESHOLD_MS) return;
+      void fetchNotifications();
+    }, POLL_INTERVAL_MS);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== "visible") return;
+      lastActivityAtRef.current = Date.now();
+      if (Date.now() - lastFetchedAtRef.current >= FOCUS_REFETCH_COOLDOWN_MS) {
+        void fetchNotifications();
+      }
+    };
+
+    const handleSync = () => {
+      void fetchNotifications(true);
+    };
+
+    window.addEventListener("pointerdown", markActivity, { passive: true });
+    window.addEventListener("keydown", markActivity, { passive: true });
+    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener(NOTIFICATION_SYNC_EVENT, handleSync);
+
     return () => {
       clearInterval(interval);
+      window.removeEventListener("pointerdown", markActivity);
+      window.removeEventListener("keydown", markActivity);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener(NOTIFICATION_SYNC_EVENT, handleSync);
     };
   }, [fetchNotifications, userId]);
@@ -86,13 +136,13 @@ export function NotificationBell({ userId }: NotificationBellProps) {
 
   const handleMarkAsRead = async (id: string) => {
     await markNotificationAsRead(id);
-    await fetchNotifications();
+    await fetchNotifications(true);
     emitNotificationsUpdated();
   };
 
   const handleMarkAllAsRead = async () => {
     await markAllNotificationsAsRead();
-    await fetchNotifications();
+    await fetchNotifications(true);
     emitNotificationsUpdated();
   };
 
@@ -121,8 +171,15 @@ export function NotificationBell({ userId }: NotificationBellProps) {
     setOpen(false);
   };
 
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (nextOpen && Date.now() - lastFetchedAtRef.current >= DROPDOWN_REFETCH_COOLDOWN_MS) {
+      void fetchNotifications(true);
+    }
+  };
+
   return (
-    <DropdownMenu open={open} onOpenChange={setOpen}>
+    <DropdownMenu open={open} onOpenChange={handleOpenChange}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="relative" aria-label="Buka notifikasi">
           <Bell className="h-5 w-5" />
