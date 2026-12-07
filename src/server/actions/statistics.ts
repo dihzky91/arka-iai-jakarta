@@ -948,61 +948,61 @@ export async function revalidateDashboardTag(tag: DashboardTag) {
 const cachedPersuratanMetrics = unstable_cache(
   getPersuratanMetricsInternal,
   [DASHBOARD_TAGS.persuratan],
-  { tags: [DASHBOARD_TAGS.persuratan], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.persuratan], revalidate: 300 },
 );
 
 const cachedKepegawaianMetrics = unstable_cache(
   getKepegawaianMetricsInternal,
   [DASHBOARD_TAGS.kepegawaian],
-  { tags: [DASHBOARD_TAGS.kepegawaian], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.kepegawaian], revalidate: 300 },
 );
 
 const cachedSertifikatMetrics = unstable_cache(
   getSertifikatMetricsInternal,
   [DASHBOARD_TAGS.sertifikat],
-  { tags: [DASHBOARD_TAGS.sertifikat], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.sertifikat], revalidate: 300 },
 );
 
 const cachedKeuanganMetrics = unstable_cache(
   getKeuanganMetricsInternal,
   [DASHBOARD_TAGS.keuangan],
-  { tags: [DASHBOARD_TAGS.keuangan], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.keuangan], revalidate: 300 },
 );
 
 const cachedDashboardStats = unstable_cache(
   getDashboardStatsInternal,
   [`${DASHBOARD_TAGS.persuratan}-stats`],
-  { tags: [DASHBOARD_TAGS.persuratan], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.persuratan], revalidate: 300 },
 );
 
 const cachedRecentSuratMasuk = unstable_cache(
   (limit: number) => getRecentSuratMasukInternal(limit),
   [`${DASHBOARD_TAGS.persuratan}-recent-surat-masuk`],
-  { tags: [DASHBOARD_TAGS.persuratan], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.persuratan], revalidate: 300 },
 );
 
 const cachedRecentDisposisi = unstable_cache(
   (userId: string, limit: number) => getRecentDisposisiForUserInternal(userId, limit),
   [`${DASHBOARD_TAGS.persuratan}-recent-disposisi`],
-  { tags: [DASHBOARD_TAGS.persuratan], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.persuratan], revalidate: 300 },
 );
 
 const cachedPendingCutiList = unstable_cache(
   (limit: number) => getPendingCutiListInternal(limit),
   [`${DASHBOARD_TAGS.kepegawaian}-pending-cuti`],
-  { tags: [DASHBOARD_TAGS.kepegawaian], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.kepegawaian], revalidate: 300 },
 );
 
 const cachedPendingBatchList = unstable_cache(
   (limit: number) => getPendingBatchListInternal(limit),
   [`${DASHBOARD_TAGS.keuangan}-pending-batch`],
-  { tags: [DASHBOARD_TAGS.keuangan], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.keuangan], revalidate: 300 },
 );
 
 const cachedStatistikUjian = unstable_cache(
   getStatistikUjianInternal,
   [DASHBOARD_TAGS.ujian],
-  { tags: [DASHBOARD_TAGS.ujian], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.ujian], revalidate: 300 },
 );
 
 // ─── CAPABILITY-GATED DASHBOARD DATA ─────────────────────────────────────────
@@ -1438,7 +1438,7 @@ async function getProjectCentricDataInternal(
 const cachedProjectCentricData = unstable_cache(
   (userId: string) => getProjectCentricDataInternal(userId),
   [DASHBOARD_TAGS.projects],
-  { tags: [DASHBOARD_TAGS.projects], revalidate: 60 },
+  { tags: [DASHBOARD_TAGS.projects], revalidate: 300 },
 );
 
 export async function getProjectCentricData(

@@ -18,7 +18,7 @@ import {
   weekendBriefings,
   weekendLogbookEntries,
 } from "@/server/db/schema";
-import { requirePermission } from "@/server/actions/auth";
+import { getCurrentUserAccess, requirePermission } from "@/server/actions/auth";
 import { createNotification } from "@/server/actions/notifications";
 import { writeAuditLog } from "@/server/lib/audit";
 import { splitMentions } from "@/lib/mention-parser";
@@ -267,11 +267,14 @@ export async function getWeekendBriefingWorkspace(
   weekendDateParam?: string,
 ): Promise<WeekendBriefingWorkspace> {
   const session = await requirePermission("jadwalUjian", "view");
+  const access = await getCurrentUserAccess();
   const { saturday, sunday } = normalizeToWeekendPair(weekendDateParam);
   const defaultTitle = buildDefaultWeekendTitle(saturday, sunday);
 
-  const canManage =
-    session.user.role === "admin" || session.user.role === "staff";
+  const canManage = Boolean(
+    access?.isSuperAdmin ||
+      access?.capabilities.includes("jadwal_ujian:manage"),
+  );
 
   const [
     briefingRows,
@@ -887,7 +890,12 @@ export async function deleteWeekendComment(commentId: string) {
       .limit(1);
 
     if (!existing) return { ok: false as const, error: "Catatan tidak ditemukan." };
-    if (existing.authorId !== session.user.id && session.user.role !== "admin") {
+    const access = await getCurrentUserAccess();
+    const canDeleteAny = Boolean(
+      access?.isSuperAdmin ||
+        access?.capabilities.includes("jadwal_ujian:manage"),
+    );
+    if (existing.authorId !== session.user.id && !canDeleteAny) {
       return { ok: false as const, error: "Anda tidak memiliki izin menghapus catatan ini." };
     }
 
@@ -1104,7 +1112,12 @@ export async function deleteWeekendLogbookEntry(entryId: string) {
       .limit(1);
 
     if (!existing) return { ok: false as const, error: "Entri logbook tidak ditemukan." };
-    if (existing.createdBy !== session.user.id && session.user.role !== "admin") {
+    const access = await getCurrentUserAccess();
+    const canDeleteAny = Boolean(
+      access?.isSuperAdmin ||
+        access?.capabilities.includes("jadwal_ujian:manage"),
+    );
+    if (existing.createdBy !== session.user.id && !canDeleteAny) {
       return { ok: false as const, error: "Anda tidak memiliki izin menghapus entri ini." };
     }
 

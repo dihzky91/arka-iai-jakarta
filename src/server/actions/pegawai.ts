@@ -1,7 +1,8 @@
 "use server";
 
 import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { RBAC_CACHE_TAG } from "@/lib/rbac/capabilities";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import {
@@ -439,6 +440,7 @@ export async function updatePegawai(data: unknown) {
       detail: { email: parsed.email, namaLengkap: parsed.namaLengkap },
     });
 
+    updateTag(RBAC_CACHE_TAG);
     revalidatePath("/pegawai");
     return { ok: true as const, data: row };
   } catch (err) {

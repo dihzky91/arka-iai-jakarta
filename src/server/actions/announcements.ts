@@ -333,12 +333,19 @@ export const countUnreadAnnouncements = cache(async (): Promise<number> => {
     const session = await requirePermission("announcement", "view");
     const today = getTodayJakarta();
     const userRole = (session.user as { role?: string }).role ?? null;
+    const sessionDivisiId = (session.user as { divisiId?: number | null }).divisiId;
 
-    const [userRow] = await db
-      .select({ divisiId: users.divisiId })
-      .from(users)
-      .where(eq(users.id, session.user.id))
-      .limit(1);
+    let userDivisiId: number | null;
+    if (sessionDivisiId !== undefined) {
+      userDivisiId = sessionDivisiId;
+    } else {
+      const [userRow] = await db
+        .select({ divisiId: users.divisiId })
+        .from(users)
+        .where(eq(users.id, session.user.id))
+        .limit(1);
+      userDivisiId = userRow?.divisiId ?? null;
+    }
 
     // Lightweight query: only fetch fields needed for count logic
     const rows = await db
@@ -366,7 +373,7 @@ export const countUnreadAnnouncements = cache(async (): Promise<number> => {
 
     return rows.filter(
       (row) =>
-        canAccessAnnouncement(row.audience, userRole, userRow?.divisiId ?? null) &&
+        canAccessAnnouncement(row.audience, userRole, userDivisiId) &&
         (!row.readAt || (row.requiresAck && !row.acknowledgedAt)),
     ).length;
   } catch {

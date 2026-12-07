@@ -3,7 +3,7 @@
 import { desc, eq, gte, sql } from "drizzle-orm";
 import { db } from "@/server/db";
 import { events, participants } from "@/server/db/schema";
-import { requireSession } from "../auth";
+import { requirePermission } from "../auth";
 
 export type SertifikatStats = {
   totalEvents: number;
@@ -27,7 +27,7 @@ function todayJakarta() {
 }
 
 export async function getStats(): Promise<SertifikatStats> {
-  await requireSession();
+  await requirePermission("sertifikat", "view");
   const today = todayJakarta();
 
   const [eventCount, participantCount, activeCount] = await Promise.all([
@@ -47,7 +47,7 @@ export async function getStats(): Promise<SertifikatStats> {
 }
 
 export async function getAnalytics(): Promise<SertifikatAnalytics> {
-  await requireSession();
+  await requirePermission("sertifikat", "view");
 
   const [trends, categories, topEvents] = await Promise.all([
     db

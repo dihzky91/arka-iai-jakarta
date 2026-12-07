@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { access } from "node:fs/promises";
 import path from "node:path";
@@ -110,7 +110,7 @@ export const getSystemSettings = cache(async (): Promise<SystemSettingsRow> => {
   return cachedSystemSettingsInternal();
 });
 
-// unstable_cache provides cross-request caching (revalidates every 300s or on tag)
+// unstable_cache provides cross-request caching (revalidates every 24h or immediately via updateTag("system-settings"))
 const cachedSystemSettingsInternal = unstable_cache(
   async () => {
     try {
@@ -147,7 +147,7 @@ const cachedSystemSettingsInternal = unstable_cache(
     }
   },
   ["system-settings"],
-  { revalidate: 300 },
+  { tags: ["system-settings"], revalidate: 86400 },
 );
 
 const ALLOWED_LOGO_TYPES = [

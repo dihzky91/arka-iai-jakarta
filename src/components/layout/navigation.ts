@@ -192,6 +192,7 @@ export const navigationSections: NavigationSection[] = [
         icon: ClipboardList,
         active: true,
         requiredCapability: "penilaian_kinerja:view_all",
+        fallbackCapabilities: ["penilaian_kinerja:create"],
       },
       {
         href: "/people",
@@ -200,6 +201,7 @@ export const navigationSections: NavigationSection[] = [
         active: true,
         allowedRoles: ["admin", "staff"],
         requiredCapability: "ppl_evaluasi:view",
+        fallbackCapabilities: ["jadwal_pelatihan:view"],
       },
     ],
   },
@@ -508,13 +510,19 @@ export const navigationSections: NavigationSection[] = [
         icon: Landmark,
         active: true,
         requiredCapability: "keuangan:view",
+        fallbackCapabilities: ["honorarium:view"],
       },
       {
         href: "/keuangan/honorarium/pengajuan",
         label: "Pengajuan Honorarium",
         icon: Banknote,
         active: true,
-        requiredCapability: "jadwal_pelatihan:view",
+        requiredCapability: "honorarium:view",
+        fallbackCapabilities: [
+          "honorarium:submit",
+          "jadwal_pelatihan:view",
+          "keuangan:view",
+        ],
       },
       {
         href: "/keuangan/honorarium",
@@ -522,6 +530,11 @@ export const navigationSections: NavigationSection[] = [
         icon: Banknote,
         active: true,
         requiredCapability: "keuangan:view",
+        fallbackCapabilities: [
+          "honorarium:view",
+          "honorarium:verify",
+          "honorarium:pay",
+        ],
       },
       {
         href: "/keuangan/honorarium/pengaturan-tarif",

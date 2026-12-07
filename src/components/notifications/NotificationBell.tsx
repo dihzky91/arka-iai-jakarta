@@ -35,12 +35,12 @@ interface NotificationBellProps {
 }
 
 const PANEL_ITEM_LIMIT = 15;
-// Interval polling saat tab aktif & user sedang berinteraksi (3 menit).
-const POLL_INTERVAL_MS = 3 * 60 * 1000;
+// Interval polling saat tab aktif & user sedang berinteraksi (6 menit — di atas threshold scale-to-zero Neon 5 menit).
+const POLL_INTERVAL_MS = 6 * 60 * 1000;
 // Hentikan polling jika user idle > 4 menit agar Neon bisa scale-to-zero (threshold 5 menit).
 const IDLE_THRESHOLD_MS = 4 * 60 * 1000;
-// Minimal jeda sebelum re-fetch saat kembali ke tab atau buka dropdown.
-const FOCUS_REFETCH_COOLDOWN_MS = 30 * 1000;
+// Minimal jeda sebelum re-fetch saat kembali ke tab (2 menit) atau buka dropdown (15 detik).
+const FOCUS_REFETCH_COOLDOWN_MS = 2 * 60 * 1000;
 const DROPDOWN_REFETCH_COOLDOWN_MS = 15 * 1000;
 type BellTab = "all" | "unread";
 

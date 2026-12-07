@@ -89,6 +89,10 @@ export const auth = betterAuth({
   session: {
     expiresIn: 60 * 60 * 24 * 7, // 7 hari
     updateAge: 60 * 60 * 24,     // refresh sekali sehari
+    cookieCache: {
+      enabled: true,
+      maxAge: 3 * 60, // 3 menit — hemat query validasi session ke Neon
+    },
   },
 
   user: {

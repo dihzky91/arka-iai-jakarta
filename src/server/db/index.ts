@@ -31,6 +31,8 @@ if (typeof globalThis.WebSocket === "undefined") {
 
 const pool = new Pool({
   connectionString: databaseUrl ?? "postgresql://invalid:invalid@invalid/invalid",
+  max: 5,
+  idleTimeoutMillis: 10_000,
 });
 
 pool.on("error", (error) => {

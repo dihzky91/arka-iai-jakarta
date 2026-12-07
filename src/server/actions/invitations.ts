@@ -1,7 +1,7 @@
 "use server";
 
 import { and, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import {
@@ -25,7 +25,7 @@ import {
   pegawaiKesehatan,
   pegawaiPernyataanIntegritas,
 } from "@/server/db/schema";
-import type { Capability } from "@/lib/rbac/capabilities";
+import { RBAC_CACHE_TAG, type Capability } from "@/lib/rbac/capabilities";
 import { auth } from "@/server/auth";
 import { resetPasswordContext, type ResetPasswordContext } from "@/server/auth-reset-context";
 import { env } from "@/lib/env";
@@ -715,6 +715,7 @@ export async function toggleUserStatus(data: ToggleUserStatusInput) {
     detail: { namaLengkap: target.namaLengkap, isActive: parsed.isActive },
   });
 
+  updateTag(RBAC_CACHE_TAG);
   revalidatePath("/pengaturan");
   revalidatePath("/pegawai");
   return { ok: true as const };
@@ -947,6 +948,7 @@ export async function deleteUser(data: DeleteUserInput) {
     detail: { email: target.email, namaLengkap: target.namaLengkap },
   });
 
+  updateTag(RBAC_CACHE_TAG);
   revalidatePath("/pengaturan");
   revalidatePath("/pegawai");
   return { ok: true as const };

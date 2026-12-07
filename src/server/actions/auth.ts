@@ -1,6 +1,7 @@
 "use server";
 
 import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { headers } from "next/headers";
 import { eq, inArray } from "drizzle-orm";
 import { auth, type AuthSession } from "@/server/auth";
@@ -13,6 +14,7 @@ import {
 } from "@/server/db/schema";
 import {
   DEFAULT_ROLE_CAPABILITIES,
+  RBAC_CACHE_TAG,
   type Capability,
 } from "@/lib/rbac/capabilities";
 
@@ -218,7 +220,7 @@ const PERMISSION_TO_CAPABILITY: Record<
   absensi: {
     view: "absensi:view",
     sync: "absensi:sync",
-    manage: "absensi:sync",
+    manage: "absensi:manage",
   },
   cuti: {
     view: "cuti:view",
@@ -327,6 +329,9 @@ function permissionToLegacyCapability(
         return null;
     }
   }
+  if (module === "absensi" && action === "manage") {
+    return "absensi:sync";
+  }
   if (module !== "jadwalPelatihan") return null;
   return PERMISSION_TO_CAPABILITY.jadwalUjian[action] ?? null;
 }
@@ -366,29 +371,42 @@ type AccessRow = {
   isSuperAdmin: boolean;
 };
 
-// Di-cache per request supaya multiple permission check tidak query DB berulang.
-const getUserAccess = cache(async (userId: string): Promise<AccessRow | null> => {
-  const [row] = await db
-    .select({
-      role: users.role,
-      roleId: users.roleId,
-      isSuperAdmin: users.isSuperAdmin,
-    })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1);
+// Cross-request cache (di-invalidate instan via updateTag(RBAC_CACHE_TAG) saat role/akses diubah)
+const cachedGetUserAccess = unstable_cache(
+  async (userId: string): Promise<AccessRow | null> => {
+    const [row] = await db
+      .select({
+        role: users.role,
+        roleId: users.roleId,
+        isSuperAdmin: users.isSuperAdmin,
+      })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
 
-  return row
-    ? {
-        role: row.role as Role | null,
-        roleId: row.roleId ?? null,
-        isSuperAdmin: row.isSuperAdmin === true,
-      }
-    : null;
+    return row
+      ? {
+          role: row.role as Role | null,
+          roleId: row.roleId ?? null,
+          isSuperAdmin: row.isSuperAdmin === true,
+        }
+      : null;
+  },
+  ["rbac-user-access"],
+  { tags: [RBAC_CACHE_TAG], revalidate: 300 },
+);
+
+// Di-cache per request supaya multiple permission check tidak query/deserialize berulang.
+const getUserAccess = cache(async (userId: string): Promise<AccessRow | null> => {
+  return cachedGetUserAccess(userId);
 });
 
-const getEffectiveUserCapabilities = cache(
-  async (userId: string, access: AccessRow): Promise<Set<Capability>> => {
+const cachedGetEffectiveUserCapabilities = unstable_cache(
+  async (
+    userId: string,
+    role: Role | null,
+    roleId: number | null,
+  ): Promise<Capability[]> => {
     const capSet = new Set<Capability>();
 
     let extraRoleIds: number[] = [];
@@ -404,7 +422,7 @@ const getEffectiveUserCapabilities = cache(
 
     const roleIds = Array.from(
       new Set([
-        ...(access.roleId ? [access.roleId] : []),
+        ...(roleId ? [roleId] : []),
         ...extraRoleIds,
       ]),
     );
@@ -417,9 +435,9 @@ const getEffectiveUserCapabilities = cache(
       for (const row of rows) {
         capSet.add(row.capability as Capability);
       }
-    } else if (access.role && access.role in DEFAULT_ROLE_CAPABILITIES) {
+    } else if (role && role in DEFAULT_ROLE_CAPABILITIES) {
       for (const cap of DEFAULT_ROLE_CAPABILITIES[
-        access.role as keyof typeof DEFAULT_ROLE_CAPABILITIES
+        role as keyof typeof DEFAULT_ROLE_CAPABILITIES
       ]) {
         capSet.add(cap);
       }
@@ -446,7 +464,20 @@ const getEffectiveUserCapabilities = cache(
       // Abaikan jika tabel user_capability_overrides belum tersedia
     }
 
-    return capSet;
+    return Array.from(capSet);
+  },
+  ["rbac-user-capabilities"],
+  { tags: [RBAC_CACHE_TAG], revalidate: 300 },
+);
+
+const getEffectiveUserCapabilities = cache(
+  async (userId: string, access: AccessRow): Promise<Set<Capability>> => {
+    const caps = await cachedGetEffectiveUserCapabilities(
+      userId,
+      access.role,
+      access.roleId,
+    );
+    return new Set<Capability>(caps);
   },
 );
 

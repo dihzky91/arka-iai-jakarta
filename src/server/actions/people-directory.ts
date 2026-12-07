@@ -11,7 +11,7 @@ import {
   pplNarasumberExpertise,
   sessionAssignments,
 } from "@/server/db/schema";
-import { requirePermission } from "@/server/actions/auth";
+import { requireAnyCapability } from "@/server/actions/auth";
 import type { ActionResult } from "@/server/actions/ppl-evaluasi/types";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
@@ -53,7 +53,7 @@ export interface ListPeopleOpts {
 export async function listUnifiedPeople(
   opts: ListPeopleOpts = {},
 ): Promise<{ data: UnifiedPerson[]; total: number }> {
-  await requirePermission("pplEvaluasi", "view");
+  await requireAnyCapability(["ppl_evaluasi:view", "jadwal_pelatihan:view"]);
 
   const page = opts.page ?? 1;
   const pageSize = opts.pageSize ?? 20;
@@ -213,7 +213,7 @@ export async function linkPeople(
   instructorId: string,
   userId?: string,
 ): Promise<ActionResult<{ id: number }>> {
-  await requirePermission("pplEvaluasi", "manage");
+  await requireAnyCapability(["ppl_evaluasi:manage", "jadwal_pelatihan:manage"]);
 
   // Check if either is already linked
   const [existingNars] = await db
@@ -256,7 +256,7 @@ export async function linkPeople(
 // ─── UNLINK PEOPLE ───────────────────────────────────────────────────────────
 
 export async function unlinkPeople(linkId: number): Promise<ActionResult> {
-  await requirePermission("pplEvaluasi", "manage");
+  await requireAnyCapability(["ppl_evaluasi:manage", "jadwal_pelatihan:manage"]);
 
   await db.delete(peopleLink).where(eq(peopleLink.id, linkId));
 
@@ -276,7 +276,7 @@ export interface DuplicateCandidate {
 }
 
 export async function detectDuplicates(): Promise<DuplicateCandidate[]> {
-  await requirePermission("pplEvaluasi", "manage");
+  await requireAnyCapability(["ppl_evaluasi:manage", "jadwal_pelatihan:manage"]);
 
   // Find narasumber and instructors with matching emails
   const narasumberRows = await db

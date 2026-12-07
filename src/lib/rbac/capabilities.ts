@@ -1,3 +1,5 @@
+export const RBAC_CACHE_TAG = "rbac";
+
 export const CAPABILITIES = [
   "surat_masuk:view",
   "surat_masuk:create",

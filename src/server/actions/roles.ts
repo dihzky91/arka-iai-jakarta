@@ -1,7 +1,7 @@
 "use server";
 
 import { and, count, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import {
@@ -29,6 +29,7 @@ import {
   CAPABILITY_GROUPS,
   CAPABILITY_LABELS,
   DEFAULT_ROLE_CAPABILITIES,
+  RBAC_CACHE_TAG,
   type Capability,
 } from "@/lib/rbac/capabilities";
 import { requireCapability, requireSession } from "./auth";
@@ -191,6 +192,7 @@ export async function createRole(data: RoleCreateInput) {
     detail: { nama: parsed.nama, kode: parsed.kode, capabilities: parsed.capabilities },
   });
 
+  updateTag(RBAC_CACHE_TAG);
   revalidatePath("/pengaturan");
   return { ok: true as const };
 }
@@ -238,6 +240,7 @@ export async function updateRole(data: RoleUpdateInput) {
     detail: { nama: parsed.nama, kode: parsed.kode, capabilities: parsed.capabilities },
   });
 
+  updateTag(RBAC_CACHE_TAG);
   revalidatePath("/pengaturan");
   return { ok: true as const };
 }
@@ -267,6 +270,7 @@ export async function updateRoleCapabilities(data: UpdateRoleCapabilitiesInput) 
     detail: { capabilities: parsed.capabilities },
   });
 
+  updateTag(RBAC_CACHE_TAG);
   revalidatePath("/pengaturan");
   return { ok: true as const };
 }
@@ -314,6 +318,7 @@ export async function deleteRole(data: RoleDeleteInput) {
     detail: { nama: role.nama },
   });
 
+  updateTag(RBAC_CACHE_TAG);
   revalidatePath("/pengaturan");
   return { ok: true as const };
 }
@@ -443,6 +448,7 @@ export async function updateUserAccess(data: UpdateUserAccessInput) {
     },
   });
 
+  updateTag(RBAC_CACHE_TAG);
   revalidatePath("/pengaturan");
   revalidatePath("/pegawai");
   return { ok: true as const };
@@ -503,6 +509,7 @@ export async function seedMissingSystemRoles() {
       AND users.role::text = roles.kode
   `);
 
+  updateTag(RBAC_CACHE_TAG);
   revalidatePath("/pengaturan");
   return { ok: true as const };
 }

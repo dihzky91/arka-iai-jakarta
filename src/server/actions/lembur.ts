@@ -7,6 +7,7 @@ import { db } from "@/server/db";
 import { pengajuanLembur, users } from "@/server/db/schema";
 import {
   getCurrentUserAccess,
+  requireAnyCapability,
   requireSession,
 } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
@@ -45,6 +46,14 @@ export type LemburRekapUser = {
   totalMenit: number;
 };
 
+async function canCreateLembur(): Promise<boolean> {
+  const access = await getCurrentUserAccess();
+  return Boolean(
+    access?.isSuperAdmin ||
+      access?.capabilities.includes("lembur:create"),
+  );
+}
+
 async function canApproveLembur(): Promise<boolean> {
   const access = await getCurrentUserAccess();
   return Boolean(
@@ -60,7 +69,11 @@ export async function listPengajuanLembur(opts?: {
   tanggalMulai?: string;
   tanggalSelesai?: string;
 }) {
-  const session = await requireSession();
+  const session = await requireAnyCapability([
+    "lembur:view",
+    "lembur:create",
+    "lembur:approve",
+  ]);
   const isApprover = await canApproveLembur();
 
   const conditions = [];
@@ -113,7 +126,11 @@ export async function listPengajuanLembur(opts?: {
 }
 
 export async function getLemburSummary(monthStart?: string, monthEnd?: string) {
-  const session = await requireSession();
+  const session = await requireAnyCapability([
+    "lembur:view",
+    "lembur:create",
+    "lembur:approve",
+  ]);
   const isApprover = await canApproveLembur();
   const range = getMonthRangeInJakarta();
   const start = monthStart ?? range.start;
@@ -177,6 +194,12 @@ export async function createPengajuanLembur(
   input: z.infer<typeof createLemburSchema>,
 ) {
   const session = await requireSession();
+  if (!(await canCreateLembur())) {
+    return {
+      ok: false as const,
+      error: "Anda tidak memiliki izin membuat pengajuan lembur.",
+    };
+  }
   const parsed = createLemburSchema.safeParse(input);
   if (!parsed.success) {
     return {

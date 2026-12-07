@@ -30,6 +30,11 @@ vi.mock("next/headers", () => ({
   headers: vi.fn(async () => new Headers()),
 }));
 
+vi.mock("next/cache", () => ({
+  unstable_cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+  updateTag: vi.fn(),
+}));
+
 vi.mock("@/server/auth", () => ({
   auth: {
     api: {
@@ -214,5 +219,36 @@ describe("RBAC Guards (auth.ts)", () => {
 
     const session = await requirePermission("disposisi", "sign");
     expect(session.user.id).toBe("user-5");
+  });
+
+  it("requirePermission maps absensi:manage to absensi:manage with absensi:sync legacy fallback", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-abs-1" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "staff", roleId: 10, isSuperAdmin: false },
+    ]);
+    mockSelectWhereQueue
+      .mockReturnValueOnce([]) // getUserAccess
+      .mockReturnValueOnce([]) // userRoles
+      .mockReturnValueOnce([{ capability: "absensi:manage" }]) // roleCapabilities
+      .mockReturnValueOnce([]); // userCapabilityOverrides
+
+    const session1 = await requirePermission("absensi", "manage");
+    expect(session1.user.id).toBe("user-abs-1");
+
+    mockGetSession.mockResolvedValueOnce({ user: { id: "user-abs-2" } });
+    mockSelectLimit.mockResolvedValueOnce([
+      { role: "staff", roleId: 11, isSuperAdmin: false },
+    ]);
+    mockSelectWhereQueue
+      .mockReturnValueOnce([]) // getUserAccess
+      .mockReturnValueOnce([]) // userRoles (primary check: absensi:manage)
+      .mockReturnValueOnce([{ capability: "absensi:sync" }]) // roleCapabilities
+      .mockReturnValueOnce([]) // userCapabilityOverrides
+      .mockReturnValueOnce([]) // userRoles (legacy fallback check: absensi:sync)
+      .mockReturnValueOnce([{ capability: "absensi:sync" }]) // roleCapabilities
+      .mockReturnValueOnce([]); // userCapabilityOverrides
+
+    const session2 = await requirePermission("absensi", "manage");
+    expect(session2.user.id).toBe("user-abs-2");
   });
 });
