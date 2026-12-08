@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import {
@@ -95,8 +95,14 @@ function summarizeConflictBatches(existingRows: ExistingAssignmentRow[]) {
 }
 
 async function validateBatchCompletenessBeforeLock(batchId: string) {
-  const [batchRow, itemAggregateRows, recapRows, deductionRows, paidAuditRows] =
-    await Promise.all([
+  const [
+    batchRow,
+    itemAggregateRows,
+    recapRows,
+    deductionRows,
+    paidAuditRows,
+    paymentRows,
+  ] = await Promise.all([
       db
         .select({
           id: honorariumBatches.id,
@@ -153,6 +159,14 @@ async function validateBatchCompletenessBeforeLock(batchId: string) {
         )
         .orderBy(desc(honorariumAuditLogs.createdAt))
         .limit(1),
+      db
+        .select({
+          amount: honorariumPayments.amount,
+          paymentReference: honorariumPayments.paymentReference,
+        })
+        .from(honorariumPayments)
+        .where(eq(honorariumPayments.batchId, batchId))
+        .orderBy(asc(honorariumPayments.createdAt)),
     ]);
 
   const errors: string[] = [];
@@ -218,7 +232,9 @@ async function validateBatchCompletenessBeforeLock(batchId: string) {
   }
 
   const paidPayload = readObject(paidAuditRows[0]?.payload);
-  const paymentReference = paidPayload?.paymentReference;
+  const latestPayment = paymentRows[paymentRows.length - 1] ?? null;
+  const paymentReference =
+    latestPayment?.paymentReference ?? paidPayload?.paymentReference;
   if (
     typeof paymentReference !== "string" ||
     paymentReference.trim().length === 0
@@ -227,12 +243,16 @@ async function validateBatchCompletenessBeforeLock(batchId: string) {
   }
 
   const paymentAmountRaw = paidPayload?.paymentAmount;
-  const paymentAmount =
+  const parsedAuditPaymentAmount =
     typeof paymentAmountRaw === "number"
       ? paymentAmountRaw
       : typeof paymentAmountRaw === "string"
         ? Number.parseFloat(paymentAmountRaw)
         : Number.NaN;
+  const paymentAmount =
+    paymentRows.length > 0
+      ? paymentRows.reduce((sum, row) => sum + toNumber(row.amount), 0)
+      : parsedAuditPaymentAmount;
   if (!Number.isFinite(paymentAmount) || paymentAmount <= 0) {
     errors.push(
       "Nominal pembayaran belum tercatat pada proses tandai dibayar.",
@@ -631,25 +651,46 @@ export async function correctHonorariumBatchPayment(
     );
   }
 
-  const [previousPaymentLog] = await db
-    .select({
-      payload: honorariumAuditLogs.payload,
-    })
-    .from(honorariumAuditLogs)
-    .where(
-      and(
-        eq(honorariumAuditLogs.batchId, parsed.batchId),
-        inArray(honorariumAuditLogs.action, [
-          "finance_paid",
-          "finance_payment_corrected",
-        ]),
-      ),
-    )
-    .orderBy(desc(honorariumAuditLogs.createdAt))
-    .limit(1);
+  const [previousPaymentLogs, existingPayments] = await Promise.all([
+    db
+      .select({
+        payload: honorariumAuditLogs.payload,
+      })
+      .from(honorariumAuditLogs)
+      .where(
+        and(
+          eq(honorariumAuditLogs.batchId, parsed.batchId),
+          inArray(honorariumAuditLogs.action, [
+            "finance_paid",
+            "finance_payment_corrected",
+          ]),
+        ),
+      )
+      .orderBy(desc(honorariumAuditLogs.createdAt))
+      .limit(1),
+    db
+      .select({
+        id: honorariumPayments.id,
+        amount: honorariumPayments.amount,
+        paymentReference: honorariumPayments.paymentReference,
+        paidDate: honorariumPayments.paidDate,
+      })
+      .from(honorariumPayments)
+      .where(eq(honorariumPayments.batchId, parsed.batchId))
+      .orderBy(asc(honorariumPayments.createdAt)),
+  ]);
 
-  const previousPayment = readObject(previousPaymentLog?.payload);
+  if (existingPayments.length > 1) {
+    throw new Error(
+      "Koreksi pembayaran tunggal tidak dapat digunakan untuk batch dengan lebih dari satu catatan transfer. Silakan reopen batch jika perlu mengubah rincian transfer.",
+    );
+  }
+
+  const previousPayment = readObject(previousPaymentLogs[0]?.payload);
+  const existingPayment = existingPayments[0] ?? null;
   const paidAt = parsePaidDate(parsed.paidDate);
+  const resolvedPaidDate =
+    parsed.paidDate || existingPayment?.paidDate || getTodayIsoInJakarta();
 
   const [updated] = await db
     .update(honorariumBatches)
@@ -670,6 +711,27 @@ export async function correctHonorariumBatchPayment(
     throw new Error("Batch gagal diperbarui karena status berubah.");
   }
 
+  if (existingPayment) {
+    await db
+      .update(honorariumPayments)
+      .set({
+        amount: parsed.paymentAmount.toFixed(2),
+        paymentReference: parsed.paymentReference,
+        paidDate: resolvedPaidDate,
+      })
+      .where(eq(honorariumPayments.id, existingPayment.id));
+  } else {
+    await db.insert(honorariumPayments).values({
+      id: nanoid(),
+      batchId: parsed.batchId,
+      instructorId: null,
+      amount: parsed.paymentAmount.toFixed(2),
+      paymentReference: parsed.paymentReference,
+      paidDate: resolvedPaidDate,
+      createdBy: session.user.id,
+    });
+  }
+
   await db.insert(honorariumAuditLogs).values({
     id: nanoid(),
     batchId: parsed.batchId,
@@ -679,10 +741,18 @@ export async function correctHonorariumBatchPayment(
       paymentReference: parsed.paymentReference,
       paidDate: parsed.paidDate || null,
       paymentAmount: parsed.paymentAmount,
-      previousPaymentReference: previousPayment?.paymentReference ?? null,
+      previousPaymentReference:
+        existingPayment?.paymentReference ??
+        previousPayment?.paymentReference ??
+        null,
       previousPaidDate:
-        previousPayment?.paidDate ?? batch.paidAt?.toISOString() ?? null,
-      previousPaymentAmount: previousPayment?.paymentAmount ?? null,
+        existingPayment?.paidDate ??
+        previousPayment?.paidDate ??
+        batch.paidAt?.toISOString() ??
+        null,
+      previousPaymentAmount: existingPayment
+        ? toNumber(existingPayment.amount)
+        : (previousPayment?.paymentAmount ?? null),
       previousPaidBy: batch.paidBy,
       reason: parsed.reason,
     },
@@ -771,6 +841,11 @@ export async function reopenHonorariumBatch(
     );
   }
 
+  const deletedPayments = await db
+    .delete(honorariumPayments)
+    .where(eq(honorariumPayments.batchId, parsed.batchId))
+    .returning({ id: honorariumPayments.id });
+
   await db
     .update(honorariumBatches)
     .set({
@@ -803,6 +878,7 @@ export async function reopenHonorariumBatch(
       from: existing.status,
       to: "draft",
       reason: parsed.reason,
+      clearedPaymentCount: deletedPayments.length,
     },
   });
 

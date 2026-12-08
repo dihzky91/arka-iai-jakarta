@@ -15,6 +15,8 @@ export async function revalidateHonorariumPaths(batchId?: string) {
 
   if (batchId) {
     revalidatePath(`/keuangan/honorarium/${batchId}`);
+    revalidatePath(`/keuangan/honorarium/pengajuan/${batchId}`);
+    revalidatePath(`/jadwal-otomatis/honorarium/${batchId}`);
   }
 
   await revalidateDashboardTag(DASHBOARD_TAGS.keuangan);
