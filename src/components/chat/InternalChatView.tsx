@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowLeft,
   Check,
   CheckCheck,
   ExternalLink,
@@ -138,6 +139,7 @@ export function InternalChatView({
 }) {
   const [contacts, setContacts] = useState<ChatContact[]>(initialContacts);
   const [search, setSearch] = useState("");
+  const [mobileThreadOpen, setMobileThreadOpen] = useState(() => !!initialPeerId && initialContacts.some((c) => c.id === initialPeerId));
   const [selectedPeerId, setSelectedPeerId] = useState<string | null>(() => {
     if (initialPeerId && initialContacts.some((c) => c.id === initialPeerId)) {
       return initialPeerId;
@@ -171,7 +173,7 @@ export function InternalChatView({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
-  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const messageScrollRef = useRef<HTMLDivElement | null>(null);
 
   const selectedPeer = useMemo(
     () => contacts.find((c) => c.id === selectedPeerId) ?? null,
@@ -224,9 +226,10 @@ export function InternalChatView({
 
   useEffect(() => {
     if (!msgSearch) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+      const pane = messageScrollRef.current;
+      if (pane) pane.scrollTop = pane.scrollHeight;
     }
-  }, [messages.length, selectedPeerId, msgSearch]);
+  }, [messages.length, selectedPeerId, msgSearch, mobileThreadOpen]);
 
   // Polling hemat CU: hanya jalan saat tab fokus & percakapan terbuka
   useEffect(() => {
@@ -467,10 +470,10 @@ export function InternalChatView({
   }
 
   return (
-    <Card className="rounded-[24px] overflow-hidden grid md:grid-cols-[300px_1fr] min-h-[560px] max-h-[75vh]">
+    <Card className="rounded-[24px] overflow-hidden grid grid-rows-[minmax(0,1fr)] gap-0 py-0 h-[max(260px,calc(100dvh-180px-var(--mobile-nav-height)-var(--mobile-nav-bottom)-var(--mobile-nav-logo-rise)))] md:h-[75vh] md:min-h-[560px] md:grid-cols-[300px_minmax(0,1fr)]">
       {/* Daftar Kontak */}
-      <div className="border-r border-border/60 flex flex-col min-h-0">
-        <div className="p-3 border-b border-border/60 flex items-center gap-2">
+      <div className={cn("min-h-0 min-w-0 flex-col md:border-r border-border/60 md:flex", mobileThreadOpen && selectedPeer ? "hidden" : "flex")}>
+        <div className="p-3 border-b border-border/60 flex shrink-0 items-center gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -492,7 +495,7 @@ export function InternalChatView({
           </Button>
         </div>
 
-        <div className="flex-1 overflow-y-auto divide-y divide-border/40">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain divide-y divide-border/40">
           {filteredContacts.length === 0 ? (
             <p className="p-4 text-xs text-muted-foreground text-center">
               Tidak ada anggota ditemukan.
@@ -504,7 +507,7 @@ export function InternalChatView({
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => setSelectedPeerId(c.id)}
+                  onClick={() => { setSelectedPeerId(c.id); setMobileThreadOpen(true); }}
                   className={cn(
                     "w-full text-left px-3.5 py-3 transition-colors hover:bg-muted/50 flex items-center gap-3",
                     active && "bg-primary/10",
@@ -542,11 +545,14 @@ export function InternalChatView({
       </div>
 
       {/* Area Percakapan */}
-      <div className="flex flex-col min-h-0">
+      <div className={cn("min-h-0 min-w-0 flex-col md:flex", mobileThreadOpen && selectedPeer ? "flex" : "hidden")}>
         {selectedPeer ? (
           <>
-            <div className="px-4 py-3 border-b border-border/60 flex items-center justify-between gap-2">
+            <div className="px-3 md:px-4 py-3 border-b border-border/60 flex shrink-0 items-center justify-between gap-2">
               <div className="flex items-center gap-3 min-w-0">
+                <Button type="button" variant="ghost" size="icon" className="md:hidden shrink-0" aria-label="Kembali ke daftar kontak" onClick={() => setMobileThreadOpen(false)}>
+                  <ArrowLeft className="h-5 w-5" />
+                </Button>
                 <ChatAvatar
                   name={selectedPeer.namaLengkap}
                   avatarUrl={selectedPeer.avatarUrl}
@@ -588,7 +594,7 @@ export function InternalChatView({
                     title="Hapus seluruh percakapan untuk menghemat database"
                   >
                     <Trash2 className="h-3.5 w-3.5 mr-1" />
-                    Bersihkan
+                    <span className="hidden sm:inline">Bersihkan</span>
                   </Button>
                 )}
               </div>
@@ -612,7 +618,7 @@ export function InternalChatView({
               </div>
             )}
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-muted/15">
+            <div ref={messageScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 md:p-4 space-y-2.5 bg-muted/15">
               {loadingThread ? (
                 <div className="flex h-full items-center justify-center text-muted-foreground text-sm gap-2">
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -753,7 +759,7 @@ export function InternalChatView({
                                   <img
                                     src={m.attachmentUrl}
                                     alt={m.attachmentName ?? "Lampiran gambar"}
-                                    className="max-h-56 w-auto rounded-lg object-cover"
+                                    className="max-h-56 max-w-full w-auto rounded-lg object-cover"
                                   />
                                 </a>
                               ) : (
@@ -850,7 +856,7 @@ export function InternalChatView({
                   );
                 })
               )}
-              <div ref={bottomRef} />
+
             </div>
 
             {(replyTo || editingMsgId) && (
@@ -905,7 +911,7 @@ export function InternalChatView({
               </div>
             )}
 
-            <div className="relative">
+            <div className="relative shrink-0">
               {slashQuery !== null && (
                 <div className="absolute bottom-full left-3 right-3 mb-2 z-20 rounded-xl border border-border bg-popover p-2 shadow-lg">
                   {slashQuery.length < 2 ? (
@@ -943,7 +949,7 @@ export function InternalChatView({
 
               <form
                 onSubmit={handleSend}
-                className="p-3 border-t border-border/60 flex items-center gap-2 bg-background"
+                className="p-2 md:p-3 border-t border-border/60 flex items-center gap-2 bg-background"
               >
                 <input
                   ref={fileInputRef}
@@ -970,6 +976,7 @@ export function InternalChatView({
                 )}
                 <Input
                   ref={textInputRef}
+                  className="min-w-0 flex-1"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onPaste={handlePaste}
