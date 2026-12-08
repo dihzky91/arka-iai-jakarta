@@ -97,7 +97,7 @@ export function MobileBottomNav({
     <nav
       aria-label="Navigasi bawah mobile"
       className={cn(
-        "mx-[max(12px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px))] grid h-(--mobile-nav-height) shrink-0 grid-cols-[1.04fr_1fr_0.92fr_1fr_1.04fr] rounded-[26px] border border-border bg-card px-[10px] pb-[4px] shadow-lg shadow-foreground/10 lg:hidden",
+        "mx-[max(12px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px))] grid h-(--mobile-nav-height) shrink-0 grid-cols-[1.04fr_1fr_0.92fr_1fr_1.04fr] rounded-[26px] border border-border/60 bg-card supports-[backdrop-filter:blur(16px)]:bg-card/80 supports-[backdrop-filter:blur(16px)]:backdrop-blur-[16px] supports-[backdrop-filter:blur(16px)]:backdrop-saturate-150 dark:border-white/10 px-[10px] pb-[4px] shadow-lg shadow-foreground/10 lg:hidden",
         menuOpen
           ? "mb-(--mobile-nav-bottom)"
           : "fixed inset-x-0 bottom-(--mobile-nav-bottom) z-40",
