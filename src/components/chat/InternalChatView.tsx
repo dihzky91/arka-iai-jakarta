@@ -139,12 +139,21 @@ export function InternalChatView({
 }) {
   const [contacts, setContacts] = useState<ChatContact[]>(initialContacts);
   const [search, setSearch] = useState("");
+  const [contactFilter, setContactFilter] = useState<"recent" | "unread" | "all">("recent");
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 768px)");
+    const sync = () => setDesktop(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
   const [mobileThreadOpen, setMobileThreadOpen] = useState(() => !!initialPeerId && initialContacts.some((c) => c.id === initialPeerId));
   const [selectedPeerId, setSelectedPeerId] = useState<string | null>(() => {
     if (initialPeerId && initialContacts.some((c) => c.id === initialPeerId)) {
       return initialPeerId;
     }
-    return initialContacts[0]?.id ?? null;
+    return null;
   });
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -182,13 +191,12 @@ export function InternalChatView({
 
   const filteredContacts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return contacts;
-    return contacts.filter(
-      (c) =>
-        c.namaLengkap.toLowerCase().includes(q) ||
-        (c.divisiNama ?? "").toLowerCase().includes(q),
-    );
-  }, [contacts, search]);
+    return contacts.filter((c) => {
+      const matches = !q || c.namaLengkap.toLowerCase().includes(q) || (c.divisiNama ?? "").toLowerCase().includes(q);
+      return matches && (contactFilter === "all" || (contactFilter === "unread" ? c.unreadCount > 0 : !!c.lastMessageAt));
+    }).sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || a.namaLengkap.localeCompare(b.namaLengkap));
+  }, [contacts, search, contactFilter]);
+  const unreadTotal = contacts.reduce((sum, c) => sum + c.unreadCount, 0);
 
   const displayedMessages = useMemo(() => {
     const q = msgSearch.trim().toLowerCase();
@@ -216,13 +224,13 @@ export function InternalChatView({
   }, []);
 
   useEffect(() => {
-    if (!selectedPeerId) return;
+    if (!selectedPeerId || (!desktop && !mobileThreadOpen)) return;
     setReplyTo(null);
     setEditingMsgId(null);
     setMsgSearch("");
     setShowMsgSearch(false);
     void loadThread(selectedPeerId);
-  }, [selectedPeerId, loadThread]);
+  }, [selectedPeerId, loadThread, desktop, mobileThreadOpen]);
 
   useEffect(() => {
     if (!msgSearch) {
@@ -233,7 +241,7 @@ export function InternalChatView({
 
   // Polling hemat CU: hanya jalan saat tab fokus & percakapan terbuka
   useEffect(() => {
-    if (!selectedPeerId) return;
+    if (!selectedPeerId || (!desktop && !mobileThreadOpen)) return;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") {
         void loadThread(selectedPeerId, true);
@@ -241,7 +249,7 @@ export function InternalChatView({
     }, POLL_INTERVAL_MS);
 
     return () => window.clearInterval(timer);
-  }, [selectedPeerId, loadThread]);
+  }, [selectedPeerId, loadThread, desktop, mobileThreadOpen]);
 
   useEffect(() => {
     if (slashQuery === null || slashQuery.length < 2) {
@@ -279,11 +287,13 @@ export function InternalChatView({
   }
 
   async function handleRefresh() {
-    const [freshContacts] = await Promise.all([
-      getChatContacts(),
-      selectedPeerId ? loadThread(selectedPeerId, true) : Promise.resolve(),
-    ]);
-    setContacts(freshContacts.contacts);
+    try {
+      const freshContacts = await getChatContacts();
+      setContacts(freshContacts.contacts);
+      if (selectedPeerId && (desktop || mobileThreadOpen)) await loadThread(selectedPeerId, true);
+    } catch {
+      toast.error("Gagal memperbarui percakapan.");
+    }
   }
 
   async function uploadFile(file: File) {
@@ -479,7 +489,7 @@ export function InternalChatView({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari anggota..."
+              placeholder="Cari nama atau divisi..."
               className="pl-8 h-9"
             />
           </div>
@@ -495,10 +505,15 @@ export function InternalChatView({
           </Button>
         </div>
 
+        <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-border/60 px-3 py-2">
+          {([{ value: "recent", label: "Chat" }, { value: "unread", label: `Belum dibaca${unreadTotal ? ` (${unreadTotal})` : ""}` }, { value: "all", label: "Anggota" }] as const).map((filter) => (
+            <Button key={filter.value} type="button" size="sm" variant={contactFilter === filter.value ? "default" : "ghost"} aria-pressed={contactFilter === filter.value} onClick={() => setContactFilter(filter.value)} className="min-h-10 rounded-full px-2.5 text-xs">{filter.label}</Button>
+          ))}
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain divide-y divide-border/40">
           {filteredContacts.length === 0 ? (
             <p className="p-4 text-xs text-muted-foreground text-center">
-              Tidak ada anggota ditemukan.
+              {search.trim() ? "Tidak ada hasil pencarian." : contactFilter === "unread" ? "Tidak ada pesan belum dibaca." : contactFilter === "recent" ? "Belum ada percakapan. Pilih Anggota untuk memulai chat." : "Tidak ada anggota ditemukan."}
             </p>
           ) : (
             filteredContacts.map((c) => {
@@ -516,7 +531,8 @@ export function InternalChatView({
                   <ChatAvatar name={c.namaLengkap} avatarUrl={c.avatarUrl} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-medium truncate">{c.namaLengkap}</p>
+                      <p className={cn("text-sm truncate", c.unreadCount > 0 ? "font-semibold" : "font-medium")}>{c.namaLengkap}</p>
+                      {c.lastMessageAt && <span className="shrink-0 text-[10px] text-muted-foreground">{getDateDividerLabel(c.lastMessageAt) === "Hari Ini" ? new Date(c.lastMessageAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : getDateDividerLabel(c.lastMessageAt)}</span>}
                       {c.unreadCount > 0 && (
                         <Badge
                           variant="default"
@@ -532,8 +548,8 @@ export function InternalChatView({
                       </p>
                     )}
                     {c.lastMessage && (
-                      <p className="text-xs text-muted-foreground truncate mt-0.5">
-                        {c.lastMessage}
+                      <p className={cn("text-xs truncate mt-0.5", c.unreadCount > 0 ? "font-medium text-foreground" : "text-muted-foreground")}>
+                        {c.lastMessage.replace(/\[\[([^|]+)\|[^\]]+\]\]/g, "$1")}
                       </p>
                     )}
                   </div>
