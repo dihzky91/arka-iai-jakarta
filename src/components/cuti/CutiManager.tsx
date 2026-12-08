@@ -146,7 +146,7 @@ function CutiListTable({
             className="pl-9"
           />
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
           <Select
             value={statusFilter}
             onValueChange={(v) => {
@@ -154,7 +154,7 @@ function CutiListTable({
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-[165px]">
+            <SelectTrigger className="w-[165px] max-sm:w-full">
               <SelectValue placeholder="Semua Status" />
             </SelectTrigger>
             <SelectContent>
@@ -189,10 +189,27 @@ function CutiListTable({
       </div>
 
       {loading ? (
-        <div className="space-y-3">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-10 w-full" />
+        <div role="status" aria-label="Memuat pengajuan cuti">
+          <div className="space-y-2.5 md:hidden" aria-hidden="true">
+            {[0, 1, 2].map((index) => (
+              <div key={index} className="space-y-3 rounded-xl border border-border/60 bg-card p-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex-1 space-y-2">
+                    <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
+                    <Skeleton className="h-3 w-1/2 motion-reduce:animate-none" />
+                  </div>
+                  <Skeleton className="h-6 w-24 motion-reduce:animate-none" />
+                </div>
+                <Skeleton className="h-3 w-full motion-reduce:animate-none" />
+                <Skeleton className="h-8 w-full motion-reduce:animate-none" />
+              </div>
+            ))}
+          </div>
+          <div className="hidden space-y-3 md:block" aria-hidden="true">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
         </div>
       ) : !data || data.rows.length === 0 ? (
         <div className="rounded-xl border border-border/60 bg-card p-6">
@@ -260,7 +277,7 @@ function CutiListTable({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="flex-1"
+                    className="flex-1 motion-safe:transition-transform motion-safe:active:scale-[0.98]"
                     onClick={() => setDetailRow(row)}
                   >
                     <Eye className="mr-1.5 h-3.5 w-3.5" />
@@ -581,7 +598,7 @@ export function CutiManager({
         className="space-y-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList className="flex-wrap">
+          <TabsList className="max-md:w-full max-md:flex-nowrap max-md:justify-start max-md:overflow-x-auto md:flex-wrap">
             <TabsTrigger value="mine">
               <ListChecks className="mr-1.5 h-4 w-4" />
               Cuti Saya
