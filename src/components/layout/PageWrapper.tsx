@@ -16,8 +16,8 @@ export function PageWrapper({
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-5 sm:space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="space-y-4 sm:space-y-6">
+      <div className="flex flex-col gap-3 sm:gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           {backHref && (
             <Link
@@ -28,9 +28,9 @@ export function PageWrapper({
               Kembali
             </Link>
           )}
-          <h1 className="text-xl font-medium tracking-tight text-foreground sm:text-2xl">{title}</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl sm:font-medium">{title}</h1>
           {description ? (
-            <p className="mt-1 text-sm leading-6 text-muted-foreground">{description}</p>
+            <p className="mt-1 text-sm leading-5 text-muted-foreground sm:leading-6">{description}</p>
           ) : null}
         </div>
         {action ? <div className="flex flex-wrap gap-2 sm:justify-end">{action}</div> : null}
