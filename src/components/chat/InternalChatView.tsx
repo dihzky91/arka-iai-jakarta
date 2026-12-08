@@ -139,12 +139,21 @@ export function InternalChatView({
 }) {
   const [contacts, setContacts] = useState<ChatContact[]>(initialContacts);
   const [search, setSearch] = useState("");
+  const [contactFilter, setContactFilter] = useState<"recent" | "unread" | "all">("recent");
+  const [desktop, setDesktop] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 768px)");
+    const sync = () => setDesktop(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
   const [mobileThreadOpen, setMobileThreadOpen] = useState(() => !!initialPeerId && initialContacts.some((c) => c.id === initialPeerId));
   const [selectedPeerId, setSelectedPeerId] = useState<string | null>(() => {
     if (initialPeerId && initialContacts.some((c) => c.id === initialPeerId)) {
       return initialPeerId;
     }
-    return initialContacts[0]?.id ?? null;
+    return null;
   });
   const [messages, setMessages] = useState<ChatMessageItem[]>([]);
   const [loadingThread, setLoadingThread] = useState(false);
@@ -174,6 +183,8 @@ export function InternalChatView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
   const messageScrollRef = useRef<HTMLDivElement | null>(null);
+  const activePeerRef = useRef(selectedPeerId);
+  const threadRequestRef = useRef(0);
 
   const selectedPeer = useMemo(
     () => contacts.find((c) => c.id === selectedPeerId) ?? null,
@@ -182,13 +193,12 @@ export function InternalChatView({
 
   const filteredContacts = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return contacts;
-    return contacts.filter(
-      (c) =>
-        c.namaLengkap.toLowerCase().includes(q) ||
-        (c.divisiNama ?? "").toLowerCase().includes(q),
-    );
-  }, [contacts, search]);
+    return contacts.filter((c) => {
+      const matches = !q || c.namaLengkap.toLowerCase().includes(q) || (c.divisiNama ?? "").toLowerCase().includes(q);
+      return matches && (contactFilter === "all" || (contactFilter === "unread" ? c.unreadCount > 0 : !!c.lastMessageAt));
+    }).sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || a.namaLengkap.localeCompare(b.namaLengkap));
+  }, [contacts, search, contactFilter]);
+  const unreadTotal = contacts.reduce((sum, c) => sum + c.unreadCount, 0);
 
   const displayedMessages = useMemo(() => {
     const q = msgSearch.trim().toLowerCase();
@@ -201,28 +211,31 @@ export function InternalChatView({
   }, [messages, msgSearch]);
 
   const loadThread = useCallback(async (peerId: string, silent = false) => {
+    const request = ++threadRequestRef.current;
     if (!silent) setLoadingThread(true);
     try {
       const rows = await getChatThread(peerId);
+      if (activePeerRef.current !== peerId || request !== threadRequestRef.current) return;
       setMessages(rows);
+      const last = rows[rows.length - 1];
       setContacts((prev) =>
-        prev.map((c) => (c.id === peerId ? { ...c, unreadCount: 0 } : c)),
+        prev.map((c) => (c.id === peerId ? { ...c, unreadCount: 0, lastMessage: last ? last.body.trim() || (last.attachmentName ? `📎 ${last.attachmentName}` : "Lampiran") : null, lastMessageAt: last?.createdAt ?? null } : c)),
       );
     } catch {
-      if (!silent) toast.error("Gagal memuat pesan.");
+      if (!silent && activePeerRef.current === peerId && request === threadRequestRef.current) toast.error("Gagal memuat pesan.");
     } finally {
-      if (!silent) setLoadingThread(false);
+      if (activePeerRef.current === peerId && request === threadRequestRef.current) setLoadingThread(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!selectedPeerId) return;
+    if (!selectedPeerId || (!desktop && !mobileThreadOpen)) return;
     setReplyTo(null);
     setEditingMsgId(null);
     setMsgSearch("");
     setShowMsgSearch(false);
     void loadThread(selectedPeerId);
-  }, [selectedPeerId, loadThread]);
+  }, [selectedPeerId, loadThread, desktop, mobileThreadOpen]);
 
   useEffect(() => {
     if (!msgSearch) {
@@ -233,15 +246,15 @@ export function InternalChatView({
 
   // Polling hemat CU: hanya jalan saat tab fokus & percakapan terbuka
   useEffect(() => {
-    if (!selectedPeerId) return;
+    if (!selectedPeerId || (!desktop && !mobileThreadOpen)) return;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && !sending && !loadingThread && !clearing) {
         void loadThread(selectedPeerId, true);
       }
     }, POLL_INTERVAL_MS);
 
     return () => window.clearInterval(timer);
-  }, [selectedPeerId, loadThread]);
+  }, [selectedPeerId, loadThread, desktop, mobileThreadOpen, sending, loadingThread, clearing]);
 
   useEffect(() => {
     if (slashQuery === null || slashQuery.length < 2) {
@@ -279,11 +292,13 @@ export function InternalChatView({
   }
 
   async function handleRefresh() {
-    const [freshContacts] = await Promise.all([
-      getChatContacts(),
-      selectedPeerId ? loadThread(selectedPeerId, true) : Promise.resolve(),
-    ]);
-    setContacts(freshContacts.contacts);
+    try {
+      const freshContacts = await getChatContacts();
+      setContacts(freshContacts.contacts);
+      if (selectedPeerId && (desktop || mobileThreadOpen)) await loadThread(selectedPeerId, true);
+    } catch {
+      toast.error("Gagal memperbarui percakapan.");
+    }
   }
 
   async function uploadFile(file: File) {
@@ -479,7 +494,7 @@ export function InternalChatView({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari anggota..."
+              placeholder="Cari nama atau divisi..."
               className="pl-8 h-9"
             />
           </div>
@@ -495,10 +510,15 @@ export function InternalChatView({
           </Button>
         </div>
 
+        <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-border/60 px-3 py-2">
+          {([{ value: "recent", label: "Chat" }, { value: "unread", label: `Belum dibaca${unreadTotal ? ` (${unreadTotal})` : ""}` }, { value: "all", label: "Anggota" }] as const).map((filter) => (
+            <Button key={filter.value} type="button" size="sm" variant={contactFilter === filter.value ? "default" : "ghost"} aria-pressed={contactFilter === filter.value} onClick={() => setContactFilter(filter.value)} className="min-h-10 rounded-full px-2.5 text-xs">{filter.label}</Button>
+          ))}
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain divide-y divide-border/40">
           {filteredContacts.length === 0 ? (
             <p className="p-4 text-xs text-muted-foreground text-center">
-              Tidak ada anggota ditemukan.
+              {search.trim() ? "Tidak ada hasil pencarian." : contactFilter === "unread" ? "Tidak ada pesan belum dibaca." : contactFilter === "recent" ? "Belum ada percakapan. Pilih Anggota untuk memulai chat." : "Tidak ada anggota ditemukan."}
             </p>
           ) : (
             filteredContacts.map((c) => {
@@ -507,16 +527,31 @@ export function InternalChatView({
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => { setSelectedPeerId(c.id); setMobileThreadOpen(true); }}
+                  disabled={sending || uploading || clearing}
+                  onClick={() => {
+                    if (c.id !== selectedPeerId) {
+                      activePeerRef.current = c.id;
+                      ++threadRequestRef.current;
+                      setMessages([]);
+                      setLoadingThread(true);
+                      setDraft("");
+                      setPendingAttachment(null);
+                      setReplyTo(null);
+                      setEditingMsgId(null);
+                    }
+                    setSelectedPeerId(c.id);
+                    setMobileThreadOpen(true);
+                  }}
                   className={cn(
-                    "w-full text-left px-3.5 py-3 transition-colors hover:bg-muted/50 flex items-center gap-3",
+                    "w-full text-left px-3.5 py-3 motion-safe:transition-colors hover:bg-muted/50 active:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring flex items-center gap-3",
                     active && "bg-primary/10",
                   )}
                 >
                   <ChatAvatar name={c.namaLengkap} avatarUrl={c.avatarUrl} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm font-medium truncate">{c.namaLengkap}</p>
+                      <p className={cn("text-sm truncate", c.unreadCount > 0 ? "font-semibold" : "font-medium")}>{c.namaLengkap}</p>
+                      {c.lastMessageAt && <span className="shrink-0 text-[10px] text-muted-foreground">{getDateDividerLabel(c.lastMessageAt) === "Hari Ini" ? new Date(c.lastMessageAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) : getDateDividerLabel(c.lastMessageAt)}</span>}
                       {c.unreadCount > 0 && (
                         <Badge
                           variant="default"
@@ -532,8 +567,8 @@ export function InternalChatView({
                       </p>
                     )}
                     {c.lastMessage && (
-                      <p className="text-xs text-muted-foreground truncate mt-0.5">
-                        {c.lastMessage}
+                      <p className={cn("text-xs truncate mt-0.5", c.unreadCount > 0 ? "font-medium text-foreground" : "text-muted-foreground")}>
+                        {c.lastMessage.replace(/\[\[([^|]+)\|[^\]]+\]\]/g, "$1")}
                       </p>
                     )}
                   </div>
@@ -550,7 +585,7 @@ export function InternalChatView({
           <>
             <div className="px-3 md:px-4 py-3 border-b border-border/60 flex shrink-0 items-center justify-between gap-2">
               <div className="flex items-center gap-3 min-w-0">
-                <Button type="button" variant="ghost" size="icon" className="md:hidden shrink-0" aria-label="Kembali ke daftar kontak" onClick={() => setMobileThreadOpen(false)}>
+                <Button type="button" variant="ghost" size="icon" className="md:hidden shrink-0" aria-label="Kembali ke daftar kontak" disabled={sending || uploading || clearing} onClick={() => setMobileThreadOpen(false)}>
                   <ArrowLeft className="h-5 w-5" />
                 </Button>
                 <ChatAvatar
@@ -620,12 +655,17 @@ export function InternalChatView({
 
             <div ref={messageScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 md:p-4 space-y-2.5 bg-muted/15">
               {loadingThread ? (
-                <div className="flex h-full items-center justify-center text-muted-foreground text-sm gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Memuat pesan...
+                <div role="status" aria-label="Memuat pesan" className="space-y-4 py-3 motion-safe:animate-pulse">
+                  <span className="sr-only">Memuat pesan...</span>
+                  {[0, 1, 2, 3].map((index) => (
+                    <div key={index} aria-hidden="true" className={cn("w-2/3 space-y-2 rounded-2xl bg-muted p-3", index % 2 === 1 && "ml-auto bg-primary/10")}>
+                      <div className="h-3 w-4/5 rounded bg-foreground/10" />
+                      <div className="h-3 w-1/2 rounded bg-foreground/10" />
+                    </div>
+                  ))}
                 </div>
               ) : displayedMessages.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center text-muted-foreground text-sm gap-2">
+                <div className="flex h-full flex-col items-center justify-center px-5 text-center text-muted-foreground text-sm gap-3">
                   <MessageSquare className="h-8 w-8 opacity-40" />
                   <p>
                     {msgSearch
@@ -647,7 +687,7 @@ export function InternalChatView({
                   );
 
                   const actionButtons = (
-                    <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                    <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity flex items-center gap-0.5">
                       {!isMine &&
                         QUICK_REACTIONS.map((emoji) => (
                           <button
@@ -965,6 +1005,8 @@ export function InternalChatView({
                     size="icon"
                     disabled={uploading || sending}
                     onClick={() => fileInputRef.current?.click()}
+                    aria-label="Lampirkan file"
+                    className="size-11 shrink-0 md:size-9"
                     title="Lampirkan file atau Ctrl+V screenshot (maks. 5 MB)"
                   >
                     {uploading ? (
@@ -976,14 +1018,14 @@ export function InternalChatView({
                 )}
                 <Input
                   ref={textInputRef}
-                  className="min-w-0 flex-1"
+                  className="min-w-0 flex-1 text-base md:text-sm"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onPaste={handlePaste}
                   placeholder={
                     editingMsgId
                       ? "Edit pesan Anda..."
-                      : `Tulis pesan, Ctrl+V screenshot, atau ketik / untuk tautkan data...`
+                      : "Tulis pesan..."
                   }
                   disabled={sending}
                   maxLength={2000}
@@ -991,6 +1033,8 @@ export function InternalChatView({
                 <Button
                   type="submit"
                   size="icon"
+                  aria-label="Kirim pesan"
+                  className="size-11 shrink-0 md:size-9"
                   disabled={sending || (!draft.trim() && !pendingAttachment)}
                 >
                   {sending ? (
@@ -1003,7 +1047,7 @@ export function InternalChatView({
             </div>
           </>
         ) : (
-          <div className="flex flex-1 flex-col items-center justify-center text-muted-foreground text-sm gap-2">
+          <div className="flex flex-1 flex-col items-center justify-center px-5 text-center text-muted-foreground text-sm gap-3">
             <MessageSquare className="h-10 w-10 opacity-40" />
             <p>Pilih anggota di sebelah kiri untuk mulai chat.</p>
           </div>

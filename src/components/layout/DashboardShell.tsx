@@ -89,6 +89,7 @@ export function DashboardShell({
       <div className="flex min-h-screen min-w-0 flex-1 flex-col lg:py-2.5 lg:pr-2.5">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-clip bg-background lg:overflow-clip lg:rounded-2xl lg:border lg:border-border/80 lg:shadow-[0_2px_16px_-4px_rgba(15,23,42,0.08)]">
           <Header
+            unreadChatCount={unreadChatCount}
             userName={userName}
             userId={userId}
             userAvatarUrl={userAvatarUrl}

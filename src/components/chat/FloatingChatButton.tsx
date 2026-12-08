@@ -17,7 +17,7 @@ export function FloatingChatButton({ unreadCount = 0 }: { unreadCount?: number }
       href="/chat"
       aria-label="Buka Chat Internal"
       title="Chat Internal"
-      className="fixed right-5 bottom-[calc(var(--mobile-nav-height)+var(--mobile-nav-bottom)+16px)] lg:bottom-6 lg:right-6 z-40 flex h-13 w-13 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/25 transition-transform hover:scale-105 hover:bg-primary/95 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      className="fixed bottom-6 right-6 z-40 hidden lg:flex h-13 w-13 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/25 transition-transform hover:scale-105 hover:bg-primary/95 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       <MessageSquare className="h-6 w-6" />
       {unreadCount > 0 && (
