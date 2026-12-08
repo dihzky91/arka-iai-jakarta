@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatTanggalLengkapJakarta } from "@/lib/utils";
+import { ArkaModuleIcon, moduleIconPaths } from "@/components/layout/ArkaModuleIcon";
 import { getNavigationBreadcrumb } from "@/components/layout/navigation";
 import { COLOR_THEME_PRESETS, type ColorThemeId } from "@/lib/color-themes";
 import { setUserColorTheme } from "@/server/actions/color-theme";
@@ -66,6 +67,7 @@ export function Header({
     () => getNavigationBreadcrumb(pathname),
     [pathname],
   );
+  const mobileTitle = breadcrumb.sectionTitle === "Utama" || breadcrumb.sectionTitle === "Workspace" ? "ARKA" : breadcrumb.sectionTitle;
   const todayLabel = useMemo(
     () => formatTanggalLengkapJakarta(new Date()),
     [],
@@ -112,9 +114,13 @@ export function Header({
       style={{ paddingTop: "env(safe-area-inset-top)" }}
     >
       <div className="flex w-full items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden" aria-label={`Modul ${mobileTitle}`}>
+          {moduleIconPaths[breadcrumb.sectionTitle] && <ArkaModuleIcon title={breadcrumb.sectionTitle} className="size-5 shrink-0 text-primary" />}
+          <span className="min-w-0 truncate text-sm font-semibold" title={mobileTitle}>{mobileTitle}</span>
+        </div>
         <nav
           aria-label="Breadcrumb"
-          className="flex min-w-0 items-center gap-1.5 text-sm"
+          className="hidden min-w-0 items-center gap-1.5 text-sm lg:flex"
         >
           {breadcrumb.sectionHref && breadcrumb.sectionHref !== pathname ? (
             <Link
