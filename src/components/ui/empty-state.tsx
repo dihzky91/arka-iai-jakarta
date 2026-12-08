@@ -24,10 +24,11 @@ export function EmptyState({
         className,
       )}
     >
-      <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-background text-muted-foreground shadow-sm ring-1 ring-border/60">
-        <Icon className="h-5 w-5" />
+      <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-background text-muted-foreground shadow-sm ring-1 ring-border/60 max-sm:relative max-sm:h-14 max-sm:w-14 max-sm:bg-primary/10 max-sm:text-primary max-sm:ring-primary/15">
+        <Icon aria-hidden="true" className="h-5 w-5 max-sm:h-7 max-sm:w-7" />
+        <span aria-hidden="true" className="absolute -right-1 -top-1 hidden size-3 rounded-full border-2 border-background bg-primary/50 max-sm:block" />
       </div>
-      {title ? <h3 className="mt-4 text-sm font-medium text-foreground">{title}</h3> : null}
+      {title ? <h3 className="mt-4 text-sm font-medium text-foreground max-sm:font-semibold">{title}</h3> : null}
       <p className={cn("max-w-md text-sm leading-6 text-muted-foreground", title && "mt-1")}>
         {description}
       </p>
