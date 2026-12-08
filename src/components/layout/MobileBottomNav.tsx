@@ -38,7 +38,7 @@ interface MobileBottomNavProps {
 }
 
 const itemClassName =
-  "row-start-1 grid min-h-[44px] min-w-[44px] grid-rows-[36px_16px] content-center justify-items-center gap-[2px] rounded-2xl text-[11px] leading-none font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring min-[360px]:text-[12px]";
+  "row-start-1 grid min-h-[44px] min-w-[44px] grid-rows-[36px_16px] content-center justify-items-center gap-[2px] rounded-2xl text-[11px] leading-none font-medium whitespace-nowrap motion-safe:transition-colors active:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring min-[360px]:text-[12px]";
 
 export function MobileBottomNav({
   capabilities,
@@ -79,7 +79,7 @@ export function MobileBottomNav({
       >
         <span
           className={cn(
-            "grid h-8 w-10 place-items-center self-center rounded-full",
+            "grid h-8 w-10 place-items-center self-center rounded-full motion-safe:transition-colors",
             active && "bg-primary/12",
           )}
         >
@@ -118,7 +118,7 @@ export function MobileBottomNav({
       >
         <span
           className={cn(
-            "absolute -top-(--mobile-nav-logo-rise) grid size-[clamp(46px,14.5vw,54px)] place-items-center rounded-full border-2 bg-card p-0.5 shadow-md transition-transform group-active:scale-95",
+            "absolute -top-(--mobile-nav-logo-rise) grid size-[clamp(46px,14.5vw,54px)] place-items-center rounded-full border-2 bg-card p-0.5 shadow-md motion-safe:transition-transform motion-safe:group-active:scale-95",
             menuOpen ? "border-primary/55" : "border-border",
           )}
         >
