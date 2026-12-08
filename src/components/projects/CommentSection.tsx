@@ -18,7 +18,9 @@ import {
 import { Avatar } from "./ProjectAvatar";
 import { EmptyText } from "./shared-ui";
 import { getCaretPixelPos, getMentionContext, fileSize } from "@/lib/project-display-utils";
+import { downloadFileWithName } from "@/lib/storage/client-download";
 import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
+import { buildFileAccessUrl } from "@/lib/storage/file-url";
 
 function CommentItem({
   comment,
@@ -194,10 +196,25 @@ function CommentItem({
         <div className="mt-3 flex flex-wrap gap-2">
           {comment.attachments.map((attachment) => {
             const isImage = attachment.mimeType.startsWith("image/");
+            const isInline = isImage || attachment.mimeType === "application/pdf";
+            if (!isInline) {
+              return (
+                <button
+                  key={attachment.id}
+                  type="button"
+                  onClick={() => void downloadFileWithName(attachment.fileUrl, attachment.fileName)}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-xs hover:bg-accent transition-colors"
+                >
+                  <Paperclip className="h-3.5 w-3.5 text-muted-foreground" />
+                  <span className="max-w-40 truncate font-medium">{attachment.fileName}</span>
+                  <span className="text-muted-foreground">{fileSize(attachment.fileSize)}</span>
+                </button>
+              );
+            }
             return (
               <a
                 key={attachment.id}
-                href={attachment.fileUrl}
+                href={buildFileAccessUrl(attachment.fileUrl, { fileName: attachment.fileName })}
                 target="_blank"
                 rel="noreferrer"
                 className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2.5 py-1.5 text-xs hover:bg-accent transition-colors"

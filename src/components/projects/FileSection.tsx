@@ -33,6 +33,7 @@ import {
   type ProjectFileCategory,
 } from "@/lib/project-constants";
 import { fileSize, fileTypeIcon } from "@/lib/project-display-utils";
+import { downloadFileWithName } from "@/lib/storage/client-download";
 import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 import { FilePreviewModal } from "./FilePreviewModal";
 import { EmptyText } from "./shared-ui";
@@ -124,6 +125,7 @@ export function FileSection({
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const filteredFiles = useMemo(() => {
@@ -281,6 +283,16 @@ export function FileSection({
         toast.error(result.error);
       }
     });
+  }
+
+  async function handleDownload(file: ProjectFileRow) {
+    if (downloadingId === file.id) return;
+    setDownloadingId(file.id);
+    try {
+      await downloadFileWithName(file.fileUrl, file.fileName);
+    } finally {
+      setDownloadingId((curr) => (curr === file.id ? null : curr));
+    }
   }
 
   function copyLink(file: ProjectFileRow) {
@@ -658,10 +670,19 @@ export function FileSection({
                 >
                   <Copy className="h-4 w-4" />
                 </Button>
-                <Button asChild variant="ghost" size="icon-sm" title="Unduh file">
-                  <a href={file.fileUrl} download={file.fileName}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  title="Unduh file"
+                  disabled={downloadingId === file.id}
+                  onClick={() => void handleDownload(file)}
+                >
+                  {downloadingId === file.id ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
                     <Download className="h-4 w-4" />
-                  </a>
+                  )}
                 </Button>
                 {canUpload ? (
                   <>

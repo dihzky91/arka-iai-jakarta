@@ -18,7 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ProjectFileRow } from "@/server/actions/projects";
 import { fileSize, fileTypeIcon } from "@/lib/project-display-utils";
-import { buildFileAccessUrl } from "@/lib/storage/file-url";
+import { downloadFileWithName } from "@/lib/storage/client-download";
+import { buildFileAccessUrl, canUseOfficeOnlineViewer } from "@/lib/storage/file-url";
 
 type FileKind = "image" | "pdf" | "excel" | "docx" | "office" | "zip" | "other";
 
@@ -54,19 +55,6 @@ function detectFileKind(file: ProjectFileRow): FileKind {
   }
   if (mime.includes("zip") || name.endsWith(".zip")) return "zip";
   return "other";
-}
-
-function isPublicHttpsUrl(url: string): boolean {
-  try {
-    const parsed = new URL(url, window.location.origin);
-    return (
-      parsed.protocol === "https:" &&
-      parsed.hostname !== "localhost" &&
-      parsed.hostname !== "127.0.0.1"
-    );
-  } catch {
-    return false;
-  }
 }
 
 type DocxBlock =
@@ -138,6 +126,7 @@ export function FilePreviewModal({
   const [docxBlocks, setDocxBlocks] = useState<DocxBlock[] | null>(null);
   const [useOfficeViewer, setUseOfficeViewer] = useState(false);
   const [zipEntries, setZipEntries] = useState<ZipEntry[] | null>(null);
+  const [downloading, setDownloading] = useState(false);
 
   const currentIndex = file ? files.findIndex((f) => f.id === file.id) : -1;
   const hasPrev = currentIndex > 0;
@@ -167,7 +156,7 @@ export function FilePreviewModal({
     setActiveSheet(0);
     setDocxBlocks(null);
     setZipEntries(null);
-    setUseOfficeViewer((kind === "docx" || kind === "office") && isPublicHttpsUrl(file.fileUrl));
+    setUseOfficeViewer((kind === "docx" || kind === "office") && canUseOfficeOnlineViewer(file.fileUrl));
 
     if (kind === "excel") {
       setLoading(true);
@@ -255,8 +244,18 @@ export function FilePreviewModal({
 
   const kind = detectFileKind(file);
   const Icon = fileTypeIcon(file.mimeType);
-  const canOfficeEmbed = (kind === "docx" || kind === "office") && isPublicHttpsUrl(file.fileUrl);
+  const canOfficeEmbed = (kind === "docx" || kind === "office") && canUseOfficeOnlineViewer(file.fileUrl);
   const officeViewerUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(file.fileUrl)}`;
+
+  async function handleDownload() {
+    if (!file || downloading) return;
+    setDownloading(true);
+    try {
+      await downloadFileWithName(file.fileUrl, file.fileName);
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   function copyLink() {
     const absoluteUrl = new URL(file!.fileUrl, window.location.origin).toString();
@@ -346,17 +345,20 @@ export function FilePreviewModal({
                 <ExternalLink className="h-4 w-4" />
               </a>
             </Button>
-            <Button asChild variant="outline" size="sm" className="gap-1.5">
-              <a
-                href={buildFileAccessUrl(file.fileUrl, {
-                  download: true,
-                  fileName: file.fileName,
-                })}
-                download={file.fileName}
-              >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="gap-1.5"
+              disabled={downloading}
+              onClick={() => void handleDownload()}
+            >
+              {downloading ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
                 <Download className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Unduh</span>
-              </a>
+              )}
+              <span className="hidden sm:inline">Unduh</span>
             </Button>
             <Button type="button" variant="ghost" size="icon-sm" onClick={onClose} title="Tutup">
               <X className="h-4 w-4" />
@@ -394,17 +396,18 @@ export function FilePreviewModal({
             <div className="flex h-[50vh] flex-col items-center justify-center gap-3 text-center">
               <FileWarning className="h-10 w-10 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">{error}</p>
-              <Button asChild size="sm">
-                <a
-                  href={buildFileAccessUrl(file.fileUrl, {
-                    download: true,
-                    fileName: file.fileName,
-                  })}
-                  download={file.fileName}
-                >
+              <Button
+                type="button"
+                size="sm"
+                disabled={downloading}
+                onClick={() => void handleDownload()}
+              >
+                {downloading ? (
+                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                ) : (
                   <Download className="mr-1.5 h-4 w-4" />
-                  Unduh File
-                </a>
+                )}
+                Unduh File
               </Button>
             </div>
           ) : kind === "excel" && excelData ? (
@@ -507,17 +510,18 @@ export function FilePreviewModal({
                   Pratinjau langsung belum tersedia untuk format file ini.
                 </p>
               </div>
-              <Button asChild size="sm">
-                <a
-                  href={buildFileAccessUrl(file.fileUrl, {
-                    download: true,
-                    fileName: file.fileName,
-                  })}
-                  download={file.fileName}
-                >
+              <Button
+                type="button"
+                size="sm"
+                disabled={downloading}
+                onClick={() => void handleDownload()}
+              >
+                {downloading ? (
+                  <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />
+                ) : (
                   <Download className="mr-1.5 h-4 w-4" />
-                  Unduh File
-                </a>
+                )}
+                Unduh File
               </Button>
             </div>
           )}

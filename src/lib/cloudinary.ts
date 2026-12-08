@@ -38,7 +38,11 @@ export async function uploadFile(
 
 export async function deleteFile(publicId: string) {
   configure();
-  return cloudinary.uploader.destroy(publicId);
+  const res = await cloudinary.uploader.destroy(publicId);
+  if (res?.result === "not found") {
+    return cloudinary.uploader.destroy(publicId, { resource_type: "raw" });
+  }
+  return res;
 }
 
 export { cloudinary };

@@ -54,3 +54,31 @@ export function buildFileAccessUrl(
   const qs = params.toString();
   return qs ? `${pathPart}?${qs}` : pathPart!;
 }
+
+const OFFICE_VIEWER_EXTENSIONS = [".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx"];
+
+/**
+ * Microsoft Office Online Viewer (`view.officeapps.live.com`) hanya dapat merender file jika:
+ * 1. URL merupakan HTTPS publik eksternal (bukan path relatif atau endpoint internal `/api/files/...`
+ *    yang membutuhkan cookie login / RBAC).
+ * 2. Path URL berakhiran ekstensi Office yang valid (URL raw Cloudinary lama tanpa ekstensi akan
+ *    ditolak Office Viewer dengan pesan "File not found").
+ */
+export function canUseOfficeOnlineViewer(url: string): boolean {
+  if (!url || url.startsWith("/")) return false;
+  try {
+    const parsed = new URL(url);
+    if (
+      parsed.protocol !== "https:" ||
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.pathname.startsWith("/api/files/")
+    ) {
+      return false;
+    }
+    const lowerPath = parsed.pathname.toLowerCase();
+    return OFFICE_VIEWER_EXTENSIONS.some((ext) => lowerPath.endsWith(ext));
+  } catch {
+    return false;
+  }
+}

@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildFileAccessUrl,
+  canUseOfficeOnlineViewer,
   sanitizeDownloadFileName,
   stripTimestampPrefix,
 } from "@/lib/storage/file-url";
+import { resolveCloudinaryUploadParams } from "@/lib/storage/providers/cloudinary";
 import { extractStorageKeyFromUrl } from "@/lib/storage/cleanup";
 import {
   extractHostedObjectKeyFromRef,
@@ -523,5 +525,68 @@ describe("storage v2 enhancements (direct upload, stats, cleanup, clean filename
 
     const list = await provider.listObjects();
     expect(list).toEqual([{ key: "prod/system-tests/a.txt", size: 20, mtime: 1_750_000_000 }]);
+  });
+
+  it("preserves extension for Cloudinary raw uploads (docx/xlsx/zip) and strips it for images/PDFs", () => {
+    const docx = resolveCloudinaryUploadParams({
+      fileName: "Outline Data Analytics.docx",
+      contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      timestamp: 1795677727758,
+    });
+    expect(docx).toEqual({
+      safeFileName: "Outline-Data-Analytics.docx",
+      publicId: "1795677727758-Outline-Data-Analytics.docx",
+      resourceType: "raw",
+    });
+
+    const pdf = resolveCloudinaryUploadParams({
+      fileName: "Surat Resmi.pdf",
+      contentType: "application/pdf",
+      timestamp: 1795677727758,
+    });
+    expect(pdf).toEqual({
+      safeFileName: "Surat-Resmi.pdf",
+      publicId: "1795677727758-Surat-Resmi",
+      resourceType: "auto",
+    });
+
+    const png = resolveCloudinaryUploadParams({
+      fileName: "logo.png",
+      contentType: "image/png",
+      timestamp: 1795677727758,
+    });
+    expect(png).toEqual({
+      safeFileName: "logo.png",
+      publicId: "1795677727758-logo",
+      resourceType: "auto",
+    });
+  });
+
+  it("enables Office Online Viewer only for public HTTPS URLs with an Office extension", () => {
+    expect(
+      canUseOfficeOnlineViewer(
+        "https://res.cloudinary.com/demo/raw/upload/v1/prod/projects/1/1795677727758-Outline.docx",
+      ),
+    ).toBe(true);
+
+    // Extensionless legacy Cloudinary raw URL -> must fallback to local preview
+    expect(
+      canUseOfficeOnlineViewer(
+        "https://res.cloudinary.com/demo/raw/upload/v1/prod/projects/1/1795677727758-Outline",
+      ),
+    ).toBe(false);
+
+    // Protected internal API paths (relative or absolute) -> must not be sent to Microsoft
+    expect(
+      canUseOfficeOnlineViewer("/api/files/hosted/prod/projects/1/1795677727758-Outline.docx"),
+    ).toBe(false);
+    expect(
+      canUseOfficeOnlineViewer(
+        "https://arka.iaijakarta.or.id/api/files/hosted/prod/projects/1/1795677727758-Outline.docx",
+      ),
+    ).toBe(false);
+
+    // Localhost -> not reachable by Microsoft
+    expect(canUseOfficeOnlineViewer("https://localhost:6700/files/test.docx")).toBe(false);
   });
 });
