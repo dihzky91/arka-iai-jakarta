@@ -65,9 +65,9 @@ export function proxy(request: NextRequest) {
     : NextResponse.next();
 }
 
-// Terapkan proxy ke semua route kecuali asset statis & API auth
+// Terapkan proxy ke semua route kecuali asset statis, file PWA, & API auth
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|api/auth).*)",
+    "/((?!_next/static|_next/image|favicon\\.ico|favicon\\.png|iai-logo\\.png|manifest\\.webmanifest|sw\\.js|icons/|splash/|api/auth).*)",
   ],
 };

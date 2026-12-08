@@ -42,6 +42,24 @@ const nextConfig: NextConfig = {
   // Allow cross-origin requests ke dev server dari origin tepercaya.
   allowedDevOrigins,
 
+  async headers() {
+    return [
+      {
+        source: "/sw.js",
+        headers: [
+          {
+            key: "Content-Type",
+            value: "application/javascript; charset=utf-8",
+          },
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+        ],
+      },
+    ];
+  },
+
   async redirects() {
     return [
       {

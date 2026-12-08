@@ -37,7 +37,7 @@ const FALLBACK: SystemSettingsRow = {
   namaSistem: process.env.NEXT_PUBLIC_APP_NAME ?? APP_BRAND_NAME,
   singkatan: null,
   logoUrl: "/iai-logo.png",
-  faviconUrl: null,
+  faviconUrl: "/favicon.png",
   financeContactName: null,
   financeWhatsappNumber: null,
   financeEmail: null,
@@ -100,7 +100,11 @@ async function withResolvedAssetUrls(
       settings.logoUrl,
       FALLBACK.logoUrl,
     ),
-    faviconUrl: await resolveExistingLocalAssetUrl(settings.faviconUrl, null),
+    faviconUrl:
+      (await resolveExistingLocalAssetUrl(
+        settings.faviconUrl,
+        FALLBACK.faviconUrl,
+      )) ?? FALLBACK.faviconUrl,
   };
 }
 
@@ -245,7 +249,11 @@ export async function updateSystemSettings(formData: FormData) {
   if (existing.length === 0) {
     const rows = await db
       .insert(systemSettings)
-      .values({ logoUrl: logoUrl ?? "/iai-logo.png", ...updates })
+      .values({
+        logoUrl: logoUrl ?? "/iai-logo.png",
+        faviconUrl: faviconUrl ?? "/favicon.png",
+        ...updates,
+      })
       .returning({ id: systemSettings.id });
     rowId = rows[0]!.id;
   } else {

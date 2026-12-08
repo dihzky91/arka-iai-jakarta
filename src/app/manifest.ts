@@ -3,6 +3,7 @@ import { APP_BRAND_DESCRIPTION, APP_BRAND_NAME } from "@/lib/branding";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
+    id: "/",
     name: `${APP_BRAND_NAME} — IAI Wilayah DKI Jakarta`,
     short_name: "ARKA",
     description: APP_BRAND_DESCRIPTION,
@@ -16,13 +17,19 @@ export default function manifest(): MetadataRoute.Manifest {
     categories: ["business", "productivity"],
     icons: [
       {
-        src: "/iai-logo.png",
+        src: "/icons/icon-192x192.png",
         sizes: "192x192",
         type: "image/png",
         purpose: "any",
       },
       {
-        src: "/iai-logo.png",
+        src: "/icons/icon-512x512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icons/icon-maskable-512x512.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "maskable",
