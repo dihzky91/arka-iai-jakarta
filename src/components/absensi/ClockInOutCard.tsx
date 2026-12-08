@@ -76,6 +76,20 @@ export function ClockInOutCard({
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  const [success, setSuccess] = useState<"in" | "out" | null>(null);
+  useEffect(() => {
+    if (!success) return;
+    const timer = window.setTimeout(() => setSuccess(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [success]);
+
+  function showSuccess(kind: "in" | "out") {
+    setSuccess(kind);
+    try {
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches && typeof navigator.vibrate === "function") navigator.vibrate(35);
+    } catch { /* Optional device feedback. */ }
+  }
+
   // Jam live WIB (client-side only, 0 DB query)
   useEffect(() => {
     setNowText(formatNowWib(new Date()));
@@ -167,6 +181,7 @@ export function ClockInOutCard({
         return;
       }
 
+      showSuccess("in");
       toast.success(
         res.data.keterlambatanMenit > 0
           ? `Clock In berhasil (terlambat ${res.data.keterlambatanMenit} menit).`
@@ -201,6 +216,7 @@ export function ClockInOutCard({
         return;
       }
 
+      showSuccess("out");
       toast.success("Clock Out berhasil! Terima kasih atas kerja keras hari ini.");
       setCatatan("");
       await refreshStatus();
@@ -213,7 +229,7 @@ export function ClockInOutCard({
   };
 
   return (
-    <Card className="border-border/70 gap-3 py-4 sm:gap-6 sm:py-6">
+    <Card className="relative border-border/70 gap-3 py-4 sm:gap-6 sm:py-6">
       <CardHeader className={compact ? "px-4 pb-0 sm:px-6 sm:pb-3" : "px-4 pb-0 sm:px-6 sm:pb-4"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -339,8 +355,8 @@ export function ClockInOutCard({
                 <Button
                   type="button"
                   onClick={handleClockIn}
-                  disabled={submitting || locating}
-                  className="h-14 w-full rounded-xl bg-emerald-600 text-base font-semibold text-white hover:bg-emerald-700"
+                  disabled={submitting || locating || success !== null}
+                  className="h-14 w-full rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98] bg-emerald-600 text-base font-semibold text-white hover:bg-emerald-700"
                 >
                   {submitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -353,8 +369,8 @@ export function ClockInOutCard({
                 <Button
                   type="button"
                   onClick={handleClockOut}
-                  disabled={submitting || locating}
-                  className="h-14 w-full rounded-xl bg-blue-600 text-base font-semibold text-white hover:bg-blue-700"
+                  disabled={submitting || locating || success !== null}
+                  className="h-14 w-full rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98] bg-blue-600 text-base font-semibold text-white hover:bg-blue-700"
                 >
                   {submitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -369,6 +385,19 @@ export function ClockInOutCard({
         )}
         {hasClockedOut && <div className="flex items-center justify-center gap-2 rounded-xl bg-muted p-4 text-sm font-medium text-foreground"><CheckCircle2 className="size-5 text-emerald-600" /> Absensi Selesai</div>}
       </CardContent>
+      {success && (
+        <div role="status" aria-live="polite" className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-xl bg-card/95 p-4 text-center shadow-sm">
+          <style>{`@keyframes arka-attendance-pop{0%{opacity:0;transform:scale(.5)}65%{transform:scale(1.08)}100%{opacity:1;transform:scale(1)}} @keyframes arka-attendance-ripple{from{opacity:.35;transform:scale(.8)}to{opacity:0;transform:scale(1.65)}} @keyframes arka-attendance-draw{from{stroke-dashoffset:40}to{stroke-dashoffset:0}} @keyframes arka-attendance-fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}} @media(prefers-reduced-motion:no-preference){.arka-attendance-pop{animation:arka-attendance-pop .45s ease-out both}.arka-attendance-ripple{animation:arka-attendance-ripple .9s ease-out both}.arka-attendance-tick{stroke-dasharray:40;animation:arka-attendance-draw .4s .2s ease-out both}.arka-attendance-copy{animation:arka-attendance-fade .4s .25s both}}`}</style>
+          <div className={`relative grid size-20 place-items-center rounded-full text-white ${success === "in" ? "bg-emerald-600" : "bg-blue-600"} arka-attendance-pop`} aria-hidden="true">
+            <span className={`absolute inset-0 rounded-full border-2 opacity-0 ${success === "in" ? "border-emerald-600" : "border-blue-600"} arka-attendance-ripple`} />
+            <svg viewBox="0 0 40 40" className="size-11"><path className="arka-attendance-tick" d="M9 20l8 8 15-17" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </div>
+          <div className="arka-attendance-copy space-y-1">
+            <p className="text-xl font-semibold">{success === "in" ? "Clock In Berhasil!" : "Clock Out Berhasil!"}</p>
+            <p className="text-sm text-muted-foreground">{success === "in" ? "Selamat bekerja!" : "Terima kasih atas kerja keras hari ini."}</p>
+          </div>
+        </div>
+      )}
     </Card>
   );
 }
