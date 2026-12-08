@@ -378,7 +378,7 @@ export function SuratMasukManager({
                         {item.pengirim} · {item.nomorSuratAsal ?? "-"}
                       </p>
                     </div>
-                    <StatusBadge status={item.status} />
+                    <StatusBadge status={item.status} mobile />
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <Badge variant="secondary" className="text-[11px]">
