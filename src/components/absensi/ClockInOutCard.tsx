@@ -161,14 +161,14 @@ export function ClockInOutCard({
     if (!coords || !status) return { matched: undefined, location: undefined };
     const locations = [
       { namaLokasi: status.config.namaLokasi, lat: status.config.officeLat, lng: status.config.officeLng, radiusMeter: status.config.radiusMeter },
-      ...(!hasClockedIn ? status.config.locations.filter((loc) => loc.isActive) : []),
+      ...status.config.locations.filter((loc) => loc.isActive),
     ];
     const evaluated = locations.map((loc) => ({
       ...loc, distance: haversineDistanceMeters(coords.lat, coords.lng, loc.lat, loc.lng),
     })).sort((a, b) => a.distance - b.distance);
     const matched = evaluated.find((loc) => loc.distance <= loc.radiusMeter);
     return { matched, location: matched ?? evaluated[0] };
-  }, [coords, status, hasClockedIn]);
+  }, [coords, status]);
 
   if (!status) return null;
   const effectiveMode = hasClockedIn ? rec?.modeKerja : modeKerja;
@@ -298,7 +298,7 @@ export function ClockInOutCard({
             <Badge variant="secondary">{hasClockedOut ? "Absensi Selesai" : hasClockedIn ? "Sedang Bekerja" : "Belum Clock In"}</Badge>
             {rec && <Badge variant="outline" className="uppercase">{rec.modeKerja.replace("_", " ")}</Badge>}
             {rec && rec.keterlambatanMenit > 0 && <span className="text-xs text-amber-600">Terlambat {rec.keterlambatanMenit} mnt</span>}
-            {rec?.jarakPulangMeter != null && <span className="text-xs text-muted-foreground">{rec.jarakPulangMeter} m dari kantor saat pulang</span>}
+            {rec?.jarakPulangMeter != null && <span className="text-xs text-muted-foreground">{rec.jarakPulangMeter} m dari lokasi absensi saat pulang</span>}
           </div>
         </div>
 
