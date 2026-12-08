@@ -139,8 +139,7 @@ async function ensureSuratStatus(
 
 // ─── Queries ──────────────────────────────────────────────────────────────────
 
-export async function listSuratKeluar(): Promise<SuratKeluarRow[]> {
-  await requirePermission("suratKeluar", "view");
+function querySuratKeluar(id?: string): Promise<SuratKeluarRow[]> {
   return db
     .select({
       id: suratKeluar.id,
@@ -179,8 +178,22 @@ export async function listSuratKeluar(): Promise<SuratKeluarRow[]> {
     .leftJoin(divisi, eq(suratKeluar.divisiId, divisi.id))
     .leftJoin(users, eq(suratKeluar.dibuatOleh, users.id))
     .leftJoin(pejabatPenandatangan, eq(suratKeluar.pejabatId, pejabatPenandatangan.id))
+    .where(id ? eq(suratKeluar.id, id) : undefined)
     .orderBy(desc(suratKeluar.tanggalSurat))
-    .limit(100);
+    .limit(id ? 1 : 100);
+}
+
+export async function listSuratKeluar(): Promise<SuratKeluarRow[]> {
+  await requirePermission("suratKeluar", "view");
+  return querySuratKeluar();
+}
+
+export async function getSuratKeluarArchiveRow(id: string): Promise<SuratKeluarRow | null> {
+  await requirePermission("suratKeluar", "view");
+  if (!idSchema.safeParse(id).success) return null;
+
+  const [row] = await querySuratKeluar(id);
+  return row ?? null;
 }
 
 export async function listPejabatAktif(): Promise<PejabatOption[]> {

@@ -1,97 +1,138 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  CalendarOff,
-  Clock,
-  LayoutDashboard,
-  Menu,
-  Timer,
-} from "lucide-react";
+import { CalendarOff, Clock, Home, Timer } from "lucide-react";
 import type { Capability } from "@/lib/rbac/capabilities";
+import { cn } from "@/lib/utils";
+
+const shortcuts = [
+  { href: "/dashboard", label: "Beranda", icon: Home },
+  {
+    href: "/absensi",
+    label: "Absensi",
+    icon: Clock,
+    capability: "absensi:view",
+  },
+  { href: "/cuti", label: "Cuti", icon: CalendarOff, capability: "cuti:view" },
+  {
+    href: "/lembur",
+    label: "Penugasan",
+    icon: Timer,
+    capability: "lembur:view",
+  },
+] satisfies {
+  href: string;
+  label: string;
+  icon: typeof Clock;
+  capability?: Capability;
+}[];
 
 interface MobileBottomNavProps {
   capabilities: Capability[];
   isSuperAdmin: boolean;
-  onOpenSidebar: () => void;
+  menuOpen: boolean;
+  onMenuToggle: () => void;
+  onNavigate?: () => void;
 }
+
+const itemClassName =
+  "row-start-1 grid min-h-[44px] min-w-[44px] grid-rows-[36px_16px] content-center justify-items-center gap-[2px] rounded-2xl text-[11px] leading-none font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring min-[360px]:text-[12px]";
 
 export function MobileBottomNav({
   capabilities,
   isSuperAdmin,
-  onOpenSidebar,
+  menuOpen,
+  onMenuToggle,
+  onNavigate,
 }: MobileBottomNavProps) {
   const pathname = usePathname();
-  const capSet = new Set(capabilities);
 
-  const canSee = (cap?: Capability) =>
-    isSuperAdmin || !cap || capSet.has(cap);
+  function renderShortcut(item: (typeof shortcuts)[number], index: number) {
+    if (
+      item.capability &&
+      !isSuperAdmin &&
+      !capabilities.includes(item.capability)
+    ) {
+      return null;
+    }
 
-  const items = [
-    {
-      href: "/dashboard",
-      label: "Beranda",
-      icon: LayoutDashboard,
-      show: true,
-    },
-    {
-      href: "/absensi",
-      label: "Absensi",
-      icon: Clock,
-      show: canSee("absensi:view"),
-    },
-    {
-      href: "/cuti",
-      label: "Cuti",
-      icon: CalendarOff,
-      show: canSee("cuti:view"),
-    },
-    {
-      href: "/lembur",
-      label: "Penugasan",
-      icon: Timer,
-      show: canSee("lembur:view"),
-    },
-  ].filter((item) => item.show);
+    const Icon = item.icon;
+    const active =
+      pathname === item.href ||
+      (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
+
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onNavigate={onNavigate}
+        aria-current={active ? "page" : undefined}
+        className={cn(
+          itemClassName,
+          ["col-start-1", "col-start-2", "col-start-4", "col-start-5"][index],
+          active
+            ? "font-semibold text-primary"
+            : "text-muted-foreground hover:text-foreground",
+        )}
+      >
+        <span
+          className={cn(
+            "grid h-8 w-10 place-items-center self-center rounded-full",
+            active && "bg-primary/12",
+          )}
+        >
+          <Icon
+            className={cn("size-5", active && "stroke-[2.25]")}
+            aria-hidden="true"
+          />
+        </span>
+        <span className="self-center">{item.label}</span>
+      </Link>
+    );
+  }
 
   return (
     <nav
       aria-label="Navigasi bawah mobile"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-border/80 bg-card/95 backdrop-blur-md lg:hidden"
-      style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
+      className={cn(
+        "mx-[max(12px,env(safe-area-inset-left,0px),env(safe-area-inset-right,0px))] grid h-(--mobile-nav-height) shrink-0 grid-cols-[1.04fr_1fr_0.92fr_1fr_1.04fr] rounded-[26px] border border-border bg-card px-[10px] pb-[4px] shadow-lg shadow-foreground/10 lg:hidden",
+        menuOpen
+          ? "mb-(--mobile-nav-bottom)"
+          : "fixed inset-x-0 bottom-(--mobile-nav-bottom) z-40",
+      )}
     >
-      <div className="flex h-16 items-stretch justify-around px-1">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const active =
-            pathname === item.href ||
-            (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium transition-colors ${
-                active
-                  ? "text-primary"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <Icon className={`h-5 w-5 ${active ? "stroke-[2.25]" : ""}`} />
-              <span className="truncate">{item.label}</span>
-            </Link>
-          );
-        })}
-
-        <button
-          type="button"
-          onClick={onOpenSidebar}
-          className="flex min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground"
+      {shortcuts.slice(0, 2).map(renderShortcut)}
+      <button
+        type="button"
+        onClick={onMenuToggle}
+        aria-haspopup="dialog"
+        aria-expanded={menuOpen}
+        aria-label={menuOpen ? "Tutup Menu ARKA" : "Buka Menu ARKA"}
+        className={cn(
+          itemClassName,
+          "group relative col-start-3 font-semibold",
+          menuOpen ? "text-primary" : "text-foreground",
+        )}
+      >
+        <span
+          className={cn(
+            "absolute -top-(--mobile-nav-logo-rise) grid size-[clamp(46px,14.5vw,54px)] place-items-center rounded-full border-2 bg-card p-0.5 shadow-md transition-transform group-active:scale-95",
+            menuOpen ? "border-primary/55" : "border-border",
+          )}
         >
-          <Menu className="h-5 w-5" />
-          <span className="truncate">Menu</span>
-        </button>
-      </div>
+          <Image
+            src="/icons/icon-192x192.png"
+            alt=""
+            width={48}
+            height={48}
+            className="size-full rounded-full bg-[#132847]"
+          />
+        </span>
+        <span className="row-start-2 self-center">Menu</span>
+      </button>
+      {shortcuts.slice(2).map((item, index) => renderShortcut(item, index + 2))}
     </nav>
   );
 }

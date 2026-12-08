@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { UserProfileCard } from "@/components/profil/UserProfileCard";
+import { ChangePasswordCard } from "@/components/profil/ChangePasswordCard";
 import { PasskeyManagementCard } from "@/components/profil/PasskeyManagementCard";
 import { getMyProfile } from "@/server/actions/profile";
 
@@ -20,6 +21,7 @@ export default async function ProfilPage() {
     >
       <div className="max-w-2xl space-y-6">
         <UserProfileCard initial={profile} />
+        <ChangePasswordCard />
         <PasskeyManagementCard />
       </div>
     </PageWrapper>

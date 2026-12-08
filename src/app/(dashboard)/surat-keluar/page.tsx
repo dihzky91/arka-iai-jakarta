@@ -3,6 +3,7 @@ import { PageWrapper } from "@/components/layout/PageWrapper";
 import { SuratKeluarManager } from "@/components/surat-keluar/SuratKeluarManager";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import {
+  getSuratKeluarArchiveRow,
   listSuratKeluar,
   listPejabatAktif,
   listDivisiOptions,
@@ -13,17 +14,18 @@ export const metadata: Metadata = {
 };
 
 type PageProps = {
-  searchParams: Promise<{ jenis?: string }>;
+  searchParams: Promise<{ jenis?: string; surat?: string }>;
 };
 
 export default async function Page({ searchParams }: PageProps) {
-  const [session, access, data, pejabatList, divisiList, sp] = await Promise.all([
+  const sp = await searchParams;
+  const [session, access, data, pejabatList, divisiList, selectedSurat] = await Promise.all([
     getSession(),
     getCurrentUserAccess(),
     listSuratKeluar(),
     listPejabatAktif(),
     listDivisiOptions(),
-    searchParams,
+    sp.surat ? getSuratKeluarArchiveRow(sp.surat) : null,
   ]);
 
   const role = access?.isSuperAdmin
@@ -36,7 +38,9 @@ export default async function Page({ searchParams }: PageProps) {
       description="Pengelolaan surat keluar dari draft hingga arsip."
     >
       <SuratKeluarManager
+        key={selectedSurat?.id}
         initialData={data}
+        selectedSurat={selectedSurat}
         pejabatList={pejabatList}
         divisiList={divisiList}
         role={role}

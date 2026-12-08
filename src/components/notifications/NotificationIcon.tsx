@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  ArrowLeftRight,
   AtSign,
   Banknote,
   CalendarCheck2,
@@ -10,6 +11,7 @@ import {
   FolderKanban,
   Inbox,
   Mail,
+  MessageSquare,
   Settings,
   UserPlus,
   type LucideIcon,
@@ -94,12 +96,27 @@ const ICON_CONFIG: Record<NotificationType, {
 
 export function NotificationIcon({
   type,
+  entitasType,
   className,
 }: {
   type: NotificationType;
+  entitasType?: string | null;
   className?: string;
 }) {
-  const config = ICON_CONFIG[type] ?? ICON_CONFIG.system;
+  const config =
+    entitasType === "internal_chat"
+      ? {
+          icon: MessageSquare,
+          surfaceClassName: "bg-blue-50 dark:bg-blue-950/30",
+          iconClassName: "text-blue-600 dark:text-blue-400",
+        }
+      : entitasType === "tukar_jadwal"
+        ? {
+            icon: ArrowLeftRight,
+            surfaceClassName: "bg-indigo-50 dark:bg-indigo-950/30",
+            iconClassName: "text-indigo-600 dark:text-indigo-400",
+          }
+        : (ICON_CONFIG[type] ?? ICON_CONFIG.system);
   const Icon = config.icon;
 
   return (

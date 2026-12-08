@@ -12,7 +12,10 @@ import {
   Trash2,
   Upload,
   UserCheck,
+  Users,
+  X,
 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -69,6 +72,7 @@ export function CutiForm({
     approverStep2Id: "",
     delegasiUserId: "",
     delegasiCatatan: "",
+    ccUserIds: [] as string[],
     lampiranUrl: "",
     lampiranNama: "",
   });
@@ -259,6 +263,7 @@ export function CutiForm({
             ? form.delegasiUserId
             : null,
         delegasiCatatan: form.delegasiCatatan || null,
+        ccUserIds: form.ccUserIds,
         lampiranUrl: form.lampiranUrl || null,
         lampiranNama: form.lampiranNama || null,
       });
@@ -276,6 +281,7 @@ export function CutiForm({
           approverStep2Id: "",
           delegasiUserId: "",
           delegasiCatatan: "",
+          ccUserIds: [],
           lampiranUrl: "",
           lampiranNama: "",
         });
@@ -668,6 +674,118 @@ export function CutiForm({
                 />
               </div>
             )}
+          </div>
+
+          {/* CC / Tembusan ke Tim Divisi atau Rekan Kerja */}
+          <div className="space-y-3 rounded-xl border border-border/60 p-4">
+            <div>
+              <Label className="flex items-center gap-1.5">
+                <Users className="h-4 w-4 text-primary" />
+                CC / Tembusan (Opsional)
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                Kirim tembusan notifikasi ke tim divisi atau rekan kerja tertentu yang perlu mengetahui jadwal cuti Anda.
+              </p>
+            </div>
+
+            {(() => {
+              const colleagues = options?.colleagues ?? [];
+              const divisions = Array.from(
+                new Set(colleagues.map((c) => c.divisiNama).filter((d): d is string => Boolean(d))),
+              ).sort();
+              const selectedSet = new Set(form.ccUserIds);
+              const availableToAdd = colleagues.filter((c) => !selectedSet.has(c.id));
+
+              return (
+                <>
+                  {divisions.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-muted-foreground mr-1">Tambah per divisi:</span>
+                      {divisions.map((divName) => (
+                        <Button
+                          key={divName}
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 text-xs"
+                          onClick={() => {
+                            const divIds = colleagues
+                              .filter((c) => c.divisiNama === divName)
+                              .map((c) => c.id);
+                            setForm((f) => ({
+                              ...f,
+                              ccUserIds: Array.from(new Set([...f.ccUserIds, ...divIds])),
+                            }));
+                          }}
+                        >
+                          + {divName}
+                        </Button>
+                      ))}
+                    </div>
+                  )}
+
+                  <Select
+                    value=""
+                    onValueChange={(uid) => {
+                      if (!uid) return;
+                      setForm((f) => ({
+                        ...f,
+                        ccUserIds: f.ccUserIds.includes(uid)
+                          ? f.ccUserIds
+                          : [...f.ccUserIds, uid],
+                      }));
+                    }}
+                  >
+                    <SelectTrigger>
+                      <SelectValue placeholder="Pilih rekan kerja untuk ditambahkan ke CC..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availableToAdd.length === 0 ? (
+                        <SelectItem value="__empty" disabled>
+                          Semua rekan sudah dipilih
+                        </SelectItem>
+                      ) : (
+                        availableToAdd.map((u) => (
+                          <SelectItem key={u.id} value={u.id}>
+                            {formatUserOptionLabel(u)}
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
+
+                  {form.ccUserIds.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {form.ccUserIds.map((uid) => {
+                        const person = colleagues.find((c) => c.id === uid);
+                        return (
+                          <Badge
+                            key={uid}
+                            variant="secondary"
+                            className="flex items-center gap-1 pr-1"
+                          >
+                            <span>{person?.namaLengkap ?? uid}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm((f) => ({
+                                  ...f,
+                                  ccUserIds: f.ccUserIds.filter((id) => id !== uid),
+                                }))
+                              }
+                              className="rounded-full p-0.5 hover:bg-muted-foreground/20"
+                              aria-label={`Hapus ${person?.namaLengkap ?? "penerima"} dari CC`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </Badge>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              );
+            })()}
           </div>
 
           {/* Upload Lampiran */}

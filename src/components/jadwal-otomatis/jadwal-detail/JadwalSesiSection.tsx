@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { BookOpen, ChevronDown, Download, FileCheck, Search, Trash2, Users } from "lucide-react";
+import { BookOpen, ChevronDown, Download, FileCheck, FileSpreadsheet, Search, Trash2, Users } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -377,6 +377,80 @@ export function JadwalSesiSection({
     });
   }
 
+  function handleExportExcel() {
+    startExport(async () => {
+      if (sortedSessions.length === 0) {
+        toast.info("Belum ada jadwal untuk diekspor.");
+        return;
+      }
+
+      try {
+        const XLSX = await import("xlsx");
+
+        const headerRows = [
+          [`JADWAL KELAS - ${kelas.namaKelas}`],
+          [`Program: ${kelas.programName} | Tipe: ${kelas.classTypeName}`],
+          [`Periode: ${kelas.startDate} s.d. ${kelas.endDate ?? "-"}`],
+          [],
+          [
+            "Tanggal",
+            "Hari",
+            "Jam",
+            "Tipe",
+            "Materi/Ujian",
+            "Instruktur",
+            "Status WA",
+            "Status Sesi",
+          ],
+        ];
+
+        const dataRows = sortedSessions.map((session) => {
+          const assignment = assignBySession.get(session.id);
+          const instructorName = assignment?.actualInstructorId
+            ? instructors.find((instructor) => instructor.id === assignment.actualInstructorId)?.name ??
+              assignment.plannedInstructorName
+            : assignment?.plannedInstructorName;
+
+          return [
+            session.scheduledDate,
+            getDayName(session.scheduledDate),
+            `${session.timeSlotStart} - ${session.timeSlotEnd}`,
+            session.isExamDay ? "Ujian" : `Sesi ${session.sessionNumber}`,
+            session.isExamDay
+              ? session.examSubjects?.join(", ") ?? "Ujian"
+              : session.materiName ?? `Sesi ${session.sessionNumber}`,
+            instructorName ?? "-",
+            assignment
+              ? availabilityStatusLabels[toAvailabilityStatus(assignment.availabilityStatus)]
+              : "-",
+            session.status,
+          ];
+        });
+
+        const ws = XLSX.utils.aoa_to_sheet([...headerRows, ...dataRows]);
+        ws["!cols"] = [
+          { wch: 14 },
+          { wch: 12 },
+          { wch: 16 },
+          { wch: 12 },
+          { wch: 42 },
+          { wch: 28 },
+          { wch: 18 },
+          { wch: 14 },
+        ];
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, "Jadwal Kelas");
+
+        const safeName = kelas.namaKelas.replace(/[\\/:*?"<>|]/g, "-").toLowerCase();
+        XLSX.writeFile(wb, `jadwal-pelatihan-${safeName}.xlsx`);
+        toast.success("Jadwal pelatihan berhasil diekspor ke Excel.");
+      } catch {
+        toast.error("Gagal mengekspor jadwal ke Excel.");
+      }
+    });
+  }
+
   return (
     <Card className="rounded-[24px]">
       <CardHeader className="border-b border-border/60">
@@ -396,7 +470,7 @@ export function JadwalSesiSection({
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" disabled={exportPending} size="sm">
                   <Download className="h-4 w-4 mr-1" />
-                  {exportPending ? "Mengekspor..." : "Export PDF"}
+                  {exportPending ? "Mengekspor..." : "Export"}
                   <ChevronDown className="h-3.5 w-3.5 ml-1 opacity-70" />
                 </Button>
               </DropdownMenuTrigger>
@@ -408,6 +482,10 @@ export function JadwalSesiSection({
                 <DropdownMenuItem onClick={handleExportPdf}>
                   <Download className="h-4 w-4 mr-2" />
                   PDF Internal (Admin)
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleExportExcel}>
+                  <FileSpreadsheet className="h-4 w-4 mr-2" />
+                  Excel (.xlsx)
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

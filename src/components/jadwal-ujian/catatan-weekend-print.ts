@@ -11,6 +11,7 @@ const KATEGORI_LABELS: Record<LogbookKategori, string> = {
   pengajar: "Pengajar",
   peserta: "Peserta",
   fasilitas: "Fasilitas / Venue",
+  kelas_pengganti: "Kelas Pengganti",
   lainnya: "Lainnya",
 };
 

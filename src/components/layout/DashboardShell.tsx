@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { Header } from "@/components/layout/Header";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
+import { FloatingChatButton } from "@/components/chat/FloatingChatButton";
 import { ThemeApplicator } from "@/components/theme/ThemeApplicator";
 import type { NavRole } from "@/components/layout/navigation";
 import type { Capability } from "@/lib/rbac/capabilities";
@@ -19,6 +20,7 @@ interface DashboardShellProps {
   children: React.ReactNode;
   unreadDisposisiCount: number;
   unreadAnnouncementCount: number;
+  unreadChatCount?: number;
   systemIdentity: { namaSistem: string; logoUrl: string | null };
   userRole: NavRole | null;
   userCapabilities: Capability[];
@@ -34,6 +36,7 @@ export function DashboardShell({
   children,
   unreadDisposisiCount,
   unreadAnnouncementCount,
+  unreadChatCount = 0,
   systemIdentity,
   userRole,
   userCapabilities,
@@ -52,6 +55,7 @@ export function DashboardShell({
     const handleKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
+        setMobileSidebarOpen(false);
         setSearchOpen((prev) => !prev);
       }
     };
@@ -91,13 +95,12 @@ export function DashboardShell({
             userRole={userRole}
             isSuperAdmin={isSuperAdmin}
             colorTheme={colorTheme}
-            onOpenSidebar={() => setMobileSidebarOpen(true)}
             onOpenSearch={() => setSearchOpen(true)}
           />
           <main
             id="konten-utama"
             tabIndex={-1}
-            className="min-w-0 flex-1 overflow-x-clip bg-linear-to-b from-background via-muted/25 to-background px-4 pt-5 pb-24 outline-none sm:px-5 sm:pt-6 lg:px-6 lg:pb-6"
+            className="min-w-0 flex-1 overflow-x-clip bg-linear-to-b from-background via-muted/25 to-background px-4 pt-5 pb-[calc(var(--mobile-nav-height)+var(--mobile-nav-bottom)+var(--mobile-nav-logo-rise)+20px)] outline-none sm:px-5 sm:pt-6 lg:px-6 lg:pb-6"
           >
             {children}
           </main>
@@ -107,9 +110,17 @@ export function DashboardShell({
     <MobileBottomNav
       capabilities={userCapabilities}
       isSuperAdmin={isSuperAdmin}
-      onOpenSidebar={() => setMobileSidebarOpen(true)}
+      menuOpen={false}
+      onMenuToggle={() => setMobileSidebarOpen(true)}
     />
-    <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
+    <FloatingChatButton unreadCount={unreadChatCount} />
+    <GlobalSearch
+      open={searchOpen}
+      onOpenChange={setSearchOpen}
+      userRole={userRole}
+      userCapabilities={userCapabilities}
+      isSuperAdmin={isSuperAdmin}
+    />
     </>
   );
 }

@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { countUnreadAnnouncements } from "@/server/actions/announcements";
 import { countUnreadDisposisi } from "@/server/actions/disposisi";
+import { countUnreadChatMessages } from "@/server/actions/internal-chat";
 import { getSystemSettings } from "@/server/actions/systemSettings";
 import { getUserColorTheme } from "@/server/actions/color-theme";
 import { getMyAvatarUrl } from "@/server/actions/profile";
@@ -29,12 +30,14 @@ export default async function DashboardLayout({
   const [
     unreadDisposisiCount,
     unreadAnnouncementCount,
+    unreadChatCount,
     systemIdentity,
     colorTheme,
     userAvatarUrl,
   ] = await Promise.all([
     countUnreadDisposisi(),
     countUnreadAnnouncements(),
+    countUnreadChatMessages(),
     getSystemSettings(),
     getUserColorTheme(),
     getMyAvatarUrl(),
@@ -50,6 +53,7 @@ export default async function DashboardLayout({
     <DashboardShell
       unreadDisposisiCount={unreadDisposisiCount}
       unreadAnnouncementCount={unreadAnnouncementCount}
+      unreadChatCount={unreadChatCount}
       systemIdentity={systemIdentity}
       userRole={userRole as "admin" | "staff" | "pejabat" | "viewer" | null}
       userCapabilities={access?.capabilities ?? []}

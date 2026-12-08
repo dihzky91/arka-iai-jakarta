@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
-import { Crosshair, Loader2, MapPin, Search, Settings2 } from "lucide-react";
+import { Crosshair, Loader2, MapPin, Plus, Search, Settings2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,8 +18,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
+  addAbsensiLocation,
+  deleteAbsensiLocation,
   updateAbsensiConfig,
   type AbsensiConfigData,
+  type AbsensiLocationItem,
 } from "@/server/actions/absensi-clock";
 
 const OfficeLocationMapPicker = dynamic(
@@ -97,6 +100,59 @@ export function AbsensiConfigDialog({
   const [searchQuery, setSearchQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<NominatimResult[]>([]);
+
+  // Multi-lokasi tambahan (misal: Bekasi)
+  const [locations, setLocations] = useState<AbsensiLocationItem[]>(config.locations ?? []);
+  const [newLocName, setNewLocName] = useState("");
+  const [newLocCoords, setNewLocCoords] = useState("");
+  const [newLocRadius, setNewLocRadius] = useState("150");
+  const [addingLocation, setAddingLocation] = useState(false);
+
+  const handleAddLocation = async () => {
+    const nama = newLocName.trim();
+    if (nama.length < 2) {
+      toast.error("Nama lokasi minimal 2 karakter.");
+      return;
+    }
+    const parsed = tryParseCoordinatesOrGoogleMapsUrl(newLocCoords);
+    if (!parsed) {
+      toast.error("Masukkan koordinat (misal: -6.2383, 106.9756) atau link Google Maps yang valid.");
+      return;
+    }
+    const radius = Number(newLocRadius) || 150;
+    setAddingLocation(true);
+    try {
+      const res = await addAbsensiLocation({
+        namaLokasi: nama,
+        lat: parsed.lat,
+        lng: parsed.lng,
+        radiusMeter: radius,
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setLocations((prev) => [...prev, res.location]);
+      setNewLocName("");
+      setNewLocCoords("");
+      setNewLocRadius("150");
+      toast.success(`Lokasi "${nama}" berhasil ditambahkan.`);
+      onSaved?.();
+    } finally {
+      setAddingLocation(false);
+    }
+  };
+
+  const handleDeleteLocation = async (id: number, nama: string) => {
+    const res = await deleteAbsensiLocation(id);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    setLocations((prev) => prev.filter((item) => item.id !== id));
+    toast.success(`Lokasi "${nama}" dihapus.`);
+    onSaved?.();
+  };
 
   const handleSearchLocation = async () => {
     const q = searchQuery.trim();
@@ -354,6 +410,96 @@ export function AbsensiConfigDialog({
               </p>
             </div>
             <Switch checked={wajibGpsWfo} onCheckedChange={setWajibGpsWfo} />
+          </div>
+
+          <div className="space-y-3 rounded-lg border p-3">
+            <div>
+              <p className="text-sm font-medium flex items-center gap-1.5">
+                <MapPin className="h-4 w-4 text-primary" />
+                Titik Lokasi Tambahan (Multi-Lokasi)
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Tambahkan lokasi kantor/cabang lain (misalnya Bekasi). Karyawan WFO dapat absen jika berada di dalam radius salah satu lokasi aktif.
+              </p>
+            </div>
+
+            {locations.length > 0 && (
+              <div className="space-y-2">
+                {locations.map((loc) => (
+                  <div
+                    key={loc.id}
+                    className="flex items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium truncate">{loc.namaLokasi}</p>
+                      <p className="text-muted-foreground">
+                        {loc.lat.toFixed(5)}, {loc.lng.toFixed(5)} &bull; Radius {loc.radiusMeter} m
+                      </p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-destructive hover:text-destructive shrink-0"
+                      onClick={() => handleDeleteLocation(loc.id, loc.namaLokasi)}
+                      aria-label={`Hapus ${loc.namaLokasi}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="grid gap-2 sm:grid-cols-[1fr_1.2fr_80px_auto] items-end pt-1">
+              <div className="space-y-1">
+                <Label htmlFor="new-loc-name" className="text-xs">Nama Lokasi</Label>
+                <Input
+                  id="new-loc-name"
+                  placeholder="cth: Kantor Bekasi"
+                  value={newLocName}
+                  onChange={(e) => setNewLocName(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="new-loc-coords" className="text-xs">Koordinat / Link Google Maps</Label>
+                <Input
+                  id="new-loc-coords"
+                  placeholder="-6.2383, 106.9756"
+                  value={newLocCoords}
+                  onChange={(e) => setNewLocCoords(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="new-loc-radius" className="text-xs">Radius (m)</Label>
+                <Input
+                  id="new-loc-radius"
+                  type="number"
+                  min={20}
+                  max={5000}
+                  value={newLocRadius}
+                  onChange={(e) => setNewLocRadius(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-8"
+                onClick={handleAddLocation}
+                disabled={addingLocation}
+              >
+                {addingLocation ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-3.5 w-3.5 mr-1" />
+                )}
+                Tambah
+              </Button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">

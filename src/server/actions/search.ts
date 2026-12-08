@@ -1,16 +1,10 @@
-"use server";
+﻿"use server";
 
+import { and, desc, eq, gte, ilike, lte, or, type SQL } from "drizzle-orm";
 import { db } from "@/server/db";
-import {
-  suratKeluar,
-  suratMasuk,
-  disposisi,
-  users,
-  divisi,
-} from "@/server/db/schema";
-import { eq, or, and, ilike, gte, lte, sql, desc, type SQL } from "drizzle-orm";
+import { disposisi, suratKeluar, suratMasuk } from "@/server/db/schema";
 import { getTodayIsoInJakarta, parseIsoDateInJakarta } from "@/lib/utils";
-import { requireSession } from "./auth";
+import { getCurrentUserAccess, requireSession } from "./auth";
 
 export interface SearchFilters {
   query?: string;
@@ -32,60 +26,57 @@ export interface SearchResult {
   url: string;
 }
 
-function toIsoDateForFilter(date: Date): string {
-  return getTodayIsoInJakarta(date);
-}
-
-export async function globalSearch(
+async function searchSuratKeluar(
   filters: SearchFilters,
-  limit: number = 20
+  pattern: string | undefined,
+  limit: number,
 ): Promise<SearchResult[]> {
-  await requireSession();
+  const conditions: (SQL | undefined)[] = [];
 
-  const results: SearchResult[] = [];
-  const searchQuery = filters.query?.trim();
-
-  // Search Surat Keluar
-  const suratKeluarConditions = [];
-
-  if (searchQuery) {
-    suratKeluarConditions.push(
+  if (pattern) {
+    conditions.push(
       or(
-        ilike(suratKeluar.perihal, `%${searchQuery}%`),
-        ilike(suratKeluar.tujuan, `%${searchQuery}%`),
-        ilike(suratKeluar.nomorSurat || "", `%${searchQuery}%`),
-        ilike(suratKeluar.isiSingkat || "", `%${searchQuery}%`)
-      )
+        ilike(suratKeluar.perihal, pattern),
+        ilike(suratKeluar.tujuan, pattern),
+        ilike(suratKeluar.nomorSurat, pattern),
+        ilike(suratKeluar.isiSingkat, pattern),
+      ),
     );
   }
-
   if (filters.jenisSurat) {
-    suratKeluarConditions.push(eq(suratKeluar.jenisSurat, filters.jenisSurat as typeof suratKeluar.jenisSurat.enumValues[number]));
+    conditions.push(
+      eq(
+        suratKeluar.jenisSurat,
+        filters.jenisSurat as (typeof suratKeluar.jenisSurat.enumValues)[number],
+      ),
+    );
   }
-
   if (filters.status) {
-    suratKeluarConditions.push(eq(suratKeluar.status, filters.status as typeof suratKeluar.status.enumValues[number]));
+    conditions.push(
+      eq(
+        suratKeluar.status,
+        filters.status as (typeof suratKeluar.status.enumValues)[number],
+      ),
+    );
   }
-
   if (filters.divisiId) {
-    suratKeluarConditions.push(eq(suratKeluar.divisiId, filters.divisiId));
+    conditions.push(eq(suratKeluar.divisiId, filters.divisiId));
   }
-
   if (filters.dateFrom) {
-    const dateStr = toIsoDateForFilter(filters.dateFrom);
-    if (dateStr) suratKeluarConditions.push(gte(suratKeluar.tanggalSurat, dateStr));
+    conditions.push(
+      gte(suratKeluar.tanggalSurat, getTodayIsoInJakarta(filters.dateFrom)),
+    );
   }
-
   if (filters.dateTo) {
-    const dateStr = toIsoDateForFilter(filters.dateTo);
-    if (dateStr) suratKeluarConditions.push(lte(suratKeluar.tanggalSurat, dateStr));
+    conditions.push(
+      lte(suratKeluar.tanggalSurat, getTodayIsoInJakarta(filters.dateTo)),
+    );
   }
-
   if (filters.userId) {
-    suratKeluarConditions.push(eq(suratKeluar.dibuatOleh, filters.userId));
+    conditions.push(eq(suratKeluar.dibuatOleh, filters.userId));
   }
 
-  const suratKeluarResults = await db
+  const rows = await db
     .select({
       id: suratKeluar.id,
       perihal: suratKeluar.perihal,
@@ -95,56 +86,68 @@ export async function globalSearch(
       tanggalSurat: suratKeluar.tanggalSurat,
     })
     .from(suratKeluar)
-    .where(suratKeluarConditions.length > 0 ? and(...(suratKeluarConditions as SQL<unknown>[])) : undefined)
-    .orderBy(desc(suratKeluar.createdAt))
+    .where(and(...conditions))
+    .orderBy(desc(suratKeluar.tanggalSurat), desc(suratKeluar.createdAt))
     .limit(limit);
 
-  results.push(
-    ...suratKeluarResults.map((sk) => ({
-      id: sk.id,
-      type: "surat_keluar" as const,
-      title: sk.perihal,
-      subtitle: `Ke: ${sk.tujuan}${sk.nomorSurat ? ` | No: ${sk.nomorSurat}` : ""}`,
-      status: sk.status,
-      date: sk.tanggalSurat ? parseIsoDateInJakarta(sk.tanggalSurat) : null,
-      url: `/surat-keluar/${sk.id}`,
-    }))
-  );
+  return rows.map((row) => ({
+    id: row.id,
+    type: "surat_keluar",
+    title: row.perihal,
+    subtitle:
+      "Ke: " + row.tujuan + (row.nomorSurat ? " | No: " + row.nomorSurat : ""),
+    status: row.status,
+    date: row.tanggalSurat ? parseIsoDateInJakarta(row.tanggalSurat) : null,
+    url: "/surat-keluar?surat=" + row.id,
+  }));
+}
 
-  // Search Surat Masuk
-  const suratMasukConditions = [];
+async function searchSuratMasuk(
+  filters: SearchFilters,
+  pattern: string | undefined,
+  limit: number,
+): Promise<SearchResult[]> {
+  const conditions: (SQL | undefined)[] = [];
 
-  if (searchQuery) {
-    suratMasukConditions.push(
+  if (pattern) {
+    conditions.push(
       or(
-        ilike(suratMasuk.perihal, `%${searchQuery}%`),
-        ilike(suratMasuk.pengirim, `%${searchQuery}%`),
-        ilike(suratMasuk.nomorSuratAsal || "", `%${searchQuery}%`),
-        ilike(suratMasuk.nomorAgenda || "", `%${searchQuery}%`),
-        ilike(suratMasuk.isiSingkat || "", `%${searchQuery}%`)
-      )
+        ilike(suratMasuk.perihal, pattern),
+        ilike(suratMasuk.pengirim, pattern),
+        ilike(suratMasuk.nomorSuratAsal, pattern),
+        ilike(suratMasuk.nomorAgenda, pattern),
+        ilike(suratMasuk.isiSingkat, pattern),
+      ),
+    );
+  }
+  if (filters.jenisSurat) {
+    conditions.push(
+      eq(
+        suratMasuk.jenisSurat,
+        filters.jenisSurat as (typeof suratMasuk.jenisSurat.enumValues)[number],
+      ),
+    );
+  }
+  if (filters.status) {
+    conditions.push(
+      eq(
+        suratMasuk.status,
+        filters.status as (typeof suratMasuk.status.enumValues)[number],
+      ),
+    );
+  }
+  if (filters.dateFrom) {
+    conditions.push(
+      gte(suratMasuk.tanggalSurat, getTodayIsoInJakarta(filters.dateFrom)),
+    );
+  }
+  if (filters.dateTo) {
+    conditions.push(
+      lte(suratMasuk.tanggalSurat, getTodayIsoInJakarta(filters.dateTo)),
     );
   }
 
-  if (filters.jenisSurat) {
-    suratMasukConditions.push(eq(suratMasuk.jenisSurat, filters.jenisSurat as typeof suratMasuk.jenisSurat.enumValues[number]));
-  }
-
-  if (filters.status) {
-    suratMasukConditions.push(eq(suratMasuk.status, filters.status as typeof suratMasuk.status.enumValues[number]));
-  }
-
-  if (filters.dateFrom) {
-    const dateStr = toIsoDateForFilter(filters.dateFrom);
-    if (dateStr) suratMasukConditions.push(gte(suratMasuk.tanggalSurat, dateStr));
-  }
-
-  if (filters.dateTo) {
-    const dateStr = toIsoDateForFilter(filters.dateTo);
-    if (dateStr) suratMasukConditions.push(lte(suratMasuk.tanggalSurat, dateStr));
-  }
-
-  const suratMasukResults = await db
+  const rows = await db
     .select({
       id: suratMasuk.id,
       perihal: suratMasuk.perihal,
@@ -154,125 +157,118 @@ export async function globalSearch(
       tanggalSurat: suratMasuk.tanggalSurat,
     })
     .from(suratMasuk)
-    .where(suratMasukConditions.length > 0 ? and(...(suratMasukConditions as SQL<unknown>[])) : undefined)
-    .orderBy(desc(suratMasuk.createdAt))
+    .where(and(...conditions))
+    .orderBy(desc(suratMasuk.tanggalSurat), desc(suratMasuk.createdAt))
     .limit(limit);
 
-  results.push(
-    ...suratMasukResults.map((sm) => ({
-      id: sm.id,
-      type: "surat_masuk" as const,
-      title: sm.perihal,
-      subtitle: `Dari: ${sm.pengirim}${sm.nomorSuratAsal ? ` | No: ${sm.nomorSuratAsal}` : ""}`,
-      status: sm.status,
-      date: sm.tanggalSurat ? parseIsoDateInJakarta(sm.tanggalSurat) : null,
-      url: `/surat-masuk/${sm.id}`,
-    }))
-  );
-
-  // Search Disposisi
-  if (!filters.jenisSurat && !filters.status) {
-    const disposisiConditions = [];
-
-    if (searchQuery) {
-      disposisiConditions.push(
-        or(
-          ilike(disposisi.catatan || "", `%${searchQuery}%`),
-          ilike(disposisi.instruksi || "", `%${searchQuery}%`)
-        )
-      );
-    }
-
-    if (filters.userId) {
-      disposisiConditions.push(
-        or(
-          eq(disposisi.dariUserId, filters.userId),
-          eq(disposisi.kepadaUserId, filters.userId)
-        )
-      );
-    }
-
-    if (filters.dateFrom) {
-      disposisiConditions.push(gte(disposisi.tanggalDisposisi, filters.dateFrom));
-    }
-
-    if (filters.dateTo) {
-      disposisiConditions.push(lte(disposisi.tanggalDisposisi, filters.dateTo));
-    }
-
-    const disposisiResults = await db
-      .select({
-        id: disposisi.id,
-        catatan: disposisi.catatan,
-        instruksi: disposisi.instruksi,
-        status: disposisi.status,
-        tanggalDisposisi: disposisi.tanggalDisposisi,
-        kepadaUserId: disposisi.kepadaUserId,
-      })
-      .from(disposisi)
-      .where(disposisiConditions.length > 0 ? and(...(disposisiConditions as SQL<unknown>[])) : undefined)
-      .orderBy(desc(disposisi.tanggalDisposisi))
-      .limit(limit);
-
-    results.push(
-      ...disposisiResults.map((d) => ({
-        id: d.id,
-        type: "disposisi" as const,
-        title: d.instruksi || d.catatan || "Disposisi",
-        subtitle: `Status: ${d.status}`,
-        status: d.status,
-        date: d.tanggalDisposisi,
-        url: `/disposisi`,
-      }))
-    );
-  }
-
-  // Sort by date descending
-  return results
-    .sort((a, b) => (b.date?.getTime() || 0) - (a.date?.getTime() || 0))
-    .slice(0, limit);
+  return rows.map((row) => ({
+    id: row.id,
+    type: "surat_masuk",
+    title: row.perihal,
+    subtitle:
+      "Dari: " +
+      row.pengirim +
+      (row.nomorSuratAsal ? " | No: " + row.nomorSuratAsal : ""),
+    status: row.status,
+    date: row.tanggalSurat ? parseIsoDateInJakarta(row.tanggalSurat) : null,
+    url: "/surat-masuk/" + row.id,
+  }));
 }
 
-export async function getSearchSuggestions(query: string): Promise<string[]> {
-  await requireSession();
+async function searchDisposisiInbox(
+  userId: string,
+  filters: SearchFilters,
+  pattern: string | undefined,
+  limit: number,
+): Promise<SearchResult[]> {
+  const conditions: (SQL | undefined)[] = [eq(disposisi.kepadaUserId, userId)];
 
-  if (!query || query.length < 2) return [];
-
-  const suggestions: Set<string> = new Set();
-
-  // Get suggestions from surat keluar
-  const skResults = await db
-    .select({ perihal: suratKeluar.perihal, tujuan: suratKeluar.tujuan })
-    .from(suratKeluar)
-    .where(
+  if (pattern) {
+    conditions.push(
       or(
-        ilike(suratKeluar.perihal, `%${query}%`),
-        ilike(suratKeluar.tujuan, `%${query}%`)
-      )
-    )
-    .limit(10);
-
-  skResults.forEach((r) => {
-    suggestions.add(r.perihal);
-    suggestions.add(r.tujuan);
-  });
-
-  // Get suggestions from surat masuk
-  const smResults = await db
-    .select({ perihal: suratMasuk.perihal, pengirim: suratMasuk.pengirim })
-    .from(suratMasuk)
-    .where(
+        ilike(disposisi.catatan, pattern),
+        ilike(disposisi.instruksi, pattern),
+        ilike(suratMasuk.perihal, pattern),
+      ),
+    );
+  }
+  if (filters.userId) {
+    conditions.push(
       or(
-        ilike(suratMasuk.perihal, `%${query}%`),
-        ilike(suratMasuk.pengirim, `%${query}%`)
-      )
-    )
-    .limit(10);
+        eq(disposisi.dariUserId, filters.userId),
+        eq(disposisi.kepadaUserId, filters.userId),
+      ),
+    );
+  }
+  if (filters.dateFrom) {
+    conditions.push(gte(disposisi.tanggalDisposisi, filters.dateFrom));
+  }
+  if (filters.dateTo) {
+    conditions.push(lte(disposisi.tanggalDisposisi, filters.dateTo));
+  }
 
-  smResults.forEach((r) => {
-    suggestions.add(r.perihal);
-    suggestions.add(r.pengirim);
-  });
+  const rows = await db
+    .select({
+      id: disposisi.id,
+      catatan: disposisi.catatan,
+      instruksi: disposisi.instruksi,
+      status: disposisi.status,
+      tanggalDisposisi: disposisi.tanggalDisposisi,
+      perihal: suratMasuk.perihal,
+    })
+    .from(disposisi)
+    .innerJoin(suratMasuk, eq(disposisi.suratMasukId, suratMasuk.id))
+    .where(and(...conditions))
+    .orderBy(desc(disposisi.tanggalDisposisi))
+    .limit(limit);
 
-  return Array.from(suggestions).slice(0, 10);
+  return rows.map((row) => ({
+    id: row.id,
+    type: "disposisi",
+    title: row.instruksi || row.catatan || row.perihal,
+    subtitle: row.perihal,
+    status: row.status,
+    date: row.tanggalDisposisi,
+    url: "/disposisi?disposisi=" + row.id,
+  }));
+}
+
+export async function globalSearch(
+  filters: SearchFilters,
+  limit = 20,
+): Promise<SearchResult[]> {
+  const session = await requireSession();
+  const access = await getCurrentUserAccess();
+  if (!access) return [];
+
+  const capabilities = new Set(access.capabilities);
+  const canViewSuratKeluar =
+    access.isSuperAdmin || capabilities.has("surat_keluar:view");
+  const canViewDisposisi =
+    access.isSuperAdmin || capabilities.has("disposisi:view");
+  // Detail surat masuk juga memuat timeline disposisi.
+  const canViewSuratMasuk =
+    access.isSuperAdmin ||
+    (capabilities.has("surat_masuk:view") && canViewDisposisi);
+
+  const searchQuery = filters.query?.trim().slice(0, 200);
+  const pattern = searchQuery
+    ? "%" + searchQuery.replace(/[\\%_]/g, "\\$&") + "%"
+    : undefined;
+  const resultLimit = Number.isFinite(limit)
+    ? Math.min(50, Math.max(1, Math.floor(limit)))
+    : 20;
+
+  const results = await Promise.all([
+    canViewSuratKeluar ? searchSuratKeluar(filters, pattern, resultLimit) : [],
+    canViewSuratMasuk ? searchSuratMasuk(filters, pattern, resultLimit) : [],
+    canViewDisposisi && !filters.jenisSurat && !filters.status
+      ? searchDisposisiInbox(session.user.id, filters, pattern, resultLimit)
+      : [],
+  ]);
+
+  return results
+    .flat()
+    .sort((a, b) => (b.date?.getTime() ?? 0) - (a.date?.getTime() ?? 0))
+    .slice(0, resultLimit);
 }

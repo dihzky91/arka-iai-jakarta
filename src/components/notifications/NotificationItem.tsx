@@ -89,7 +89,10 @@ export function NotificationItem({
               aria-label="Belum dibaca"
             />
           )}
-          <NotificationIcon type={notification.type} />
+          <NotificationIcon
+            type={notification.type}
+            entitasType={notification.entitasType}
+          />
         </div>
 
         <div className="min-w-0 flex-1 overflow-hidden">

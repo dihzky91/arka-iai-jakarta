@@ -359,6 +359,7 @@ export function Overview({
 }) {
   const [togglingTaskId, setTogglingTaskId] = useState<string | null>(null);
   const [quickTaskTitle, setQuickTaskTitle] = useState("");
+  const [quickTaskDueDate, setQuickTaskDueDate] = useState("");
   const [isAddingQuickTask, setIsAddingQuickTask] = useState(false);
   const [isApplyingTemplate, setIsApplyingTemplate] = useState(false);
   const [savedTemplates, setSavedTemplates] = useState<ProjectTemplateRow[] | null>(null);
@@ -411,7 +412,12 @@ export function Overview({
   function handleQuickAddTask(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = quickTaskTitle.trim();
-    if (!trimmed || !projectId || isAddingQuickTask) return;
+    if (!trimmed) {
+      toast.info("Ketik judul tugas terlebih dahulu.");
+      document.getElementById("quick-task-title-input")?.focus();
+      return;
+    }
+    if (!projectId || isAddingQuickTask) return;
     setIsAddingQuickTask(true);
     startTransition(async () => {
       const result = await createProjectTask(projectId, {
@@ -419,12 +425,13 @@ export function Overview({
         description: null,
         assigneeId: null,
         status: "todo",
-        dueDate: null,
+        dueDate: quickTaskDueDate || null,
         milestoneId: null,
       });
       setIsAddingQuickTask(false);
       if (result.ok) {
         setQuickTaskTitle("");
+        setQuickTaskDueDate("");
         toast.success("Tugas berhasil ditambahkan.");
         (onRefreshTasks ?? onRefresh)?.();
       } else {
@@ -677,20 +684,30 @@ export function Overview({
           </div>
 
           {canManage ? (
-            <form onSubmit={handleQuickAddTask} className="mb-3 flex items-center gap-2">
+            <form onSubmit={handleQuickAddTask} className="mb-3 flex flex-wrap sm:flex-nowrap items-center gap-2">
               <Input
+                id="quick-task-title-input"
                 value={quickTaskTitle}
                 onChange={(e) => setQuickTaskTitle(e.target.value)}
                 placeholder="Tambah tugas cepat... (tekan Enter)"
-                className="h-8 text-sm"
+                className="h-8 text-sm flex-1 min-w-[180px]"
                 disabled={isAddingQuickTask}
+              />
+              <Input
+                type="date"
+                value={quickTaskDueDate}
+                onChange={(e) => setQuickTaskDueDate(e.target.value)}
+                className="h-8 text-xs w-[140px] shrink-0"
+                disabled={isAddingQuickTask}
+                title="Tanggal deadline (opsional)"
+                aria-label="Tanggal deadline tugas"
               />
               <Button
                 type="submit"
                 size="sm"
-                variant="secondary"
+                variant="default"
                 className="h-8 shrink-0 px-3 text-xs"
-                disabled={isAddingQuickTask || !quickTaskTitle.trim()}
+                disabled={isAddingQuickTask}
               >
                 {isAddingQuickTask ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />

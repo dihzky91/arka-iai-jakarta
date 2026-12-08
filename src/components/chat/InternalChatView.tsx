@@ -1,0 +1,1007 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Check,
+  CheckCheck,
+  ExternalLink,
+  FileText,
+  Loader2,
+  MessageSquare,
+  Paperclip,
+  Pencil,
+  RefreshCw,
+  Reply,
+  Search,
+  Send,
+  Trash2,
+  X,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { cn } from "@/lib/utils";
+import {
+  clearChatThread,
+  deleteChatMessage,
+  editChatMessage,
+  getChatContacts,
+  getChatThread,
+  searchChatReferences,
+  sendChatMessage,
+  toggleChatReaction,
+  uploadChatAttachment,
+  type ChatContact,
+  type ChatMessageItem,
+  type ChatReferenceItem,
+} from "@/server/actions/internal-chat";
+
+const POLL_INTERVAL_MS = 15_000; // Hemat Neon CU & Vercel Free: 15 detik saat tab aktif
+const QUICK_REACTIONS = ["👍", "✅", "🙏"] as const;
+
+function getInitials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() ?? "")
+    .join("");
+}
+
+function ChatAvatar({
+  name,
+  avatarUrl,
+}: {
+  name: string;
+  avatarUrl: string | null;
+}) {
+  if (avatarUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={avatarUrl}
+        alt={name}
+        className="h-9 w-9 shrink-0 rounded-full object-cover border border-border/60"
+      />
+    );
+  }
+  return (
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
+      {getInitials(name)}
+    </span>
+  );
+}
+
+function getDateDividerLabel(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
+
+  if (sameDay(d, now)) return "Hari Ini";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(d, yesterday)) return "Kemarin";
+
+  return d.toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function isImageAttachment(type: string | null, url: string | null): boolean {
+  if (type?.startsWith("image/")) return true;
+  if (!url) return false;
+  return /\.(png|jpe?g|gif|webp)(\?|$)/i.test(url);
+}
+
+function renderMessageBody(body: string, isMine: boolean) {
+  const parts = body.split(/(\[\[[^[\]|]+\|\/[^[\]]+\]\])/g);
+  return parts.map((part, idx) => {
+    const match = part.match(/^\[\[([^[\]|]+)\|(\/[^[\]]+)\]\]$/);
+    if (match) {
+      const [, label, href] = match;
+      return (
+        <Link
+          key={idx}
+          href={href!}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium underline-offset-2 hover:underline mx-0.5 align-baseline",
+            isMine
+              ? "bg-primary-foreground/20 text-primary-foreground"
+              : "bg-primary/10 text-primary",
+          )}
+        >
+          <span>{label}</span>
+          <ExternalLink className="h-3 w-3 shrink-0" />
+        </Link>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+export function InternalChatView({
+  currentUserId,
+  initialContacts,
+  initialPeerId = null,
+}: {
+  currentUserId: string;
+  initialContacts: ChatContact[];
+  initialPeerId?: string | null;
+}) {
+  const [contacts, setContacts] = useState<ChatContact[]>(initialContacts);
+  const [search, setSearch] = useState("");
+  const [selectedPeerId, setSelectedPeerId] = useState<string | null>(() => {
+    if (initialPeerId && initialContacts.some((c) => c.id === initialPeerId)) {
+      return initialPeerId;
+    }
+    return initialContacts[0]?.id ?? null;
+  });
+  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
+  const [loadingThread, setLoadingThread] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [pendingAttachment, setPendingAttachment] = useState<{
+    url: string;
+    name: string;
+    type: string;
+  } | null>(null);
+  const [clearing, setClearing] = useState(false);
+
+  // Enrichment: Reply, Edit, dan Cari Pesan (client-side)
+  const [replyTo, setReplyTo] = useState<{ id: string; preview: string } | null>(null);
+  const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
+  const [showMsgSearch, setShowMsgSearch] = useState(false);
+  const [msgSearch, setMsgSearch] = useState("");
+
+  // Slash command "/" untuk mention entitas ARKA (Project, Kelas, Surat)
+  const [slashResults, setSlashResults] = useState<ChatReferenceItem[]>([]);
+  const [slashLoading, setSlashLoading] = useState(false);
+
+  const slashMatch = useMemo(() => draft.match(/(?:^|\s)\/([^\s]*)$/), [draft]);
+  const slashQuery = slashMatch ? (slashMatch[1] ?? "") : null;
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textInputRef = useRef<HTMLInputElement | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+
+  const selectedPeer = useMemo(
+    () => contacts.find((c) => c.id === selectedPeerId) ?? null,
+    [contacts, selectedPeerId],
+  );
+
+  const filteredContacts = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return contacts;
+    return contacts.filter(
+      (c) =>
+        c.namaLengkap.toLowerCase().includes(q) ||
+        (c.divisiNama ?? "").toLowerCase().includes(q),
+    );
+  }, [contacts, search]);
+
+  const displayedMessages = useMemo(() => {
+    const q = msgSearch.trim().toLowerCase();
+    if (!q) return messages;
+    return messages.filter(
+      (m) =>
+        m.body.toLowerCase().includes(q) ||
+        (m.attachmentName ?? "").toLowerCase().includes(q),
+    );
+  }, [messages, msgSearch]);
+
+  const loadThread = useCallback(async (peerId: string, silent = false) => {
+    if (!silent) setLoadingThread(true);
+    try {
+      const rows = await getChatThread(peerId);
+      setMessages(rows);
+      setContacts((prev) =>
+        prev.map((c) => (c.id === peerId ? { ...c, unreadCount: 0 } : c)),
+      );
+    } catch {
+      if (!silent) toast.error("Gagal memuat pesan.");
+    } finally {
+      if (!silent) setLoadingThread(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedPeerId) return;
+    setReplyTo(null);
+    setEditingMsgId(null);
+    setMsgSearch("");
+    setShowMsgSearch(false);
+    void loadThread(selectedPeerId);
+  }, [selectedPeerId, loadThread]);
+
+  useEffect(() => {
+    if (!msgSearch) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }, [messages.length, selectedPeerId, msgSearch]);
+
+  // Polling hemat CU: hanya jalan saat tab fokus & percakapan terbuka
+  useEffect(() => {
+    if (!selectedPeerId) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        void loadThread(selectedPeerId, true);
+      }
+    }, POLL_INTERVAL_MS);
+
+    return () => window.clearInterval(timer);
+  }, [selectedPeerId, loadThread]);
+
+  useEffect(() => {
+    if (slashQuery === null || slashQuery.length < 2) {
+      setSlashResults([]);
+      setSlashLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSlashLoading(true);
+    const timer = window.setTimeout(() => {
+      searchChatReferences(slashQuery)
+        .then((items) => {
+          if (!cancelled) setSlashResults(items);
+        })
+        .catch(() => {
+          if (!cancelled) setSlashResults([]);
+        })
+        .finally(() => {
+          if (!cancelled) setSlashLoading(false);
+        });
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [slashQuery]);
+
+  function handleSelectReference(item: ChatReferenceItem) {
+    const token = `[[${item.category}: ${item.title}|${item.href}]] `;
+    setDraft((prev) => prev.replace(/(^|\s)\/[^\s]*$/, `$1${token}`));
+    setSlashResults([]);
+    textInputRef.current?.focus();
+  }
+
+  async function handleRefresh() {
+    const [freshContacts] = await Promise.all([
+      getChatContacts(),
+      selectedPeerId ? loadThread(selectedPeerId, true) : Promise.resolve(),
+    ]);
+    setContacts(freshContacts.contacts);
+  }
+
+  async function uploadFile(file: File) {
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await uploadChatAttachment(fd);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setPendingAttachment({ url: res.url, name: res.name, type: res.type });
+      toast.success(`Lampiran "${res.name}" siap dikirim.`);
+    } catch {
+      toast.error("Gagal mengunggah lampiran.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    await uploadFile(file);
+  }
+
+  // #1 Paste Screenshot langsung (Ctrl+V)
+  async function handlePaste(e: React.ClipboardEvent<HTMLInputElement>) {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of Array.from(items)) {
+      if (item.type.startsWith("image/")) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          const named = new File(
+            [file],
+            `screenshot-${Date.now()}.png`,
+            { type: file.type || "image/png" },
+          );
+          await uploadFile(named);
+          return;
+        }
+      }
+    }
+  }
+
+  async function handleSend(e: React.FormEvent) {
+    e.preventDefault();
+    if (!selectedPeerId) return;
+    const text = draft.trim();
+
+    // Mode Edit Pesan
+    if (editingMsgId) {
+      if (!text) return;
+      setSending(true);
+      try {
+        const res = await editChatMessage({
+          messageId: editingMsgId,
+          body: text,
+        });
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === editingMsgId
+              ? { ...m, body: res.body, editedAt: res.editedAt }
+              : m,
+          ),
+        );
+        setEditingMsgId(null);
+        setDraft("");
+        toast.success("Pesan diperbarui.");
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
+    if (!text && !pendingAttachment) return;
+
+    setSending(true);
+    setDraft("");
+    const attachmentToSend = pendingAttachment;
+    const replyToSend = replyTo;
+    setPendingAttachment(null);
+    setReplyTo(null);
+
+    try {
+      const res = await sendChatMessage({
+        receiverId: selectedPeerId,
+        body: text,
+        attachmentUrl: attachmentToSend?.url ?? null,
+        attachmentName: attachmentToSend?.name ?? null,
+        attachmentType: attachmentToSend?.type ?? null,
+        replyToId: replyToSend?.id ?? null,
+        replyToPreview: replyToSend?.preview ?? null,
+      });
+      if (!res.ok) {
+        toast.error(res.error);
+        setDraft(text);
+        setPendingAttachment(attachmentToSend);
+        setReplyTo(replyToSend);
+        return;
+      }
+      setMessages((prev) => [...prev, res.message]);
+      const preview =
+        res.message.body ||
+        (res.message.attachmentName ? `📎 ${res.message.attachmentName}` : "Lampiran");
+      setContacts((prev) =>
+        prev.map((c) =>
+          c.id === selectedPeerId
+            ? {
+                ...c,
+                lastMessage: preview,
+                lastMessageAt: res.message.createdAt,
+              }
+            : c,
+        ),
+      );
+    } catch {
+      toast.error("Gagal mengirim pesan.");
+      setDraft(text);
+      setPendingAttachment(attachmentToSend);
+      setReplyTo(replyToSend);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function handleDeleteMessage(messageId: string) {
+    const res = await deleteChatMessage(messageId);
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    toast.success("Pesan dihapus.");
+  }
+
+  async function handleToggleReaction(messageId: string, emoji: string) {
+    const res = await toggleChatReaction({ messageId, emoji });
+    if (!res.ok) {
+      toast.error(res.error);
+      return;
+    }
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId ? { ...m, reactions: res.reactions } : m,
+      ),
+    );
+  }
+
+  async function handleClearThread() {
+    if (!selectedPeer) return;
+    const ok = window.confirm(
+      `Hapus seluruh riwayat chat dengan ${selectedPeer.namaLengkap}? Tindakan ini akan menghapus pesan dari database dan tidak dapat dibatalkan.`,
+    );
+    if (!ok) return;
+
+    setClearing(true);
+    try {
+      const res = await clearChatThread(selectedPeer.id);
+      if (!res.ok) {
+        toast.error("Gagal membersihkan percakapan.");
+        return;
+      }
+      setMessages([]);
+      setContacts((prev) =>
+        prev.map((c) =>
+          c.id === selectedPeer.id
+            ? { ...c, lastMessage: null, lastMessageAt: null, unreadCount: 0 }
+            : c,
+        ),
+      );
+      toast.success("Seluruh riwayat chat berhasil dihapus.");
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  return (
+    <Card className="rounded-[24px] overflow-hidden grid md:grid-cols-[300px_1fr] min-h-[560px] max-h-[75vh]">
+      {/* Daftar Kontak */}
+      <div className="border-r border-border/60 flex flex-col min-h-0">
+        <div className="p-3 border-b border-border/60 flex items-center gap-2">
+          <div className="relative flex-1">
+            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari anggota..."
+              className="pl-8 h-9"
+            />
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 shrink-0"
+            onClick={handleRefresh}
+            title="Refresh percakapan"
+          >
+            <RefreshCw className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto divide-y divide-border/40">
+          {filteredContacts.length === 0 ? (
+            <p className="p-4 text-xs text-muted-foreground text-center">
+              Tidak ada anggota ditemukan.
+            </p>
+          ) : (
+            filteredContacts.map((c) => {
+              const active = c.id === selectedPeerId;
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setSelectedPeerId(c.id)}
+                  className={cn(
+                    "w-full text-left px-3.5 py-3 transition-colors hover:bg-muted/50 flex items-center gap-3",
+                    active && "bg-primary/10",
+                  )}
+                >
+                  <ChatAvatar name={c.namaLengkap} avatarUrl={c.avatarUrl} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-sm font-medium truncate">{c.namaLengkap}</p>
+                      {c.unreadCount > 0 && (
+                        <Badge
+                          variant="default"
+                          className="shrink-0 h-5 px-1.5 text-[10px]"
+                        >
+                          {c.unreadCount}
+                        </Badge>
+                      )}
+                    </div>
+                    {c.divisiNama && (
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        {c.divisiNama}
+                      </p>
+                    )}
+                    {c.lastMessage && (
+                      <p className="text-xs text-muted-foreground truncate mt-0.5">
+                        {c.lastMessage}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Area Percakapan */}
+      <div className="flex flex-col min-h-0">
+        {selectedPeer ? (
+          <>
+            <div className="px-4 py-3 border-b border-border/60 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <ChatAvatar
+                  name={selectedPeer.namaLengkap}
+                  avatarUrl={selectedPeer.avatarUrl}
+                />
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm truncate">
+                    {selectedPeer.namaLengkap}
+                  </p>
+                  <p className="text-xs text-muted-foreground truncate">
+                    {[selectedPeer.jabatan, selectedPeer.divisiNama]
+                      .filter(Boolean)
+                      .join(" · ") || "Anggota ARKA"}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1 shrink-0">
+                <Button
+                  type="button"
+                  variant={showMsgSearch ? "secondary" : "ghost"}
+                  size="icon"
+                  className="h-8 w-8"
+                  onClick={() => {
+                    setShowMsgSearch((v) => !v);
+                    if (showMsgSearch) setMsgSearch("");
+                  }}
+                  title="Cari pesan di percakapan ini"
+                >
+                  <Search className="h-4 w-4" />
+                </Button>
+                {messages.length > 0 && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={handleClearThread}
+                    disabled={clearing}
+                    className="h-8 text-xs text-destructive hover:text-destructive"
+                    title="Hapus seluruh percakapan untuk menghemat database"
+                  >
+                    <Trash2 className="h-3.5 w-3.5 mr-1" />
+                    Bersihkan
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {showMsgSearch && (
+              <div className="px-4 py-2 border-b border-border/60 bg-muted/20 flex items-center gap-2">
+                <Search className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                <Input
+                  value={msgSearch}
+                  onChange={(e) => setMsgSearch(e.target.value)}
+                  placeholder="Cari kata kunci atau nama file di percakapan ini..."
+                  className="h-8 text-xs"
+                  autoFocus
+                />
+                {msgSearch && (
+                  <span className="text-[11px] text-muted-foreground shrink-0">
+                    {displayedMessages.length} hasil
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-muted/15">
+              {loadingThread ? (
+                <div className="flex h-full items-center justify-center text-muted-foreground text-sm gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Memuat pesan...
+                </div>
+              ) : displayedMessages.length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center text-muted-foreground text-sm gap-2">
+                  <MessageSquare className="h-8 w-8 opacity-40" />
+                  <p>
+                    {msgSearch
+                      ? `Tidak ada pesan yang cocok dengan "${msgSearch}".`
+                      : `Belum ada pesan. Mulai percakapan dengan ${selectedPeer.namaLengkap}.`}
+                  </p>
+                </div>
+              ) : (
+                displayedMessages.map((m, idx) => {
+                  const isMine = m.senderId === currentUserId;
+                  const currentLabel = getDateDividerLabel(m.createdAt);
+                  const prevLabel =
+                    idx > 0
+                      ? getDateDividerLabel(displayedMessages[idx - 1]!.createdAt)
+                      : null;
+                  const showDivider = currentLabel !== prevLabel;
+                  const reactionEntries = Object.entries(m.reactions ?? {}).filter(
+                    ([, uids]) => uids.length > 0,
+                  );
+
+                  const actionButtons = (
+                    <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                      {!isMine &&
+                        QUICK_REACTIONS.map((emoji) => (
+                          <button
+                            key={emoji}
+                            type="button"
+                            onClick={() => handleToggleReaction(m.id, emoji)}
+                            className="p-1 rounded-md text-xs hover:bg-muted"
+                            title={`Reaksi ${emoji}`}
+                          >
+                            {emoji}
+                          </button>
+                        ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMsgId(null);
+                          setReplyTo({
+                            id: m.id,
+                            preview:
+                              (m.body || m.attachmentName || "Lampiran").slice(0, 120),
+                          });
+                          textInputRef.current?.focus();
+                        }}
+                        className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
+                        title="Balas pesan"
+                      >
+                        <Reply className="h-3.5 w-3.5" />
+                      </button>
+                      {isMine && m.body && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setReplyTo(null);
+                            setEditingMsgId(m.id);
+                            setDraft(m.body);
+                            textInputRef.current?.focus();
+                          }}
+                          className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
+                          title="Edit pesan"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {isMine && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMessage(m.id)}
+                          className="p-1 rounded-md text-muted-foreground hover:text-destructive hover:bg-muted"
+                          title="Hapus pesan"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+
+                  return (
+                    <div key={m.id} className="space-y-2">
+                      {showDivider && (
+                        <div className="flex justify-center py-1">
+                          <span className="rounded-full bg-muted px-3 py-0.5 text-[11px] text-muted-foreground">
+                            {currentLabel}
+                          </span>
+                        </div>
+                      )}
+                      <div
+                        className={cn(
+                          "group flex flex-col",
+                          isMine ? "items-end" : "items-start",
+                        )}
+                      >
+                        <div
+                          className={cn(
+                            "flex items-center gap-1.5 max-w-full",
+                            isMine ? "justify-end" : "justify-start",
+                          )}
+                        >
+                          {isMine && actionButtons}
+                          <div
+                            className={cn(
+                              "max-w-[75%] rounded-2xl px-3.5 py-2 text-sm shadow-xs space-y-1.5",
+                              isMine
+                                ? "bg-primary text-primary-foreground rounded-br-sm"
+                                : "bg-background border border-border/70 rounded-bl-sm",
+                            )}
+                          >
+                            {m.replyToPreview && (
+                              <div
+                                className={cn(
+                                  "rounded-lg border-l-2 px-2 py-1 text-xs line-clamp-2",
+                                  isMine
+                                    ? "border-primary-foreground/60 bg-primary-foreground/10 text-primary-foreground/90"
+                                    : "border-primary bg-muted/60 text-muted-foreground",
+                                )}
+                              >
+                                {m.replyToPreview}
+                              </div>
+                            )}
+
+                            {m.attachmentUrl && (
+                              isImageAttachment(m.attachmentType, m.attachmentUrl) ? (
+                                <a
+                                  href={m.attachmentUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="block overflow-hidden rounded-lg"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img
+                                    src={m.attachmentUrl}
+                                    alt={m.attachmentName ?? "Lampiran gambar"}
+                                    className="max-h-56 w-auto rounded-lg object-cover"
+                                  />
+                                </a>
+                              ) : (
+                                <a
+                                  href={m.attachmentUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={cn(
+                                    "flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs underline-offset-2 hover:underline",
+                                    isMine
+                                      ? "border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground"
+                                      : "border-border bg-muted/40 text-foreground",
+                                  )}
+                                >
+                                  <FileText className="h-4 w-4 shrink-0" />
+                                  <span className="truncate">
+                                    {m.attachmentName ?? "Unduh Lampiran"}
+                                  </span>
+                                </a>
+                              )
+                            )}
+
+                            {m.body && (
+                              <p className="whitespace-pre-wrap break-words">
+                                {renderMessageBody(m.body, isMine)}
+                              </p>
+                            )}
+
+                            <div
+                              className={cn(
+                                "flex items-center justify-end gap-1 text-[10px]",
+                                isMine
+                                  ? "text-primary-foreground/75"
+                                  : "text-muted-foreground",
+                              )}
+                            >
+                              {m.editedAt && <span className="italic">diedit ·</span>}
+                              <span>
+                                {new Date(m.createdAt).toLocaleTimeString(
+                                  "id-ID",
+                                  {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  },
+                                )}
+                              </span>
+                              {isMine &&
+                                (m.isRead ? (
+                                  <CheckCheck
+                                    className="h-3.5 w-3.5 text-sky-200"
+                                    aria-label="Dibaca"
+                                  />
+                                ) : (
+                                  <Check
+                                    className="h-3.5 w-3.5 opacity-75"
+                                    aria-label="Terkirim"
+                                  />
+                                ))}
+                            </div>
+                          </div>
+                          {!isMine && actionButtons}
+                        </div>
+
+                        {reactionEntries.length > 0 && (
+                          <div className="flex flex-wrap gap-1 mt-1 px-1">
+                            {reactionEntries.map(([emoji, uids]) => {
+                              const reactedByMe = uids.includes(currentUserId);
+                              return (
+                                <button
+                                  key={emoji}
+                                  type="button"
+                                  disabled={isMine}
+                                  onClick={() => {
+                                    if (!isMine) void handleToggleReaction(m.id, emoji);
+                                  }}
+                                  className={cn(
+                                    "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors",
+                                    reactedByMe
+                                      ? "border-primary bg-primary/10 text-primary font-medium"
+                                      : "border-border bg-background text-muted-foreground",
+                                    !isMine && "hover:bg-muted cursor-pointer",
+                                    isMine && "cursor-default",
+                                  )}
+                                >
+                                  <span>{emoji}</span>
+                                  <span>{uids.length}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+              <div ref={bottomRef} />
+            </div>
+
+            {(replyTo || editingMsgId) && (
+              <div className="px-3 py-2 border-t border-border/60 bg-muted/40 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  {editingMsgId ? (
+                    <Pencil className="h-3.5 w-3.5 text-primary shrink-0" />
+                  ) : (
+                    <Reply className="h-3.5 w-3.5 text-primary shrink-0" />
+                  )}
+                  <span className="truncate text-muted-foreground">
+                    {editingMsgId
+                      ? "Mengedit pesan..."
+                      : `Membalas: ${replyTo?.preview}`}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 shrink-0"
+                  onClick={() => {
+                    setReplyTo(null);
+                    if (editingMsgId) {
+                      setEditingMsgId(null);
+                      setDraft("");
+                    }
+                  }}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            )}
+
+            {pendingAttachment && (
+              <div className="px-3 py-2 border-t border-border/60 bg-muted/30 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Paperclip className="h-3.5 w-3.5 text-primary shrink-0" />
+                  <span className="truncate font-medium">
+                    {pendingAttachment.name}
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 shrink-0"
+                  onClick={() => setPendingAttachment(null)}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            )}
+
+            <div className="relative">
+              {slashQuery !== null && (
+                <div className="absolute bottom-full left-3 right-3 mb-2 z-20 rounded-xl border border-border bg-popover p-2 shadow-lg">
+                  {slashQuery.length < 2 ? (
+                    <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                      Ketik minimal 2 huruf setelah <span className="font-semibold">/</span> untuk mencari Project, Kelas, atau Surat...
+                    </p>
+                  ) : slashLoading ? (
+                    <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground">
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      Mencari &ldquo;{slashQuery}&rdquo;...
+                    </div>
+                  ) : slashResults.length === 0 ? (
+                    <p className="px-2 py-1.5 text-xs text-muted-foreground">
+                      Tidak ada Project, Kelas, atau Surat yang cocok dengan &ldquo;{slashQuery}&rdquo;.
+                    </p>
+                  ) : (
+                    <div className="max-h-52 overflow-y-auto space-y-0.5">
+                      {slashResults.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectReference(item)}
+                          className="w-full text-left flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-muted transition-colors"
+                        >
+                          <span className="truncate font-medium">{item.title}</span>
+                          <Badge variant="outline" className="shrink-0 text-[10px]">
+                            {item.category}
+                          </Badge>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <form
+                onSubmit={handleSend}
+                className="p-3 border-t border-border/60 flex items-center gap-2 bg-background"
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                  onChange={handleFileChange}
+                />
+                {!editingMsgId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    disabled={uploading || sending}
+                    onClick={() => fileInputRef.current?.click()}
+                    title="Lampirkan file atau Ctrl+V screenshot (maks. 5 MB)"
+                  >
+                    {uploading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <Paperclip className="h-4 w-4" />
+                    )}
+                  </Button>
+                )}
+                <Input
+                  ref={textInputRef}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onPaste={handlePaste}
+                  placeholder={
+                    editingMsgId
+                      ? "Edit pesan Anda..."
+                      : `Tulis pesan, Ctrl+V screenshot, atau ketik / untuk tautkan data...`
+                  }
+                  disabled={sending}
+                  maxLength={2000}
+                />
+                <Button
+                  type="submit"
+                  size="icon"
+                  disabled={sending || (!draft.trim() && !pendingAttachment)}
+                >
+                  {sending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                </Button>
+              </form>
+            </div>
+          </>
+        ) : (
+          <div className="flex flex-1 flex-col items-center justify-center text-muted-foreground text-sm gap-2">
+            <MessageSquare className="h-10 w-10 opacity-40" />
+            <p>Pilih anggota di sebelah kiri untuk mulai chat.</p>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}

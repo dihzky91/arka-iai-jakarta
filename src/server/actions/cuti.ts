@@ -580,6 +580,10 @@ export async function createPengajuanCuti(input: unknown) {
     }
   }
 
+  const ccUserIds = Array.from(
+    new Set((data.ccUserIds ?? []).filter((id) => id && id !== session.user.id)),
+  );
+
   const cutiId = crypto.randomUUID();
   const saved = await db.transaction(async (tx) => {
     await lockCutiRequester(tx, session.user.id);
@@ -637,6 +641,7 @@ export async function createPengajuanCuti(input: unknown) {
       lampiranNama: data.lampiranNama || null,
       delegasiUserId,
       delegasiCatatan: delegasiUserId ? data.delegasiCatatan || null : null,
+      ccUserIds,
       currentStep: 1,
       totalSteps,
     });
@@ -707,6 +712,24 @@ export async function createPengajuanCuti(input: unknown) {
       message: `**${requester.namaLengkap}** menunjuk Anda sebagai PIC pengganti selama cuti (${rentangLabel}).`,
       cutiId,
     });
+  }
+
+  // Notifikasi info ke penerima CC (tim divisi / rekan yang dipilih)
+  const ccTargets = ccUserIds.filter(
+    (uid) => uid !== approver1.id && uid !== approver2?.id && uid !== delegasiUserId,
+  );
+  if (ccTargets.length > 0) {
+    await Promise.all(
+      ccTargets.map((ccUid) =>
+        sendCutiInAppNotification({
+          userId: ccUid,
+          type: "cuti_status",
+          title: "CC: Pengajuan Cuti Rekan Kerja",
+          message: `**${requester.namaLengkap}** mengajukan **${jenisLabel}** (${calc.workingDays} hari kerja, ${rentangLabel}). Anda di-CC sebagai informasi.`,
+          cutiId,
+        }),
+      ),
+    );
   }
 
   revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);

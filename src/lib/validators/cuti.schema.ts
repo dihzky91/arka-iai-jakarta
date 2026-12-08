@@ -24,6 +24,7 @@ export const createCutiSchema = z
       .max(500, "Catatan delegasi maksimal 500 karakter")
       .optional()
       .nullable(),
+    ccUserIds: z.array(z.string().min(1)).max(50).optional().default([]),
     lampiranUrl: z
       .string()
       .trim()

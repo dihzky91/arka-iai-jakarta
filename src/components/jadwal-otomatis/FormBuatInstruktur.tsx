@@ -96,6 +96,7 @@ const schema = z.object({
   name: z.string().trim().min(2, "Nama minimal 2 karakter").max(200),
   email: z.string().email("Email tidak valid").optional().or(z.literal("")),
   phone: z.string().trim().max(30).optional().or(z.literal("")),
+  teachingModePreference: z.enum(["both", "online", "offline"]),
   isActive: z.boolean(),
   expertise: z
     .array(expertiseSchema)
@@ -174,6 +175,7 @@ export function FormBuatInstruktur({
       name: "",
       email: "",
       phone: "",
+      teachingModePreference: "both",
       isActive: true,
       expertise: [{ programId: "", materiBlock: "", level: "middle" }],
       rates: [],
@@ -206,6 +208,7 @@ export function FormBuatInstruktur({
         name: values.name,
         email: values.email,
         phone: values.phone,
+        teachingModePreference: values.teachingModePreference,
         isActive: values.isActive,
         expertise: values.expertise,
         rates: values.rates
@@ -336,6 +339,28 @@ export function FormBuatInstruktur({
                       <FormControl>
                         <Input placeholder="08xxxxxxxxxx" {...field} />
                       </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="teachingModePreference"
+                  render={({ field }) => (
+                    <FormItem className="md:col-span-2">
+                      <FormLabel>Preferensi Mengajar</FormLabel>
+                      <Select value={field.value} onValueChange={field.onChange}>
+                        <FormControl>
+                          <SelectTrigger className="w-full bg-background">
+                            <SelectValue placeholder="Pilih preferensi mengajar" />
+                          </SelectTrigger>
+                        </FormControl>
+                        <SelectContent>
+                          <SelectItem value="both">Online &amp; Tatap Muka</SelectItem>
+                          <SelectItem value="online">Online Saja</SelectItem>
+                          <SelectItem value="offline">Tatap Muka Saja</SelectItem>
+                        </SelectContent>
+                      </Select>
                       <FormMessage />
                     </FormItem>
                   )}

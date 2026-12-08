@@ -400,14 +400,29 @@ export async function getInstructorRecommendationsForBlock(
   const parsed = recommendationSchema.parse(data);
   await requirePermission("jadwalPelatihan", "view");
 
-  const activeInstructors = await db
+  const [kelasRow] = await db
+    .select({ mode: kelasPelatihan.mode })
+    .from(kelasPelatihan)
+    .where(eq(kelasPelatihan.id, parsed.kelasId))
+    .limit(1);
+
+  const kelasMode = kelasRow?.mode === "online" ? "online" : "offline";
+
+  const activeInstructorsRaw = await db
     .select({
       id: instructors.id,
       name: instructors.name,
+      teachingModePreference: instructors.teachingModePreference,
     })
     .from(instructors)
     .where(eq(instructors.isActive, true))
     .orderBy(asc(instructors.name));
+
+  // Filter rekomendasi berdasarkan preferensi mode mengajar (online / tatap muka / keduanya)
+  const activeInstructors = activeInstructorsRaw.filter((instructor) => {
+    const pref = instructor.teachingModePreference ?? "both";
+    return pref === "both" || pref === kelasMode;
+  });
 
   if (activeInstructors.length === 0) return [];
 

@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Award,
   Banknote,
   BadgeCheck,
@@ -24,6 +25,7 @@ import {
   LayoutDashboard,
   Mail,
   Megaphone,
+  MessageSquare,
   Presentation,
   ScrollText,
   Send,
@@ -61,6 +63,37 @@ export interface NavigationSection {
   items: NavigationItem[];
 }
 
+export interface NavigationAccess {
+  userRole?: NavRole | null;
+  userCapabilities: readonly Capability[];
+  isSuperAdmin: boolean;
+}
+
+export function getVisibleNavigationSections({
+  userRole,
+  userCapabilities,
+  isSuperAdmin,
+}: NavigationAccess): NavigationSection[] {
+  const capabilities = new Set(userCapabilities);
+
+  return navigationSections
+    .map((section) => ({
+      ...section,
+      items: section.items.filter(
+        (item) =>
+          isSuperAdmin ||
+          (item.requiredCapability
+            ? capabilities.has(item.requiredCapability) ||
+              item.fallbackCapabilities?.some((capability) =>
+                capabilities.has(capability),
+              ) === true
+            : !item.allowedRoles ||
+              (userRole && item.allowedRoles.includes(userRole))),
+      ),
+    }))
+    .filter((section) => section.items.length > 0);
+}
+
 export const navigationSections: NavigationSection[] = [
   {
     title: "Utama",
@@ -86,6 +119,12 @@ export const navigationSections: NavigationSection[] = [
         icon: Megaphone,
         active: true,
         requiredCapability: "announcement:view",
+      },
+      {
+        href: "/chat",
+        label: "Chat Internal",
+        icon: MessageSquare,
+        active: true,
       },
     ],
   },
@@ -358,6 +397,15 @@ export const navigationSections: NavigationSection[] = [
         href: "/jadwal-ujian/catatan-weekend",
         label: "Catatan Weekend",
         icon: BookOpen,
+        active: true,
+        group: "Operasional",
+        allowedRoles: ["admin", "staff"],
+        requiredCapability: "jadwal_ujian:view",
+      },
+      {
+        href: "/jadwal-ujian/tukar-jadwal",
+        label: "Tukar Jadwal",
+        icon: ArrowLeftRight,
         active: true,
         group: "Operasional",
         allowedRoles: ["admin", "staff"],

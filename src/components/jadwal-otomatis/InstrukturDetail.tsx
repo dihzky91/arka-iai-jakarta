@@ -43,6 +43,12 @@ const modeLabels: Record<"online" | "offline", string> = {
   offline: "Offline",
 };
 
+const teachingModePrefLabels: Record<string, string> = {
+  both: "Online & Tatap Muka",
+  online: "Online Saja",
+  offline: "Tatap Muka Saja",
+};
+
 const sessionStatusVariants: Record<string, "default" | "secondary" | "outline" | "destructive"> = {
   scheduled: "default",
   completed: "secondary",
@@ -119,6 +125,11 @@ export function InstrukturDetail({
   const [editName, setEditName] = useState(instructor.name as string);
   const [editEmail, setEditEmail] = useState((instructor.email ?? "") as string);
   const [editPhone, setEditPhone] = useState((instructor.phone ?? "") as string);
+  const [editTeachingModePref, setEditTeachingModePref] = useState<"both" | "online" | "offline">(
+    (instructor.teachingModePreference === "online" || instructor.teachingModePreference === "offline"
+      ? instructor.teachingModePreference
+      : "both"),
+  );
   const [saving, startSave] = useTransition();
   const hasOverrides = rates.length > 0;
 
@@ -273,6 +284,7 @@ export function InstrukturDetail({
         name: editName,
         email: editEmail,
         phone: editPhone,
+        teachingModePreference: editTeachingModePref,
       });
       if (result.ok) {
         toast.success("Data instruktur diperbarui");
@@ -318,7 +330,7 @@ export function InstrukturDetail({
         </CardHeader>
         {editMode ? (
           <CardContent className="pt-6 space-y-4">
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-1">
                 <p className="text-sm text-muted-foreground">Nama</p>
                 <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
@@ -331,18 +343,50 @@ export function InstrukturDetail({
                 <p className="text-sm text-muted-foreground">Telepon</p>
                 <Input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="Telepon (opsional)" />
               </div>
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">Preferensi Mengajar</p>
+                <Select
+                  value={editTeachingModePref}
+                  onValueChange={(v) => setEditTeachingModePref(v as "both" | "online" | "offline")}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue placeholder="Pilih preferensi" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="both">Online &amp; Tatap Muka</SelectItem>
+                    <SelectItem value="online">Online Saja</SelectItem>
+                    <SelectItem value="offline">Tatap Muka Saja</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <div className="flex gap-2">
               <Button size="sm" onClick={handleSaveEdit} disabled={saving}>
                 {saving ? "Menyimpan..." : "Simpan"}
               </Button>
-              <Button size="sm" variant="ghost" onClick={() => { setEditMode(false); setEditName(instructor.name); setEditEmail(instructor.email ?? ""); setEditPhone(instructor.phone ?? ""); }} disabled={saving}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setEditMode(false);
+                  setEditName(instructor.name);
+                  setEditEmail(instructor.email ?? "");
+                  setEditPhone(instructor.phone ?? "");
+                  setEditTeachingModePref(
+                    instructor.teachingModePreference === "online" ||
+                      instructor.teachingModePreference === "offline"
+                      ? instructor.teachingModePreference
+                      : "both",
+                  );
+                }}
+                disabled={saving}
+              >
                 Batal
               </Button>
             </div>
           </CardContent>
         ) : (
-          <CardContent className="pt-6 grid gap-4 md:grid-cols-3">
+          <CardContent className="pt-6 grid gap-4 md:grid-cols-4">
             <div>
               <p className="text-sm text-muted-foreground">Email</p>
               <p className="font-medium">{instructor.email ?? "-"}</p>
@@ -350,6 +394,12 @@ export function InstrukturDetail({
             <div>
               <p className="text-sm text-muted-foreground">Telepon</p>
               <p className="font-medium">{instructor.phone ?? "-"}</p>
+            </div>
+            <div>
+              <p className="text-sm text-muted-foreground">Preferensi Mengajar</p>
+              <Badge variant="outline">
+                {teachingModePrefLabels[instructor.teachingModePreference ?? "both"] ?? "Online & Tatap Muka"}
+              </Badge>
             </div>
             <div>
               <p className="text-sm text-muted-foreground">Status</p>

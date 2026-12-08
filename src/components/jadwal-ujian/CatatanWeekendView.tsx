@@ -116,6 +116,11 @@ const KATEGORI_META: Record<
     badgeClass:
       "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/30 dark:text-amber-300",
   },
+  kelas_pengganti: {
+    label: "Kelas Pengganti",
+    badgeClass:
+      "border-indigo-200 bg-indigo-50 text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/30 dark:text-indigo-300",
+  },
   lainnya: {
     label: "Lainnya",
     badgeClass: "border-border bg-muted/50 text-muted-foreground",

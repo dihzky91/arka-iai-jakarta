@@ -642,6 +642,10 @@ export const systemSettings = pgTable("system_settings", {
   penugasanPicUserId: text("penugasan_pic_user_id").references(() => users.id, {
     onDelete: "set null",
   }),
+  tukarJadwalMandatoryCcUserIds: jsonb("tukar_jadwal_mandatory_cc_user_ids")
+    .$type<string[]>()
+    .default([])
+    .notNull(),
   updatedAt: timestamp("updated_at").defaultNow(),
   updatedBy: text("updated_by").references(() => users.id),
 });
@@ -2098,6 +2102,9 @@ export const instructors = pgTable("instructors", {
   name: varchar("name", { length: 200 }).notNull(),
   email: varchar("email", { length: 150 }),
   phone: varchar("phone", { length: 30 }),
+  teachingModePreference: varchar("teaching_mode_preference", { length: 16 })
+    .default("both")
+    .notNull(), // 'online' | 'offline' | 'both'
   isActive: boolean("is_active").default(true).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
@@ -2887,6 +2894,7 @@ export const pengajuanCuti = pgTable(
       onDelete: "set null",
     }),
     delegasiCatatan: text("delegasi_catatan"),
+    ccUserIds: jsonb("cc_user_ids").$type<string[]>().default([]).notNull(),
     currentStep: integer("current_step").notNull().default(1),
     totalSteps: integer("total_steps").notNull().default(1),
     cancelledBy: text("cancelled_by").references(() => users.id, {
@@ -2975,6 +2983,21 @@ export const absensiConfig = pgTable("absensi_config", {
   updatedBy: text("updated_by").references(() => users.id, {
     onDelete: "set null",
   }),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const absensiLocations = pgTable("absensi_locations", {
+  id: serial("id").primaryKey(),
+  namaLokasi: varchar("nama_lokasi", { length: 150 }).notNull(),
+  lat: doublePrecision("lat").notNull(),
+  lng: doublePrecision("lng").notNull(),
+  radiusMeter: integer("radius_meter").notNull().default(150),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -4023,3 +4046,75 @@ export type WeekendBriefing = typeof weekendBriefings.$inferSelect;
 export type WeekendBriefingComment = typeof weekendBriefingComments.$inferSelect;
 export type WeekendBriefingAck = typeof weekendBriefingAcks.$inferSelect;
 export type WeekendLogbookEntry = typeof weekendLogbookEntries.$inferSelect;
+
+// ─── TUKAR JADWAL ADMIN JAGA & PENGAWAS UJIAN (2-ARAH + CC MANDATORY) ───────
+
+export const tukarJadwalRequests = pgTable(
+  "tukar_jadwal_requests",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    tipe: varchar("tipe", { length: 30 }).notNull(), // 'admin_jaga' | 'pengawas_ujian'
+    jadwalAsalId: text("jadwal_asal_id").notNull(),
+    jadwalAsalLabel: varchar("jadwal_asal_label", { length: 255 }).notNull(),
+    jadwalTujuanId: text("jadwal_tujuan_id"),
+    jadwalTujuanLabel: varchar("jadwal_tujuan_label", { length: 255 }),
+    pemohonUserId: text("pemohon_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    targetUserId: text("target_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    alasan: text("alasan"),
+    ccUserIds: jsonb("cc_user_ids").$type<string[]>().default([]).notNull(),
+    status: varchar("status", { length: 30 })
+      .default("menunggu_konfirmasi")
+      .notNull(), // 'menunggu_konfirmasi' | 'disetujui' | 'ditolak' | 'dibatalkan'
+    responCatatan: text("respon_catatan"),
+    respondedAt: timestamp("responded_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_tjr_pemohon").on(t.pemohonUserId),
+    index("idx_tjr_target").on(t.targetUserId),
+    index("idx_tjr_status").on(t.status),
+  ],
+);
+
+export type TukarJadwalRequest = typeof tukarJadwalRequests.$inferSelect;
+
+// ─── CHAT INTERNAL 1-ON-1 ANTAR ANGGOTA ─────────────────────────────────────
+
+export const internalChatMessages = pgTable(
+  "internal_chat_messages",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    senderId: text("sender_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    receiverId: text("receiver_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    body: text("body").notNull(),
+    attachmentUrl: text("attachment_url"),
+    attachmentName: varchar("attachment_name", { length: 255 }),
+    attachmentType: varchar("attachment_type", { length: 100 }),
+    replyToId: text("reply_to_id"),
+    replyToPreview: varchar("reply_to_preview", { length: 200 }),
+    editedAt: timestamp("edited_at", { withTimezone: true }),
+    reactions: jsonb("reactions").$type<Record<string, string[]>>().default({}).notNull(),
+    isRead: boolean("is_read").default(false).notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_chat_pair_created").on(t.senderId, t.receiverId, t.createdAt),
+    index("idx_chat_receiver_unread").on(t.receiverId, t.isRead),
+  ],
+);
+
+export type InternalChatMessage = typeof internalChatMessages.$inferSelect;

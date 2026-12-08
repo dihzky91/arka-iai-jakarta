@@ -72,6 +72,7 @@ import { exportRowsToCsv } from "@/lib/csv";
 
 interface SuratKeluarManagerProps {
   initialData: SuratKeluarRow[];
+  selectedSurat?: SuratKeluarRow | null;
   pejabatList: PejabatOption[];
   divisiList: DivisiOption[];
   role: string | null;
@@ -147,6 +148,7 @@ function OptionalText({ value }: { value: string | null | undefined }) {
 
 export function SuratKeluarManager({
   initialData,
+  selectedSurat,
   pejabatList,
   divisiList,
   role,
@@ -154,7 +156,9 @@ export function SuratKeluarManager({
 }: SuratKeluarManagerProps) {
   const router = useRouter();
   const [formState, setFormState] = useState<FormState>({ open: false });
-  const [detailState, setDetailState] = useState<DetailState>({ open: false });
+  const [detailState, setDetailState] = useState<DetailState>(
+    selectedSurat ? { open: true, row: selectedSurat } : { open: false },
+  );
   const [catatOpen, setCatatOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<SuratKeluarRow | null>(null);
   const [bulkAssignOpen, setBulkAssignOpen] = useState(false);
@@ -712,7 +716,14 @@ export function SuratKeluarManager({
         <SuratKeluarStepper
           open={detailState.open}
           onOpenChange={(open) => {
-            if (!open) setDetailState({ open: false });
+            if (!open) {
+              setDetailState({ open: false });
+              if (selectedSurat) {
+                const url = new URL(window.location.href);
+                url.searchParams.delete("surat");
+                router.replace(url.pathname + url.search, { scroll: false });
+              }
+            }
           }}
           row={detailState.row}
           role={role}

@@ -12,10 +12,9 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Search,
-  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Drawer, DrawerContent, DrawerTitle } from "@/components/ui/drawer";
+import { MobileMenu } from "@/components/layout/MobileMenu";
 import {
   Tooltip,
   TooltipContent,
@@ -24,7 +23,7 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
-  navigationSections,
+  getVisibleNavigationSections,
   type NavRole,
   type NavigationItem,
   type NavigationSection,
@@ -151,31 +150,14 @@ export function Sidebar({
   const logoUrl = systemIdentity?.logoUrl ?? "/iai-logo.png";
 
   const userCapabilityList = userCapabilities ?? EMPTY_CAPABILITIES;
-  const capabilitySet = useMemo(
-    () => new Set(userCapabilityList),
-    [userCapabilityList],
-  );
-
   // Filter section + item berdasarkan role & capability
   const visibleSections = useMemo(
-    () =>
-      navigationSections
-        .map((section) => ({
-          ...section,
-          items: section.items.filter(
-            (item) =>
-              isSuperAdmin ||
-              (item.requiredCapability
-                ? capabilitySet.has(item.requiredCapability) ||
-                  item.fallbackCapabilities?.some((capability) =>
-                    capabilitySet.has(capability),
-                  ) === true
-                : !item.allowedRoles ||
-                  (userRole && item.allowedRoles.includes(userRole))),
-          ),
-        }))
-        .filter((section) => section.items.length > 0),
-    [capabilitySet, isSuperAdmin, userRole],
+    () => getVisibleNavigationSections({
+      userRole,
+      userCapabilities: userCapabilityList,
+      isSuperAdmin,
+    }),
+    [userCapabilityList, isSuperAdmin, userRole],
   );
 
   // Kelompokkan section ke cluster visual agar navigasi terstruktur
@@ -902,268 +884,20 @@ export function Sidebar({
         )}
       </AnimatePresence>
 
-      {/* MOBILE DRAWER */}
-      <Drawer open={mobileOpen} onOpenChange={onMobileOpenChange}>
-        <DrawerContent side="left" aria-describedby={undefined}>
-          <DrawerTitle className="sr-only">Navigasi utama</DrawerTitle>
-          <div className="flex h-full min-h-0 flex-col">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-border/60 px-4 py-3">
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={cn(
-                    "flex h-8 w-8 items-center justify-center overflow-hidden rounded-xl",
-                    logoUrl
-                      ? "border border-border/80 bg-white p-0.5 shadow-2xs"
-                      : "bg-primary text-primary-foreground",
-                  )}
-                >
-                  {logoUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={logoUrl}
-                      alt={appName}
-                      className="h-full w-full scale-110 object-contain"
-                    />
-                  ) : (
-                    <Landmark className="h-4 w-4" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="truncate font-outfit text-sm font-semibold text-foreground">
-                    {appName}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    IAI Jakarta
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onMobileOpenChange?.(false)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                aria-label="Tutup navigasi"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Quick Search on Mobile */}
-            {onOpenSearch && (
-              <div className="border-b border-border/50 px-3 py-2.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onMobileOpenChange?.(false);
-                    onOpenSearch();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl border border-border/80 bg-muted/50 px-3 py-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                >
-                  <Search className="h-3.5 w-3.5" />
-                  <span>Cari surat, disposisi, atau menu...</span>
-                </button>
-              </div>
-            )}
-
-            {/* Collapsible Sections */}
-            <nav className="flex-1 overflow-y-auto py-3">
-              {visibleSections.map((section) => {
-                const sectionHasActiveItem =
-                  activeMatch.sectionTitle === section.title;
-                return (
-                  <MobileNavSection
-                    key={section.title}
-                    section={section}
-                    activeHref={
-                      sectionHasActiveItem ? activeMatch.href : null
-                    }
-                    defaultOpen={sectionHasActiveItem}
-                    unreadDisposisiCount={unreadDisposisiCount}
-                    unreadAnnouncementCount={unreadAnnouncementCount}
-                    onNavigate={() => onMobileOpenChange?.(false)}
-                  />
-                );
-              })}
-            </nav>
-
-            {/* Footer */}
-            <div className="border-t border-border/60 px-4 py-3">
-              <div className="flex items-center gap-2.5 rounded-xl bg-muted/50 px-3 py-2">
-                <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-primary text-xs font-medium text-primary-foreground">
-                  {userRole?.charAt(0).toUpperCase() || "A"}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-medium capitalize text-foreground">
-                    {userRole || "Administrator"}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-        </DrawerContent>
-      </Drawer>
-    </>
-  );
-}
-
-// --- Collapsible section for mobile navigation ---
-
-interface MobileNavSectionProps {
-  section: NavigationSection;
-  activeHref: string | null;
-  defaultOpen: boolean;
-  unreadDisposisiCount: number;
-  unreadAnnouncementCount: number;
-  onNavigate: () => void;
-}
-
-function MobileNavSection({
-  section,
-  activeHref,
-  defaultOpen,
-  unreadDisposisiCount,
-  unreadAnnouncementCount,
-  onNavigate,
-}: MobileNavSectionProps) {
-  const [open, setOpen] = useState(defaultOpen);
-  const sectionUnread = getSectionUnreadCount(
-    section,
-    unreadDisposisiCount,
-    unreadAnnouncementCount,
-  );
-
-  // Direct link jika hanya 1 item
-  if (section.items.length === 1 && section.items[0]?.active) {
-    const item = section.items[0];
-    const isActive = activeHref === item.href;
-    return (
-      <div className="px-2 py-0.5">
-        <Link
-          href={item.href}
-          onClick={onNavigate}
-          aria-current={isActive ? "page" : undefined}
-          className={cn(
-            "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors",
-            isActive
-              ? "bg-primary text-primary-foreground shadow-xs"
-              : "text-foreground/80 hover:bg-muted/50 hover:text-foreground",
-          )}
-        >
-          <item.icon
-            className={cn(
-              "h-4 w-4 shrink-0",
-              isActive ? "text-primary-foreground" : "text-muted-foreground",
-            )}
-            strokeWidth={isActive ? 2.3 : 1.9}
-          />
-          <span className="flex-1 truncate">{item.label}</span>
-          {sectionUnread > 0 && (
-            <Badge
-              variant={isActive ? "secondary" : "default"}
-              className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 text-[10px]"
-            >
-              {sectionUnread > 99 ? "99+" : sectionUnread}
-            </Badge>
-          )}
-        </Link>
-      </div>
-    );
-  }
-
-  return (
-    <div className="px-2 py-0.5">
-      <button
-        type="button"
-        onClick={() => setOpen(!open)}
-        className={cn(
-          "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left transition-colors",
-          open ? "bg-muted/50" : "hover:bg-muted/30",
-        )}
-        aria-expanded={open}
-      >
-        <section.icon
-          className={cn(
-            "h-4 w-4 shrink-0",
-            activeHref ? "text-primary" : "text-muted-foreground",
-          )}
-          strokeWidth={activeHref ? 2.4 : 2}
+      {onMobileOpenChange && (
+        <MobileMenu
+          open={mobileOpen}
+          onOpenChange={onMobileOpenChange}
+          onOpenSearch={onOpenSearch}
+          sections={visibleSections}
+          activeHref={activeMatch.href}
+          getUnreadCount={(href) =>
+            getItemUnreadCount(href, unreadDisposisiCount, unreadAnnouncementCount)
+          }
+          capabilities={userCapabilityList}
+          isSuperAdmin={isSuperAdmin}
         />
-        <span className="flex-1 text-sm font-medium text-foreground">
-          {section.title}
-        </span>
-        {!open && sectionUnread > 0 && (
-          <Badge className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 text-[10px]">
-            {sectionUnread > 99 ? "99+" : sectionUnread}
-          </Badge>
-        )}
-        <ChevronDown
-          className={cn(
-            "h-3.5 w-3.5 text-muted-foreground transition-transform duration-200",
-            open && "rotate-180",
-          )}
-        />
-      </button>
-
-      {open && (
-        <ul className="ml-4 mt-1 space-y-0.5 border-l border-border/70 pb-2 pl-2.5">
-          {section.items.map((item) => {
-            const isActive = activeHref === item.href;
-            const unreadCount = getItemUnreadCount(
-              item.href,
-              unreadDisposisiCount,
-              unreadAnnouncementCount,
-            );
-
-            if (!item.active) {
-              return (
-                <li key={item.href}>
-                  <div className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-muted-foreground/60">
-                    <item.icon className="h-4 w-4 shrink-0" strokeWidth={1.5} />
-                    <span className="flex-1 truncate">{item.label}</span>
-                    <LockKeyhole className="h-3 w-3" />
-                  </div>
-                </li>
-              );
-            }
-
-            return (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  onClick={onNavigate}
-                  aria-current={isActive ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    isActive
-                      ? "bg-primary font-medium text-primary-foreground shadow-xs"
-                      : "text-foreground/75 hover:bg-muted/50 hover:text-foreground",
-                  )}
-                >
-                  <item.icon
-                    className={cn(
-                      "h-4 w-4 shrink-0",
-                      isActive
-                        ? "text-primary-foreground"
-                        : "text-muted-foreground",
-                    )}
-                    strokeWidth={isActive ? 2.4 : 2}
-                  />
-                  <span className="flex-1 truncate">{item.label}</span>
-                  {unreadCount > 0 && (
-                    <Badge
-                      variant={isActive ? "secondary" : "default"}
-                      className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full px-1.5 text-[10px]"
-                    >
-                      {unreadCount > 99 ? "99+" : unreadCount}
-                    </Badge>
-                  )}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
       )}
-    </div>
+    </>
   );
 }

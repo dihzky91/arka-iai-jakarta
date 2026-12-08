@@ -201,6 +201,10 @@ export function getNotificationTargetUrl(
         return `/cuti?tab=approval&highlight=${encodeURIComponent(entitasId)}`;
       }
       return `/cuti?tab=mine&highlight=${encodeURIComponent(entitasId)}`;
+    case "internal_chat":
+      return `/chat?peer=${encodeURIComponent(entitasId)}`;
+    case "tukar_jadwal":
+      return "/jadwal-ujian/tukar-jadwal";
     default:
       return null;
   }

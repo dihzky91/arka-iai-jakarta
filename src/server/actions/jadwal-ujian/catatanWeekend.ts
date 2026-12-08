@@ -39,6 +39,7 @@ export type LogbookKategori =
   | "pengajar"
   | "peserta"
   | "fasilitas"
+  | "kelas_pengganti"
   | "lainnya";
 
 export type LogbookStatus = "selesai" | "perlu_followup";
@@ -994,7 +995,7 @@ const logbookCreateSchema = z.object({
     .nullable(),
   lokasi: z.string().trim().max(120).optional().nullable(),
   kelasNama: z.string().trim().max(200).optional().nullable(),
-  kategori: z.enum(["lancar", "teknis", "pengajar", "peserta", "fasilitas", "lainnya"]),
+  kategori: z.enum(["lancar", "teknis", "pengajar", "peserta", "fasilitas", "kelas_pengganti", "lainnya"]),
   deskripsi: z.string().trim().min(1, "Deskripsi logbook wajib diisi.").max(20000),
   status: z.enum(["selesai", "perlu_followup"]),
   attachmentUrl: z.string().optional().nullable(),

@@ -19,6 +19,8 @@ import { requirePermission } from "@/server/actions/auth";
 import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
 
 const expertiseLevelSchema = z.enum(["basic", "middle", "senior"]);
+const teachingModePreferenceSchema = z.enum(["online", "offline", "both"]);
+export type TeachingModePreference = z.infer<typeof teachingModePreferenceSchema>;
 
 const instructorExpertiseInputSchema = z.object({
   programId: z.string().min(1),
@@ -45,6 +47,7 @@ const instructorCreateSchema = z.object({
   name: z.string().trim().min(2, "Nama minimal 2 karakter").max(200),
   email: z.string().email("Email tidak valid").optional().or(z.literal("")),
   phone: z.string().trim().max(30).optional().or(z.literal("")),
+  teachingModePreference: teachingModePreferenceSchema.default("both"),
   isActive: z.boolean().default(true),
   expertise: z
     .array(instructorExpertiseInputSchema)
@@ -59,13 +62,15 @@ const instructorUpdateSchema = z
     name: z.string().trim().min(2, "Nama minimal 2 karakter").max(200).optional(),
     email: z.string().email("Email tidak valid").optional().or(z.literal("")),
     phone: z.string().trim().max(30).optional().or(z.literal("")),
-  isActive: z.boolean().optional(),
+    teachingModePreference: teachingModePreferenceSchema.optional(),
+    isActive: z.boolean().optional(),
   })
   .refine(
     (value) =>
       value.name !== undefined ||
       value.email !== undefined ||
       value.phone !== undefined ||
+      value.teachingModePreference !== undefined ||
       value.isActive !== undefined,
     {
       message: "Tidak ada perubahan data.",
@@ -77,6 +82,7 @@ export type InstructorRow = {
   name: string;
   email: string | null;
   phone: string | null;
+  teachingModePreference: TeachingModePreference;
   isActive: boolean;
   expertiseCount: number;
   weeklySessions: number;
@@ -270,6 +276,7 @@ export async function createInstructor(data: z.infer<typeof instructorCreateSche
       name: parsed.name,
       email: parsed.email || null,
       phone: parsed.phone || null,
+      teachingModePreference: parsed.teachingModePreference,
       isActive: parsed.isActive,
     });
 
@@ -324,6 +331,7 @@ export async function updateInstructor(data: z.infer<typeof instructorUpdateSche
     name?: string;
     email?: string | null;
     phone?: string | null;
+    teachingModePreference?: TeachingModePreference;
     isActive?: boolean;
     updatedAt: Date;
   } = {
@@ -333,6 +341,9 @@ export async function updateInstructor(data: z.infer<typeof instructorUpdateSche
   if (parsed.name !== undefined) updatePayload.name = parsed.name;
   if (parsed.email !== undefined) updatePayload.email = parsed.email || null;
   if (parsed.phone !== undefined) updatePayload.phone = parsed.phone || null;
+  if (parsed.teachingModePreference !== undefined) {
+    updatePayload.teachingModePreference = parsed.teachingModePreference;
+  }
   if (parsed.isActive !== undefined) updatePayload.isActive = parsed.isActive;
 
   await db

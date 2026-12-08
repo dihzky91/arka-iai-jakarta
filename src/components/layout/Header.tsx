@@ -10,7 +10,6 @@ import {
   ChevronDown,
   ChevronRight,
   LogOut,
-  Menu,
   Palette,
   Search,
   ShieldCheck,
@@ -43,7 +42,6 @@ interface HeaderProps {
   userRole?: string | null;
   isSuperAdmin?: boolean;
   colorTheme?: ColorThemeId;
-  onOpenSidebar?: () => void;
   onOpenSearch?: () => void;
 }
 
@@ -54,7 +52,6 @@ export function Header({
   userRole,
   isSuperAdmin,
   colorTheme = "ocean",
-  onOpenSidebar,
   onOpenSearch,
 }: HeaderProps) {
   const [pending, startTransition] = useTransition();
@@ -112,59 +109,44 @@ export function Header({
       style={{ paddingTop: "env(safe-area-inset-top)" }}
     >
       <div className="flex w-full items-center justify-between gap-3">
-        {/* Left: Mobile Trigger + Compact Breadcrumb */}
-        <div className="flex min-w-0 items-center gap-2.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="icon"
-            className="h-8 w-8 shrink-0 lg:hidden"
-            onClick={onOpenSidebar}
-            aria-label="Buka navigasi"
-          >
-            <Menu className="h-4 w-4" />
-          </Button>
+        <nav
+          aria-label="Breadcrumb"
+          className="flex min-w-0 items-center gap-1.5 text-sm"
+        >
+          {breadcrumb.sectionHref && breadcrumb.sectionHref !== pathname ? (
+            <Link
+              href={breadcrumb.sectionHref}
+              className="hidden shrink-0 text-muted-foreground transition-colors hover:text-foreground sm:inline"
+            >
+              {breadcrumb.sectionTitle}
+            </Link>
+          ) : (
+            <span className="hidden shrink-0 text-muted-foreground sm:inline">
+              {breadcrumb.sectionTitle}
+            </span>
+          )}
 
-          <nav
-            aria-label="Breadcrumb"
-            className="flex min-w-0 items-center gap-1.5 text-sm"
-          >
-            {breadcrumb.sectionHref &&
-            breadcrumb.sectionHref !== pathname ? (
+          <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground/50 sm:inline" />
+
+          {breadcrumb.subLabel && breadcrumb.itemHref ? (
+            <>
               <Link
-                href={breadcrumb.sectionHref}
-                className="hidden shrink-0 text-muted-foreground transition-colors hover:text-foreground sm:inline"
+                href={breadcrumb.itemHref}
+                className="truncate text-muted-foreground transition-colors hover:text-foreground"
               >
-                {breadcrumb.sectionTitle}
-              </Link>
-            ) : (
-              <span className="hidden shrink-0 text-muted-foreground sm:inline">
-                {breadcrumb.sectionTitle}
-              </span>
-            )}
-
-            <ChevronRight className="hidden h-3.5 w-3.5 shrink-0 text-muted-foreground/50 sm:inline" />
-
-            {breadcrumb.subLabel && breadcrumb.itemHref ? (
-              <>
-                <Link
-                  href={breadcrumb.itemHref}
-                  className="truncate text-muted-foreground transition-colors hover:text-foreground"
-                >
-                  {breadcrumb.itemLabel}
-                </Link>
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
-                <span className="truncate font-medium text-foreground">
-                  {breadcrumb.subLabel}
-                </span>
-              </>
-            ) : (
-              <span className="truncate font-medium text-foreground">
                 {breadcrumb.itemLabel}
+              </Link>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/50" />
+              <span className="truncate font-medium text-foreground">
+                {breadcrumb.subLabel}
               </span>
-            )}
-          </nav>
-        </div>
+            </>
+          ) : (
+            <span className="truncate font-medium text-foreground">
+              {breadcrumb.itemLabel}
+            </span>
+          )}
+        </nav>
 
         {/* Right: Date + Quick Actions + Profile */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
