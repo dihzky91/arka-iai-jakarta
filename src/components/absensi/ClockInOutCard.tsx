@@ -55,7 +55,7 @@ function formatNowWib(date: Date): string {
     minute: "2-digit",
     second: "2-digit",
     hour12: false,
-  }).format(date);
+  }).format(date).replace(/\./g, ":");
 }
 
 export function ClockInOutCard({
@@ -213,8 +213,8 @@ export function ClockInOutCard({
   };
 
   return (
-    <Card className="border-border/70">
-      <CardHeader className={compact ? "pb-3" : "pb-4"}>
+    <Card className="border-border/70 gap-3 py-4 sm:gap-6 sm:py-6">
+      <CardHeader className={compact ? "px-4 pb-0 sm:px-6 sm:pb-3" : "px-4 pb-0 sm:px-6 sm:pb-4"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-primary" />
@@ -231,9 +231,9 @@ export function ClockInOutCard({
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-3 px-4 sm:space-y-4 sm:px-6">
         {/* Status ringkas masuk & pulang */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
           <div className="rounded-lg border bg-muted/30 p-3">
             <p className="text-xs text-muted-foreground">Jam Masuk</p>
             <p className="mt-1 text-lg font-semibold tabular-nums">
@@ -258,9 +258,9 @@ export function ClockInOutCard({
             )}
           </div>
 
-          <div className="col-span-2 rounded-lg border bg-muted/30 p-3 sm:col-span-1">
+          <div className="col-span-2 flex flex-wrap items-center justify-between gap-1 rounded-lg border bg-muted/30 px-3 py-2 sm:col-span-1 sm:block sm:p-3">
             <p className="text-xs text-muted-foreground">Status Hari Ini</p>
-            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5 sm:mt-1">
               {!hasClockedIn ? (
                 <Badge variant="secondary">Belum Clock In</Badge>
               ) : hasClockedOut ? (
@@ -295,10 +295,12 @@ export function ClockInOutCard({
                       size="sm"
                       variant={active ? "default" : "outline"}
                       onClick={() => setModeKerja(opt.value)}
-                      className="h-10 px-2 text-xs sm:h-9 sm:px-3 sm:text-sm"
+                      aria-pressed={active}
+                      className="min-h-11 min-w-0 gap-1 px-1 text-xs sm:min-h-9 sm:px-3 sm:text-sm"
                     >
                       <Icon className="mr-1 h-3.5 w-3.5 shrink-0 sm:mr-1.5" />
-                      <span className="truncate">{opt.label}</span>
+                      <span className="sm:hidden">{opt.value === "wfo" ? "WFO" : opt.label}</span>
+                      <span className="hidden sm:inline">{opt.label}</span>
                     </Button>
                   );
                 })}
@@ -326,7 +328,7 @@ export function ClockInOutCard({
                   </span>
                 ) : (
                   <span className="text-muted-foreground">
-                    Lokasi GPS akan dicek otomatis saat absen (maks {status.config.radiusMeter} m)
+                    GPS dicek saat absen (radius maks. {status.config.radiusMeter} m)
                   </span>
                 )}
               </div>
@@ -334,7 +336,7 @@ export function ClockInOutCard({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 px-2 text-xs"
+                className="min-h-11 px-2 text-xs sm:min-h-7"
                 onClick={() => void requestLocation()}
                 disabled={locating}
               >
