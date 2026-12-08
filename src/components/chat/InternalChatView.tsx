@@ -524,7 +524,7 @@ export function InternalChatView({
                   type="button"
                   onClick={() => { setSelectedPeerId(c.id); setMobileThreadOpen(true); }}
                   className={cn(
-                    "w-full text-left px-3.5 py-3 transition-colors hover:bg-muted/50 flex items-center gap-3",
+                    "w-full text-left px-3.5 py-3 motion-safe:transition-colors hover:bg-muted/50 active:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring flex items-center gap-3",
                     active && "bg-primary/10",
                   )}
                 >
@@ -636,12 +636,17 @@ export function InternalChatView({
 
             <div ref={messageScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 md:p-4 space-y-2.5 bg-muted/15">
               {loadingThread ? (
-                <div className="flex h-full items-center justify-center text-muted-foreground text-sm gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Memuat pesan...
+                <div role="status" aria-label="Memuat pesan" className="space-y-4 py-3 motion-safe:animate-pulse">
+                  <span className="sr-only">Memuat pesan...</span>
+                  {[0, 1, 2, 3].map((index) => (
+                    <div key={index} aria-hidden="true" className={cn("w-2/3 space-y-2 rounded-2xl bg-muted p-3", index % 2 === 1 && "ml-auto bg-primary/10")}>
+                      <div className="h-3 w-4/5 rounded bg-foreground/10" />
+                      <div className="h-3 w-1/2 rounded bg-foreground/10" />
+                    </div>
+                  ))}
                 </div>
               ) : displayedMessages.length === 0 ? (
-                <div className="flex h-full flex-col items-center justify-center text-muted-foreground text-sm gap-2">
+                <div className="flex h-full flex-col items-center justify-center px-5 text-center text-muted-foreground text-sm gap-3">
                   <MessageSquare className="h-8 w-8 opacity-40" />
                   <p>
                     {msgSearch
@@ -1023,7 +1028,7 @@ export function InternalChatView({
             </div>
           </>
         ) : (
-          <div className="flex flex-1 flex-col items-center justify-center text-muted-foreground text-sm gap-2">
+          <div className="flex flex-1 flex-col items-center justify-center px-5 text-center text-muted-foreground text-sm gap-3">
             <MessageSquare className="h-10 w-10 opacity-40" />
             <p>Pilih anggota di sebelah kiri untuk mulai chat.</p>
           </div>
