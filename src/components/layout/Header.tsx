@@ -163,14 +163,14 @@ export function Header({
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 text-muted-foreground hover:text-foreground lg:hidden"
+            className="h-10 w-10 text-muted-foreground hover:text-foreground active:bg-muted lg:hidden"
             onClick={onOpenSearch}
             aria-label="Cari (Ctrl+K)"
             title="Cari (Ctrl+K)"
           >
             <Search className="h-4 w-4" />
           </Button>
-          <Button asChild variant="ghost" size="icon" className="relative h-8 w-8 text-muted-foreground hover:text-foreground lg:hidden">
+          <Button asChild variant="ghost" size="icon" className="relative h-10 w-10 text-muted-foreground hover:text-foreground active:bg-muted lg:hidden">
             <Link href="/chat" aria-label={unreadChatCount > 0 ? `Chat Internal, ${unreadChatCount} pesan belum dibaca` : "Buka Chat Internal"} aria-current={pathname === "/chat" ? "page" : undefined} title="Chat Internal">
               <MessageSquare className="h-4 w-4" />
               {unreadChatCount > 0 && (
