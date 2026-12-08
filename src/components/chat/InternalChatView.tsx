@@ -647,7 +647,7 @@ export function InternalChatView({
                   );
 
                   const actionButtons = (
-                    <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-0.5">
+                    <div className="opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100 transition-opacity flex items-center gap-0.5">
                       {!isMine &&
                         QUICK_REACTIONS.map((emoji) => (
                           <button
@@ -965,6 +965,8 @@ export function InternalChatView({
                     size="icon"
                     disabled={uploading || sending}
                     onClick={() => fileInputRef.current?.click()}
+                    aria-label="Lampirkan file"
+                    className="size-11 shrink-0 md:size-9"
                     title="Lampirkan file atau Ctrl+V screenshot (maks. 5 MB)"
                   >
                     {uploading ? (
@@ -976,14 +978,14 @@ export function InternalChatView({
                 )}
                 <Input
                   ref={textInputRef}
-                  className="min-w-0 flex-1"
+                  className="min-w-0 flex-1 text-base md:text-sm"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onPaste={handlePaste}
                   placeholder={
                     editingMsgId
                       ? "Edit pesan Anda..."
-                      : `Tulis pesan, Ctrl+V screenshot, atau ketik / untuk tautkan data...`
+                      : "Tulis pesan..."
                   }
                   disabled={sending}
                   maxLength={2000}
@@ -991,6 +993,8 @@ export function InternalChatView({
                 <Button
                   type="submit"
                   size="icon"
+                  aria-label="Kirim pesan"
+                  className="size-11 shrink-0 md:size-9"
                   disabled={sending || (!draft.trim() && !pendingAttachment)}
                 >
                   {sending ? (
