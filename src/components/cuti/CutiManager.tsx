@@ -33,6 +33,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import { MobileStatusBadge, type MobileStatusTone } from "@/components/ui/mobile-status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   getCutiSummaryCounts,
@@ -53,6 +54,8 @@ import { CutiForm } from "./CutiForm";
 import { CutiApproval } from "./CutiApproval";
 import { CutiApprovalCompact } from "./CutiApprovalTimeline";
 import { CutiDetailDialog } from "./CutiDetailDialog";
+
+const cutiStatusTones: Record<string, MobileStatusTone> = { draft: "draft", diajukan: "pending", disetujui: "success", ditolak: "rejected", dibatalkan: "cancelled" };
 
 type ActiveTab = "mine" | "approval" | "all" | "ajukan";
 
@@ -240,9 +243,9 @@ function CutiListTable({
                         ` — ${formatIsoDateShortId(row.tanggalSelesai)}`}
                     </p>
                   </div>
-                  <Badge className={STATUS_CUTI_BADGE[row.status] ?? ""}>
+                  <MobileStatusBadge tone={cutiStatusTones[row.status]}>
                     {STATUS_CUTI_LABEL[row.status] ?? row.status}
-                  </Badge>
+                  </MobileStatusBadge>
                 </div>
 
                 {row.alasan && (
