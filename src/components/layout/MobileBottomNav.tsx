@@ -3,9 +3,31 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarOff, Clock, Home, Timer } from "lucide-react";
+import type { SVGProps, JSX } from "react";
 import type { Capability } from "@/lib/rbac/capabilities";
 import { cn } from "@/lib/utils";
+
+type SignatureIconProps = SVGProps<SVGSVGElement>;
+
+function SignatureIcon({ children, ...props }: SignatureIconProps) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>{children}</svg>;
+}
+
+function Home(props: SignatureIconProps) {
+  return <SignatureIcon {...props}><path d="M3 10.5 12 3l9 7.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 19.5Z" fill="currentColor" fillOpacity=".13"/><path d="M9 21v-8h6v8" fill="currentColor" fillOpacity=".28"/><path d="m15 5.5 4 3.3" strokeWidth="2.5"/></SignatureIcon>;
+}
+
+function Clock(props: SignatureIconProps) {
+  return <SignatureIcon {...props}><rect x="3" y="2.5" width="18" height="19" rx="5" fill="currentColor" fillOpacity=".13"/><path d="M12 6v5l4 2"/><path d="m6.5 16 2.5 2.5 4-4" strokeWidth="2.2"/></SignatureIcon>;
+}
+
+function CalendarOff(props: SignatureIconProps) {
+  return <SignatureIcon {...props}><rect x="3" y="5" width="18" height="16" rx="4" fill="currentColor" fillOpacity=".13"/><path d="M7 3v4m10-4v4M3 10h18"/><path d="M10 14v3m4-3v3" strokeWidth="2.5"/></SignatureIcon>;
+}
+
+function Timer(props: SignatureIconProps) {
+  return <SignatureIcon {...props}><rect x="4" y="4" width="16" height="18" rx="4" fill="currentColor" fillOpacity=".13"/><rect x="8" y="2" width="8" height="5" rx="2" fill="currentColor" fillOpacity=".25"/><path d="m8 12 2 2 5-5M8 18h8"/></SignatureIcon>;
+}
 
 const shortcuts = [
   { href: "/dashboard", label: "Beranda", icon: Home },
@@ -25,7 +47,7 @@ const shortcuts = [
 ] satisfies {
   href: string;
   label: string;
-  icon: typeof Clock;
+  icon: (props: SignatureIconProps) => JSX.Element;
   capability?: Capability;
 }[];
 
@@ -84,7 +106,7 @@ export function MobileBottomNav({
           )}
         >
           <Icon
-            className={cn("size-5", active && "stroke-[2.25]")}
+            className={cn("size-6", active && "stroke-[2.1]")}
             aria-hidden="true"
           />
         </span>
