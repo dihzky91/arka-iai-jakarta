@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Briefcase,
   Building2,
@@ -81,6 +81,7 @@ export function ClockInOutCard({
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const [success, setSuccess] = useState<"in" | "out" | null>(null);
   useEffect(() => {
@@ -126,6 +127,7 @@ export function ClockInOutCard({
       }
       setLocating(true);
       setGpsError(null);
+      setCoords(null);
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const next = {
@@ -150,34 +152,39 @@ export function ClockInOutCard({
     });
   }, []);
 
-  if (!status) return null;
-
-  const rec = status.record;
+  const rec = status?.record;
   const hasClockedIn = Boolean(rec?.jamMasuk);
   const hasClockedOut = Boolean(rec?.jamPulang);
 
   // Use the same active location candidates as server validation, without a request.
-  const locations = [
-    { namaLokasi: status.config.namaLokasi, lat: status.config.officeLat, lng: status.config.officeLng, radiusMeter: status.config.radiusMeter },
-    ...status.config.locations.filter((loc) => loc.isActive),
-  ];
-  const evaluated = coords ? locations.map((loc) => ({
-    ...loc, distance: haversineDistanceMeters(coords.lat, coords.lng, loc.lat, loc.lng),
-  })).sort((a, b) => a.distance - b.distance) : [];
-  const matched = evaluated.find((loc) => loc.distance <= loc.radiusMeter);
-  const location = matched ?? evaluated[0];
+  const { matched, location } = useMemo(() => {
+    if (!coords || !status) return { matched: undefined, location: undefined };
+    const locations = [
+      { namaLokasi: status.config.namaLokasi, lat: status.config.officeLat, lng: status.config.officeLng, radiusMeter: status.config.radiusMeter },
+      ...(!hasClockedIn ? status.config.locations.filter((loc) => loc.isActive) : []),
+    ];
+    const evaluated = locations.map((loc) => ({
+      ...loc, distance: haversineDistanceMeters(coords.lat, coords.lng, loc.lat, loc.lng),
+    })).sort((a, b) => a.distance - b.distance);
+    const matched = evaluated.find((loc) => loc.distance <= loc.radiusMeter);
+    return { matched, location: matched ?? evaluated[0] };
+  }, [coords, status, hasClockedIn]);
+
+  if (!status) return null;
   const effectiveMode = hasClockedIn ? rec?.modeKerja : modeKerja;
   const start = rec?.jamMasuk ? Date.parse(rec.jamMasuk) : NaN;
   const end = rec?.jamPulang ? Date.parse(rec.jamPulang) : now;
   const elapsed = end !== null && Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
-  const shiftStart = Date.parse(status.tanggal + "T" + status.shift.jamMasuk + ":00+07:00");
-  const shiftEnd = Date.parse(status.tanggal + "T" + status.shift.jamPulang + ":00+07:00");
+  const shiftStart = Date.parse(status.tanggal + "T" + status.shift.jamMasuk.slice(0, 5) + ":00+07:00");
+  const shiftEnd = Date.parse(status.tanggal + "T" + status.shift.jamPulang.slice(0, 5) + ":00+07:00");
   const target = shiftEnd - shiftStart;
   const progress = elapsed !== null && target > 0 ? Math.min(100, Math.floor(elapsed / target * 100)) : null;
   const hour = Number(nowText.slice(0, 2));
   const greeting = hasClockedOut ? "Terima kasih atas kerja keras hari ini." : hasClockedIn ? "Semangat bekerja!" : nowText ? (hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 18 ? "Selamat sore" : "Selamat malam") + ", siap memulai aktivitas?" : "";
 
   const handleClockIn = async () => {
+    if (submittingRef.current || locating || success) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       let currentCoords = coords;
@@ -197,6 +204,7 @@ export function ClockInOutCard({
         return;
       }
 
+      setStatus((prev) => prev ? { ...prev, record: { id: res.data.id, jamMasuk: res.data.jamMasuk, jamPulang: null, status: res.data.status, modeKerja, keterlambatanMenit: res.data.keterlambatanMenit, jarakMasukMeter: res.data.jarakMeter, jarakPulangMeter: null, catatan: catatan.trim() || null } } : prev);
       showSuccess("in");
       toast.success(
         res.data.keterlambatanMenit > 0
@@ -209,11 +217,14 @@ export function ClockInOutCard({
     } catch {
       toast.error("Gagal melakukan Clock In.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleClockOut = async () => {
+    if (submittingRef.current || locating || success) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       let currentCoords = coords;
@@ -232,6 +243,7 @@ export function ClockInOutCard({
         return;
       }
 
+      setStatus((prev) => prev?.record ? { ...prev, record: { ...prev.record, jamPulang: res.data.jamPulang, jarakPulangMeter: res.data.jarakMeter } } : prev);
       showSuccess("out");
       toast.success("Clock Out berhasil! Terima kasih atas kerja keras hari ini.");
       setCatatan("");
@@ -240,6 +252,7 @@ export function ClockInOutCard({
     } catch {
       toast.error("Gagal melakukan Clock Out.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -320,6 +333,7 @@ export function ClockInOutCard({
                       size="sm"
                       variant={active ? "default" : "outline"}
                       onClick={() => setModeKerja(opt.value)}
+                      disabled={submitting || success !== null}
                       aria-pressed={active}
                       className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs"
                     >
@@ -348,7 +362,7 @@ export function ClockInOutCard({
                 size="sm"
                 className="min-h-11 px-2 text-xs sm:min-h-7"
                 onClick={() => void requestLocation()}
-                disabled={locating}
+                disabled={locating || submitting || success !== null}
               >
                 <RefreshCw
                   className={`mr-1 h-3 w-3 ${locating ? "animate-spin" : ""}`}
@@ -360,6 +374,8 @@ export function ClockInOutCard({
             {/* Input catatan + tombol aksi */}
             <div className="flex flex-col gap-2">
               <Input
+                aria-label="Catatan absensi"
+                disabled={submitting || success !== null}
                 value={catatan}
                 onChange={(e) => setCatatan(e.target.value)}
                 placeholder={
