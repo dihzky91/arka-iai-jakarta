@@ -20,7 +20,7 @@ const { mockDb, createChainableMock } = vi.hoisted(() => {
    * When awaited, it resolves to `resolvedValue`.
    */
   function createChainableMock(resolvedValue: unknown = []) {
-    const chain: Record<string, unknown> = {};
+    const chain: Record<PropertyKey, unknown> = {};
     const thenFn = (resolve: (v: unknown) => void) => resolve(resolvedValue);
     chain.then = thenFn;
     chain[Symbol.iterator] = function* () {

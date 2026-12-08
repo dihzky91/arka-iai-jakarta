@@ -1050,7 +1050,7 @@ export async function toggleUserStatus(data: ToggleUserStatusInput) {
   }
 
   const [target] = await db
-    .select({ id: users.id, namaLengkap: users.namaLengkap, role: users.role })
+    .select({ id: users.id, email: users.email, namaLengkap: users.namaLengkap, role: users.role, isSuperAdmin: users.isSuperAdmin })
     .from(users)
     .where(eq(users.id, parsed.userId));
 
@@ -1059,8 +1059,7 @@ export async function toggleUserStatus(data: ToggleUserStatusInput) {
   }
 
   // Cegah non-admin mengubah status admin
-  const sessionRole = (session.user as { role?: string }).role;
-  if (target.role === "admin" && sessionRole !== "admin") {
+  if ((target.isSuperAdmin || target.role === "admin") && session.user.isSuperAdmin !== true) {
     return { ok: false as const, error: "Tidak bisa mengubah status admin." };
   }
 
@@ -1084,10 +1083,19 @@ export async function toggleUserStatus(data: ToggleUserStatusInput) {
     }
   }
 
-  await db
-    .update(users)
-    .set({ isActive: parsed.isActive, updatedAt: new Date() })
-    .where(eq(users.id, parsed.userId));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({ isActive: parsed.isActive, updatedAt: new Date() })
+      .where(eq(users.id, parsed.userId));
+    if (!parsed.isActive) {
+      await tx.delete(sessionTable).where(eq(sessionTable.userId, parsed.userId));
+      await tx.update(userInvitations).set({ status: "cancelled" }).where(and(
+        sql`lower(${userInvitations.email}) = ${target.email.trim().toLowerCase()}`,
+        eq(userInvitations.status, "pending"),
+      ));
+    }
+  });
 
   const aksi = parsed.isActive ? "ACTIVATE_USER" : "DEACTIVATE_USER";
   await writeAuditLog({
@@ -1101,76 +1109,6 @@ export async function toggleUserStatus(data: ToggleUserStatusInput) {
   updateTag(RBAC_CACHE_TAG);
   revalidatePath("/pengaturan");
   revalidatePath("/pegawai");
-  return { ok: true as const };
-}
-
-// â”€â”€â”€ Activate Invited Account (dipanggil setelah user set password) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-// Tidak memerlukan session â€” dipanggil dari halaman reset-password.
-// Keamanan: validasi bahwa account password sudah bukan PENDING_INVITE lagi.
-
-export async function activateInvitedAccount(email: string) {
-  const normalizedEmail = email.trim().toLowerCase();
-  if (!normalizedEmail) return { ok: false as const, error: "Email tidak valid." };
-
-  // Cari user berdasarkan email (case-insensitive)
-  const [user] = await db
-    .select({ id: users.id, isActive: users.isActive })
-    .from(users)
-    .where(sql`lower(${users.email}) = ${normalizedEmail}`)
-    .limit(1);
-
-  if (!user) return { ok: false as const, error: "User tidak ditemukan." };
-
-  // Validasi: pastikan account password sudah bukan placeholder
-  const [acc] = await db
-    .select({ password: account.password })
-    .from(account)
-    .where(
-      and(
-        eq(account.userId, user.id),
-        eq(account.providerId, "credential"),
-      ),
-    )
-    .limit(1);
-
-  if (!acc || acc.password === PENDING_INVITE_PASSWORD) {
-    return { ok: false as const, error: "Akun belum diaktivasi — password belum diset." };
-  }
-
-  // Aktivasi user
-  const now = new Date();
-  await db
-    .update(users)
-    .set({ isActive: true, activatedAt: now, emailVerified: true, updatedAt: now })
-    .where(eq(users.id, user.id));
-
-  // Mark invitation(s) sebagai accepted
-  const pendingInvites = await db
-    .select({ id: userInvitations.id })
-    .from(userInvitations)
-    .where(
-      and(
-        sql`lower(${userInvitations.email}) = ${normalizedEmail}`,
-        eq(userInvitations.status, "pending"),
-      ),
-    );
-
-  for (const inv of pendingInvites) {
-    await db
-      .update(userInvitations)
-      .set({ status: "accepted", usedAt: now })
-      .where(eq(userInvitations.id, inv.id));
-  }
-
-  // Audit log (system-initiated)
-  await writeAuditLog({
-    userId: user.id,
-    aksi: "ACCOUNT_ACTIVATED",
-    entitasType: "users",
-    entitasId: user.id,
-    detail: { email, activatedAt: now.toISOString() },
-  });
-
   return { ok: true as const };
 }
 

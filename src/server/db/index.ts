@@ -42,3 +42,4 @@ pool.on("error", (error) => {
 export const db = drizzle(pool, { schema });
 export { schema };
 export type DB = typeof db;
+export type DBTransaction = Parameters<Parameters<DB["transaction"]>[0]>[0];

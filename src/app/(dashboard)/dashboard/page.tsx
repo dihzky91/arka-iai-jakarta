@@ -25,9 +25,9 @@ export default async function DashboardPage() {
     !isSuperAdmin && capabilities.includes("projects:view");
 
   const [data, projectData, preferences, clockStatus] = await Promise.all([
-    getRoleDashboardData(capabilities, isSuperAdmin, userId),
+    getRoleDashboardData(),
     isProjectCentric && userId
-      ? getProjectCentricData(userId)
+      ? getProjectCentricData()
       : Promise.resolve(null),
     getUserDashboardPreferences(),
     userId ? getTodayClockStatus() : Promise.resolve(null),

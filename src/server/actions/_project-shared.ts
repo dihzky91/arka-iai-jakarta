@@ -14,8 +14,8 @@ import {
   users,
   type SemnasProjectSnapshot,
 } from "@/server/db/schema";
-import { createNotification } from "@/server/actions/notifications";
-import { checkNotificationPreference } from "@/server/actions/notificationPreferences";
+import { createNotification } from "@/server/lib/notifications";
+import { checkNotificationPreference } from "@/server/lib/notification-preferences";
 import { sanitizeAnnouncementHtml } from "@/lib/html/announcementHtml";
 import { requireSession } from "@/server/actions/auth";
 import { calculateSKP } from "@/lib/skp-calculator";

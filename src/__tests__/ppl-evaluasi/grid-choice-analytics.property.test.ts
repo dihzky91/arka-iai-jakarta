@@ -84,7 +84,7 @@ const optionsArb = fc
  */
 function radioResponsesArb(options: string[]) {
   return fc.array(
-    fc.integer({ min: 0, max: options.length - 1 }).map((idx) => [options[idx]]),
+    fc.constantFrom(...options).map((option) => [option]),
     { minLength: 1, maxLength: 50 },
   );
 }
@@ -126,8 +126,7 @@ describe("Property 11: Grid Field Per-Row Analytics", () => {
         ({ config, responses }) => {
           const result = computeGridAnalytics(responses, config);
 
-          for (let i = 0; i < config.rows.length; i++) {
-            const rowLabel = config.rows[i];
+          for (const [i, rowLabel] of config.rows.entries()) {
             const rowValues: number[] = [];
             for (const response of responses) {
               const value = response[rowLabel];
@@ -143,7 +142,7 @@ describe("Property 11: Grid Field Per-Row Analytics", () => {
                   ) / 100
                 : 0;
 
-            expect(result.rows[i].mean).toBe(expectedMean);
+            expect(result.rows[i]?.mean).toBe(expectedMean);
           }
         },
       ),
@@ -160,32 +159,11 @@ describe("Property 11: Grid Field Per-Row Analytics", () => {
         ({ config, responses }) => {
           const result = computeGridAnalytics(responses, config);
 
-          for (let i = 0; i < config.rows.length; i++) {
-            const rowLabel = config.rows[i];
-            const distribution = result.rows[i].distribution;
-
-            // All column labels should be present in distribution
-            for (const col of config.columns) {
-              expect(col in distribution).toBe(true);
-            }
-
-            // Verify counts match actual selections
-            const expectedCounts: Record<string, number> = {};
-            for (const col of config.columns) {
-              expectedCounts[col] = 0;
-            }
-            for (const response of responses) {
-              const value = response[rowLabel];
-              if (value !== undefined && value !== null) {
-                const colLabel = config.columns[value];
-                if (colLabel !== undefined) {
-                  expectedCounts[colLabel]++;
-                }
-              }
-            }
-
-            for (const col of config.columns) {
-              expect(distribution[col]).toBe(expectedCounts[col]);
+          for (const [i, rowLabel] of config.rows.entries()) {
+            const distribution = result.rows[i]?.distribution;
+            for (const [columnIndex, columnLabel] of config.columns.entries()) {
+              const expected = responses.filter((response) => response[rowLabel] === columnIndex).length;
+              expect(distribution?.[columnLabel]).toBe(expected);
             }
           }
         },
@@ -235,6 +213,12 @@ describe("Property 11: Grid Field Per-Row Analytics", () => {
 // ─── PROPERTY 12: CHOICE FIELD FREQUENCY DISTRIBUTION ────────────────────────
 
 describe("Property 12: Choice Field Frequency Distribution", () => {
+  it.each([false, true])("counts option labels inherited by plain objects (multi=%s)", (isMulti) => {
+    const options = ["__proto__", "constructor"];
+    const result = computeChoiceAnalytics([["__proto__"], ["constructor"]], options, isMulti);
+    expect(result.options.map(({ count }) => count)).toEqual([1, 1]);
+  });
+
   it("radio/select: all percentages sum to 100% within rounding tolerance", () => {
     fc.assert(
       fc.property(
@@ -265,21 +249,9 @@ describe("Property 12: Choice Field Frequency Distribution", () => {
         ({ options, responses }) => {
           const result = computeChoiceAnalytics(responses, options, false);
 
-          // Manually count occurrences
-          const expectedCounts: Record<string, number> = {};
-          for (const opt of options) {
-            expectedCounts[opt] = 0;
-          }
-          for (const response of responses) {
-            for (const selected of response) {
-              if (selected in expectedCounts) {
-                expectedCounts[selected]++;
-              }
-            }
-          }
-
-          for (const optResult of result.options) {
-            expect(optResult.count).toBe(expectedCounts[optResult.label]);
+          for (const option of result.options) {
+            const expected = responses.flat().filter((selection) => selection === option.label).length;
+            expect(option.count).toBe(expected);
           }
         },
       ),
@@ -341,21 +313,9 @@ describe("Property 12: Choice Field Frequency Distribution", () => {
         ({ options, responses }) => {
           const result = computeChoiceAnalytics(responses, options, true);
 
-          // Manually count occurrences
-          const expectedCounts: Record<string, number> = {};
-          for (const opt of options) {
-            expectedCounts[opt] = 0;
-          }
-          for (const response of responses) {
-            for (const selected of response) {
-              if (selected in expectedCounts) {
-                expectedCounts[selected]++;
-              }
-            }
-          }
-
-          for (const optResult of result.options) {
-            expect(optResult.count).toBe(expectedCounts[optResult.label]);
+          for (const option of result.options) {
+            const expected = responses.flat().filter((selection) => selection === option.label).length;
+            expect(option.count).toBe(expected);
           }
         },
       ),

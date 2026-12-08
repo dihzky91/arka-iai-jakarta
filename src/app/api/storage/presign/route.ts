@@ -7,6 +7,7 @@ import { parseStorageProviderKind } from "@/lib/storage";
 import { HostedStorageProvider } from "@/lib/storage/providers/hosted";
 import { parseHybridCloudinaryFolders } from "@/lib/storage/providers/hybrid";
 import { getAllowedMimeTypes, sanitizePathSegment } from "@/lib/storage/utils";
+import { CUTI_ATTACHMENT_MAX_BYTES, CUTI_ATTACHMENT_MIME_TYPES, cutiAttachmentFolder } from "@/server/lib/cuti-access";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 
 export const runtime = "nodejs";
@@ -72,6 +73,10 @@ export async function POST(request: NextRequest) {
 
     const safeFolder = sanitizePathSegment(parsed.data.folder);
     const topFolder = safeFolder.split("/")[0]?.toLowerCase() ?? "";
+    const isCutiAttachment = topFolder === "cuti-lampiran";
+    if (isCutiAttachment && safeFolder !== cutiAttachmentFolder(session.user.id)) {
+      return NextResponse.json({ ok: false, error: "Forbidden" }, { status: 403 });
+    }
     const requiredCaps = UPLOAD_FOLDER_CAPABILITIES[topFolder];
     if (!requiredCaps) {
       return NextResponse.json(
@@ -92,9 +97,11 @@ export async function POST(request: NextRequest) {
       .trim()
       .toLowerCase();
     const allowedMimes =
-      topFolder === "projects"
-        ? PROJECT_EXTRA_MIME_TYPES
-        : new Set(getAllowedMimeTypes());
+      isCutiAttachment
+        ? CUTI_ATTACHMENT_MIME_TYPES
+        : topFolder === "projects"
+          ? PROJECT_EXTRA_MIME_TYPES
+          : new Set(getAllowedMimeTypes());
 
     if (!allowedMimes.has(declaredMime)) {
       return NextResponse.json(
@@ -107,11 +114,14 @@ export async function POST(request: NextRequest) {
       topFolder === "projects"
         ? Math.max(env.STORAGE_MAX_FILE_MB || 10, 20)
         : Math.max(1, env.STORAGE_MAX_FILE_MB || 10);
-    const maxBytes = maxMb * 1024 * 1024;
+    const defaultMaxBytes = maxMb * 1024 * 1024;
+    const maxBytes = isCutiAttachment
+      ? Math.min(defaultMaxBytes, CUTI_ATTACHMENT_MAX_BYTES)
+      : defaultMaxBytes;
 
     if (parsed.data.size > maxBytes) {
       return NextResponse.json(
-        { ok: false, error: `Ukuran file melebihi batas ${maxMb} MB.` },
+        { ok: false, error: `Ukuran file melebihi batas ${maxBytes / (1024 * 1024)} MB.` },
         { status: 413 },
       );
     }
@@ -139,6 +149,7 @@ export async function POST(request: NextRequest) {
       mode: "direct" as const,
       ticket: {
         ...ticket,
+        url: isCutiAttachment ? `/api/files/${ticket.key}` : ticket.url,
         contentType: declaredMime,
       },
     });

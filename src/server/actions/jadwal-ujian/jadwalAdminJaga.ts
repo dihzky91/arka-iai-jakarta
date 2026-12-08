@@ -15,7 +15,7 @@ import {
   syncJadwalAdminJagaEvent,
   removeJadwalAdminJagaEvent,
 } from "@/server/actions/calendar";
-import { notifyPenugasanPengawas } from "@/server/actions/notifications";
+import { notifyPenugasanPengawas } from "@/server/lib/notifications";
 import {
   jadwalAdminJagaCreateSchema,
   jadwalAdminJagaUpdateSchema,

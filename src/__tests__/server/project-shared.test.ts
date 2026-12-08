@@ -17,11 +17,11 @@ vi.mock("@/server/db/schema", () => ({
   users: {},
 }));
 
-vi.mock("@/server/actions/notifications", () => ({
+vi.mock("@/server/lib/notifications", () => ({
   createNotification: vi.fn(),
 }));
 
-vi.mock("@/server/actions/notificationPreferences", () => ({
+vi.mock("@/server/lib/notification-preferences", () => ({
   checkNotificationPreference: vi.fn(),
 }));
 

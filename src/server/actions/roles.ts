@@ -389,49 +389,51 @@ export async function updateUserAccess(data: UpdateUserAccessInput) {
     roleKode = role.kode;
   }
 
-  await db
-    .update(users)
-    .set({
-      isSuperAdmin: parsed.isSuperAdmin,
-      roleId: parsed.isSuperAdmin ? null : parsed.roleId,
-      role: parsed.isSuperAdmin ? "admin" : legacyRoleFromKode(roleKode ?? "staff"),
-      divisiId: parsed.divisiId,
-      updatedAt: new Date(),
-    })
-    .where(eq(users.id, parsed.userId));
-
   const cleanExtraRoleIds = parsed.isSuperAdmin
     ? []
     : Array.from(
         new Set(parsed.extraRoleIds.filter((id) => id !== parsed.roleId)),
       );
 
-  await db.delete(userRoles).where(eq(userRoles.userId, parsed.userId));
-  if (cleanExtraRoleIds.length > 0) {
-    await db.insert(userRoles).values(
-      cleanExtraRoleIds.map((roleId) => ({
-        userId: parsed.userId,
-        roleId,
-      })),
-    );
-  }
+  await db.transaction(async (tx) => {
+    await tx
+      .update(users)
+      .set({
+        isSuperAdmin: parsed.isSuperAdmin,
+        roleId: parsed.isSuperAdmin ? null : parsed.roleId,
+        role: parsed.isSuperAdmin ? "admin" : legacyRoleFromKode(roleKode ?? "staff"),
+        divisiId: parsed.divisiId,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, parsed.userId));
 
-  await db
-    .delete(userCapabilityOverrides)
-    .where(eq(userCapabilityOverrides.userId, parsed.userId));
-  if (!parsed.isSuperAdmin && parsed.capabilityOverrides.length > 0) {
-    const deduped = new Map<string, "grant" | "revoke">();
-    for (const item of parsed.capabilityOverrides) {
-      deduped.set(item.capability, item.effect);
+    await tx.delete(userRoles).where(eq(userRoles.userId, parsed.userId));
+    if (cleanExtraRoleIds.length > 0) {
+      await tx.insert(userRoles).values(
+        cleanExtraRoleIds.map((roleId) => ({
+          userId: parsed.userId,
+          roleId,
+        })),
+      );
     }
-    await db.insert(userCapabilityOverrides).values(
-      Array.from(deduped.entries()).map(([capability, effect]) => ({
-        userId: parsed.userId,
-        capability,
-        effect,
-      })),
-    );
-  }
+
+    await tx
+      .delete(userCapabilityOverrides)
+      .where(eq(userCapabilityOverrides.userId, parsed.userId));
+    if (!parsed.isSuperAdmin && parsed.capabilityOverrides.length > 0) {
+      const deduped = new Map<string, "grant" | "revoke">();
+      for (const item of parsed.capabilityOverrides) {
+        deduped.set(item.capability, item.effect);
+      }
+      await tx.insert(userCapabilityOverrides).values(
+        Array.from(deduped.entries()).map(([capability, effect]) => ({
+          userId: parsed.userId,
+          capability,
+          effect,
+        })),
+      );
+    }
+  });
 
   await writeAuditLog({
     userId: session.user.id,

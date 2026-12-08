@@ -43,73 +43,75 @@ export async function addHonorariumDeduction(
   const session = await requirePermission("honorarium", "submit");
   const parsed = addDeductionSchema.parse(data);
 
-  const [batch] = await db
-    .select({ status: honorariumBatches.status })
-    .from(honorariumBatches)
-    .where(eq(honorariumBatches.id, parsed.batchId))
-    .limit(1);
-
-  if (!batch) throw new Error("Batch tidak ditemukan.");
-  if (batch.status !== "draft")
-    throw new Error("Potongan hanya bisa ditambahkan saat batch status draft.");
-
-  const [grossRow] = await db
-    .select({
-      gross: sql<string>`COALESCE(SUM(${honorariumItems.amount}), 0)::text`,
-    })
-    .from(honorariumItems)
-    .where(
-      and(
-        eq(honorariumItems.batchId, parsed.batchId),
-        eq(honorariumItems.paidInstructorId, parsed.instructorId),
-      ),
-    );
-  const [existingRow] = await db
-    .select({
-      total: sql<string>`COALESCE(SUM(${honorariumDeductions.amount}), 0)::text`,
-    })
-    .from(honorariumDeductions)
-    .where(
-      and(
-        eq(honorariumDeductions.batchId, parsed.batchId),
-        eq(honorariumDeductions.instructorId, parsed.instructorId),
-      ),
-    );
-
-  const gross = toNumber(grossRow?.gross);
-  const existingTotal = toNumber(existingRow?.total);
-  if (gross <= 0) {
-    throw new Error("Instruktur ini tidak memiliki item honorarium pada batch.");
-  }
-  if (existingTotal + parsed.amount > gross) {
-    throw new Error(
-      `Total potongan melebihi honor bruto instruktur (${formatCurrency(
-        gross,
-      )}).`,
-    );
-  }
-
   const id = nanoid();
-  await db.insert(honorariumDeductions).values({
-    id,
-    batchId: parsed.batchId,
-    instructorId: parsed.instructorId,
-    deductionType: parsed.deductionType,
-    description: parsed.description,
-    amount: parsed.amount.toFixed(2),
-  });
+  await db.transaction(async (tx) => {
+    const [batch] = await tx
+      .select({ status: honorariumBatches.status })
+      .from(honorariumBatches)
+      .where(eq(honorariumBatches.id, parsed.batchId))
+      .for("update");
 
-  await db.insert(honorariumAuditLogs).values({
-    id: nanoid(),
-    batchId: parsed.batchId,
-    actorId: session.user.id,
-    action: "deduction_added",
-    payload: {
-      deductionId: id,
+    if (!batch) throw new Error("Batch tidak ditemukan.");
+    if (batch.status !== "draft")
+      throw new Error("Potongan hanya bisa ditambahkan saat batch status draft.");
+
+    const [grossRow] = await tx
+      .select({
+        gross: sql<string>`COALESCE(SUM(${honorariumItems.amount}), 0)::text`,
+      })
+      .from(honorariumItems)
+      .where(
+        and(
+          eq(honorariumItems.batchId, parsed.batchId),
+          eq(honorariumItems.paidInstructorId, parsed.instructorId),
+        ),
+      );
+    const [existingRow] = await tx
+      .select({
+        total: sql<string>`COALESCE(SUM(${honorariumDeductions.amount}), 0)::text`,
+      })
+      .from(honorariumDeductions)
+      .where(
+        and(
+          eq(honorariumDeductions.batchId, parsed.batchId),
+          eq(honorariumDeductions.instructorId, parsed.instructorId),
+        ),
+      );
+
+    const gross = toNumber(grossRow?.gross);
+    const existingTotal = toNumber(existingRow?.total);
+    if (gross <= 0) {
+      throw new Error("Instruktur ini tidak memiliki item honorarium pada batch.");
+    }
+    if (existingTotal + parsed.amount > gross) {
+      throw new Error(
+        `Total potongan melebihi honor bruto instruktur (${formatCurrency(
+          gross,
+        )}).`,
+      );
+    }
+
+    await tx.insert(honorariumDeductions).values({
+      id,
+      batchId: parsed.batchId,
       instructorId: parsed.instructorId,
-      type: parsed.deductionType,
-      amount: parsed.amount,
-    },
+      deductionType: parsed.deductionType,
+      description: parsed.description,
+      amount: parsed.amount.toFixed(2),
+    });
+
+    await tx.insert(honorariumAuditLogs).values({
+      id: nanoid(),
+      batchId: parsed.batchId,
+      actorId: session.user.id,
+      action: "deduction_added",
+      payload: {
+        deductionId: id,
+        instructorId: parsed.instructorId,
+        type: parsed.deductionType,
+        amount: parsed.amount,
+      },
+    });
   });
 
   revalidatePath(`/keuangan/honorarium/pengajuan/${parsed.batchId}`);
@@ -122,39 +124,44 @@ export async function removeHonorariumDeduction(
   const session = await requirePermission("honorarium", "submit");
   const parsed = removeDeductionSchema.parse(data);
 
-  const [deduction] = await db
-    .select({
-      id: honorariumDeductions.id,
-      batchId: honorariumDeductions.batchId,
-    })
-    .from(honorariumDeductions)
-    .where(eq(honorariumDeductions.id, parsed.deductionId))
-    .limit(1);
+  const batchId = await db.transaction(async (tx) => {
+    const [deduction] = await tx
+      .select({
+        id: honorariumDeductions.id,
+        batchId: honorariumDeductions.batchId,
+      })
+      .from(honorariumDeductions)
+      .where(eq(honorariumDeductions.id, parsed.deductionId))
+      .limit(1);
 
-  if (!deduction) throw new Error("Potongan tidak ditemukan.");
+    if (!deduction) throw new Error("Potongan tidak ditemukan.");
 
-  const [batch] = await db
-    .select({ status: honorariumBatches.status })
-    .from(honorariumBatches)
-    .where(eq(honorariumBatches.id, deduction.batchId))
-    .limit(1);
+    const [batch] = await tx
+      .select({ status: honorariumBatches.status })
+      .from(honorariumBatches)
+      .where(eq(honorariumBatches.id, deduction.batchId))
+      .for("update");
 
-  if (!batch || batch.status !== "draft")
-    throw new Error("Potongan hanya bisa dihapus saat batch status draft.");
+    if (!batch || batch.status !== "draft")
+      throw new Error("Potongan hanya bisa dihapus saat batch status draft.");
 
-  await db
-    .delete(honorariumDeductions)
-    .where(eq(honorariumDeductions.id, parsed.deductionId));
+    const [removed] = await tx
+      .delete(honorariumDeductions)
+      .where(eq(honorariumDeductions.id, parsed.deductionId))
+      .returning({ id: honorariumDeductions.id });
+    if (!removed) throw new Error("Potongan tidak ditemukan.");
 
-  await db.insert(honorariumAuditLogs).values({
-    id: nanoid(),
-    batchId: deduction.batchId,
-    actorId: session.user.id,
-    action: "deduction_removed",
-    payload: { deductionId: parsed.deductionId },
+    await tx.insert(honorariumAuditLogs).values({
+      id: nanoid(),
+      batchId: deduction.batchId,
+      actorId: session.user.id,
+      action: "deduction_removed",
+      payload: { deductionId: parsed.deductionId },
+    });
+    return deduction.batchId;
   });
 
-  revalidatePath(`/keuangan/honorarium/pengajuan/${deduction.batchId}`);
+  revalidatePath(`/keuangan/honorarium/pengajuan/${batchId}`);
   return { ok: true as const };
 }
 

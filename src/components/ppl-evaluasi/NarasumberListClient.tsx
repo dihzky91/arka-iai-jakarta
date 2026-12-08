@@ -74,7 +74,7 @@ const KATEGORI_PPL_OPTIONS: KategoriPpl[] = [
 const narasumberFormSchema = z.object({
   nama: z.string().min(1, "Nama wajib diisi").max(200, "Nama maksimal 200 karakter"),
   email: z.string().email("Format email tidak valid").max(150, "Email maksimal 150 karakter"),
-  noTelepon: z.string().max(30, "No. telepon maksimal 30 karakter").regex(/^[0-9+\-]*$/, "Hanya angka, +, dan - yang diperbolehkan").optional().or(z.literal("")),
+  noTelepon: z.string().max(30, "No. telepon maksimal 30 karakter").regex(/^[0-9+-]*$/, "Hanya angka, +, dan - yang diperbolehkan").optional().or(z.literal("")),
   feePerSkp: z.coerce.number().int("Fee harus bilangan bulat").min(0, "Fee minimal 0").max(99_999_999, "Fee maksimal 99.999.999"),
   expertise: z.array(z.string()).optional(),
 });

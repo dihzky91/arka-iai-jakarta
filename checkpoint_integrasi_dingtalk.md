@@ -1,5 +1,7 @@
 # Checkpoint: Integrasi DingTalk Attendance
 
+> **Arsip.** Integrasi DingTalk telah dihentikan. Login, absensi, dan cuti menggunakan fitur ARKA.
+
 Terakhir diupdate: 2026-05-06
 
 ## Status

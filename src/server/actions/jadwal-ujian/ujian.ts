@@ -9,7 +9,7 @@ import { nanoid } from "nanoid";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import { getEffectivePengawasInfoMap } from "@/server/lib/pengawas-name";
-import { notifyPenugasanPengawas } from "@/server/actions/notifications";
+import { notifyPenugasanPengawas } from "@/server/lib/notifications";
 import {
   jadwalUjian,
   kelasUjian,

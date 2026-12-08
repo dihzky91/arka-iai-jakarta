@@ -8,6 +8,7 @@ import { writeAuditLog } from "@/server/lib/audit";
 import {
   users,
   account,
+  session as sessionTable,
   pegawaiBiodata,
   pegawaiKeluarga,
   pegawaiKelengkapan,
@@ -43,7 +44,7 @@ import {
   integritasSchema,
   kelengkapanSchema,
 } from "@/lib/validators/pegawai.schema";
-import { requirePermission, requireSession, getCurrentUserAccess } from "./auth";
+import { requireCapability, requirePermission, requireSession, getCurrentUserAccess } from "./auth";
 import { inviteUser } from "./invitations";
 
 /**
@@ -283,6 +284,12 @@ const PENDING_INVITE_PASSWORD = "PENDING_INVITE";
 export async function createPegawai(data: unknown) {
   const parsed = pegawaiCreateSchema.parse(data);
   const session = await requirePermission("pegawai", "create");
+  if (!parsed.roleId && parsed.role !== "staff") {
+    await requireCapability("users:manage");
+    if (parsed.role === "admin" && session.user.isSuperAdmin !== true) {
+      return { ok: false as const, error: "Hanya super admin yang dapat menetapkan role admin." };
+    }
+  }
 
   // Pastikan email belum dipakai (selain unique constraint DB).
   const existing = await db
@@ -409,13 +416,32 @@ export async function updatePegawai(data: unknown) {
   const session = await requirePermission("pegawai", "update");
 
   const [existing] = await db
-    .select({ id: users.id, email: users.email })
+    .select({
+      id: users.id,
+      email: users.email,
+      role: users.role,
+      isSuperAdmin: users.isSuperAdmin,
+      isActive: users.isActive,
+    })
     .from(users)
     .where(eq(users.id, parsed.id))
     .limit(1);
 
   if (!existing) {
     return { ok: false as const, error: "Pegawai tidak ditemukan." };
+  }
+
+  if (parsed.role !== existing.role) {
+    await requireCapability("users:manage");
+  }
+  const editingAdminAccess =
+    (parsed.role !== existing.role && (parsed.role === "admin" || existing.role === "admin")) ||
+    (parsed.isActive === false && (existing.isSuperAdmin || existing.role === "admin"));
+  if (editingAdminAccess && session.user.isSuperAdmin !== true) {
+    return { ok: false as const, error: "Hanya super admin yang dapat mengubah akses admin." };
+  }
+  if (parsed.isActive === false && existing.id === session.user.id) {
+    return { ok: false as const, error: "Anda tidak dapat menonaktifkan akun sendiri." };
   }
 
   const normalizedEmail = parsed.email.trim().toLowerCase();
@@ -455,6 +481,16 @@ export async function updatePegawai(data: unknown) {
         })
         .where(eq(users.id, parsed.id))
         .returning();
+
+      if (updated?.isActive === false) {
+        await tx.delete(sessionTable).where(eq(sessionTable.userId, updated.id));
+        if (existing.isActive !== false) {
+          await tx.update(userInvitations).set({ status: "cancelled" }).where(and(
+            sql`lower(${userInvitations.email}) = ${oldEmailLower}`,
+            eq(userInvitations.status, "pending"),
+          ));
+        }
+      }
 
       if (oldEmailLower !== normalizedEmail) {
         await tx

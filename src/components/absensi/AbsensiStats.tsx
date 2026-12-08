@@ -13,11 +13,11 @@ import {
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { AbsensiStats } from "@/server/actions/absensi";
+import type { AbsensiStats as AbsensiStatsData } from "@/server/actions/absensi";
 
 export function AbsensiStats({ refreshKey = 0 }: { refreshKey?: number }) {
   const [month, setMonth] = useState(new Date());
-  const [stats, setStats] = useState<AbsensiStats | null>(null);
+  const [stats, setStats] = useState<AbsensiStatsData | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchStats = useCallback(async () => {
@@ -31,7 +31,7 @@ export function AbsensiStats({ refreshKey = 0 }: { refreshKey?: number }) {
       });
       const response = await fetch(`/api/absensi/stats?${params.toString()}`);
       const res = (await response.json()) as
-        | { ok: true; data: AbsensiStats }
+        | { ok: true; data: AbsensiStatsData }
         | { ok: false; error: string };
       setStats(response.ok && res.ok ? res.data : null);
     } finally {

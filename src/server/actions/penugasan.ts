@@ -26,7 +26,7 @@ import {
   requireAnyCapability,
   requireSession,
 } from "@/server/actions/auth";
-import { notifyPengajuanPenugasan } from "@/server/actions/notifications";
+import { notifyPengajuanPenugasan } from "@/server/lib/notifications";
 import { writeAuditLog } from "@/server/lib/audit";
 import { calculateOvertimeMinutes } from "@/lib/absensi-utils";
 

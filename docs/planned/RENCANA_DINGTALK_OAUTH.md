@@ -1,5 +1,7 @@
 # Rencana: DingTalk OAuth Login (Fitur 2)
 
+> **Arsip.** Integrasi DingTalk telah dihentikan. Login, absensi, dan cuti menggunakan fitur ARKA.
+
 **Status:** Belum diimplementasi  
 **Prioritas:** High — menyelesaikan loop user onboarding tanpa manual input  
 **Dependency:** Fitur 1 (sync absensi tanpa akun ARKA) ✅ selesai

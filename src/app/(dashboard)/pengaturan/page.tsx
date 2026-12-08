@@ -13,7 +13,6 @@ import { parseStorageProviderKind } from "@/lib/storage";
 import { parseHybridCloudinaryFolders } from "@/lib/storage/providers/hybrid";
 import { ManajemenUserCard } from "@/components/pengaturan/ManajemenUserCard";
 import { RoleManagementCard } from "@/components/pengaturan/RoleManagementCard";
-import { DingtalkConfigCard } from "@/components/pengaturan/DingtalkConfigCard";
 import { DivisiManager } from "@/components/divisi/DivisiManager";
 import { PejabatManager } from "@/components/pejabat/PejabatManager";
 import { PengaturanTabs } from "@/components/pengaturan/PengaturanTabs";
@@ -33,11 +32,6 @@ import {
   listRoleManagementRows,
   listRoleOptions,
 } from "@/server/actions/roles";
-import {
-  getDingtalkConfig,
-  getDingtalkSyncStatus,
-  getDingtalkUserMappings,
-} from "@/server/actions/dingtalk/config";
 import { listPejabat, type PejabatRow } from "@/server/actions/pejabat";
 import { listPegawaiReference } from "@/server/actions/pegawai";
 import { listWhatsappMessageTemplates } from "@/server/actions/jadwal-otomatis/whatsapp";
@@ -84,18 +78,11 @@ export default async function PengaturanPage() {
     ReturnType<typeof listCapabilityMetadata>
   > | null = null;
 
-  let dingtalkConfig: Awaited<ReturnType<typeof getDingtalkConfig>> | null = null;
-  let dingtalkSyncStatus: Awaited<
-    ReturnType<typeof getDingtalkSyncStatus>
-  > | null = null;
-  let dingtalkMappings: Awaited<ReturnType<typeof getDingtalkUserMappings>>["data"] = [];
-
   const [
     usersBundle,
     divisiData,
     rolesBundle,
     pejabatBundle,
-    dingtalkBundle,
   ] = await Promise.all([
     canManageUsers
       ? Promise.all([
@@ -111,13 +98,6 @@ export default async function PengaturanPage() {
     canViewPejabat
       ? Promise.all([listPejabat(), listPegawaiReference()])
       : Promise.resolve(null),
-    canManagePengaturan
-      ? Promise.all([
-          getDingtalkConfig(),
-          getDingtalkSyncStatus(),
-          getDingtalkUserMappings().then((r) => r.data),
-        ])
-      : Promise.resolve(null),
   ]);
 
   if (usersBundle) {
@@ -132,9 +112,6 @@ export default async function PengaturanPage() {
   }
   if (pejabatBundle) {
     [pejabatRows, pegawaiRef] = pejabatBundle;
-  }
-  if (dingtalkBundle) {
-    [dingtalkConfig, dingtalkSyncStatus, dingtalkMappings] = dingtalkBundle;
   }
 
   const storageProvider: SystemEnvStatus["storageProvider"] =
@@ -213,15 +190,6 @@ export default async function PengaturanPage() {
               roles={roleRows}
               capabilityGroups={capabilityMetadata.groups}
               capabilityLabels={capabilityMetadata.labels}
-            />
-          ) : undefined
-        }
-        dingtalk={
-          canManagePengaturan ? (
-            <DingtalkConfigCard
-              initialConfig={dingtalkConfig?.data ?? null}
-              initialSyncStatus={dingtalkSyncStatus?.data ?? null}
-              initialMappings={dingtalkMappings}
             />
           ) : undefined
         }

@@ -14,8 +14,7 @@ import {
 } from "@/lib/validators/disposisi.schema";
 import { requirePermission, requireSession } from "./auth";
 import { sendTemplatedEmail } from "@/lib/email/template-engine";
-import { markSuratMasukDiproses } from "./suratMasuk";
-import { notifyDisposisiBaru, notifyDisposisiDeadline } from "./notifications";
+import { notifyDisposisiBaru } from "@/server/lib/notifications";
 import { syncDisposisiDeadline } from "./calendar";
 
 export type DisposisiRecipientOption = {
@@ -184,7 +183,10 @@ export async function createDisposisi(data: unknown) {
     })
     .returning();
 
-  await markSuratMasukDiproses([parsed.suratMasukId]);
+  await db
+    .update(suratMasuk)
+    .set({ status: "diproses", updatedAt: new Date() })
+    .where(and(eq(suratMasuk.id, parsed.suratMasukId), eq(suratMasuk.status, "diterima")));
 
   const [[penerima], [surat], [pengirim]] = await Promise.all([
     db.select().from(users).where(eq(users.id, parsed.kepadaUserId)),

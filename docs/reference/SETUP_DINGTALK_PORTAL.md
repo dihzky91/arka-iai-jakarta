@@ -1,5 +1,7 @@
 # Panduan Setup DingTalk Open Platform
 
+> **Arsip.** Integrasi DingTalk telah dihentikan. Login, absensi, dan cuti menggunakan fitur ARKA.
+
 Panduan ini menjelaskan langkah-langkah membuat dan mengkonfigurasi aplikasi DingTalk untuk integrasi absensi dan cuti ke sistem ARKA.
 
 ---

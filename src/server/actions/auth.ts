@@ -1,7 +1,6 @@
 "use server";
 
 import { cache } from "react";
-import { unstable_cache } from "next/cache";
 import { headers } from "next/headers";
 import { eq, inArray } from "drizzle-orm";
 import { auth, type AuthSession } from "@/server/auth";
@@ -14,7 +13,6 @@ import {
 } from "@/server/db/schema";
 import {
   DEFAULT_ROLE_CAPABILITIES,
-  RBAC_CACHE_TAG,
   type Capability,
 } from "@/lib/rbac/capabilities";
 
@@ -343,7 +341,7 @@ export const getSession = cache(async (): Promise<AuthSession | null> => {
     const session = await auth.api.getSession({
       headers: headersList,
     });
-    return session ?? null;
+    return session?.user.isActive === false ? null : session ?? null;
   } catch (error) {
     // better-auth melempar APIError (FAILED_TO_GET_SESSION) ketika:
     // 1. Token session ada di cookie tapi sudah dihapus dari DB (race/logout)
@@ -371,8 +369,7 @@ type AccessRow = {
   isSuperAdmin: boolean;
 };
 
-// Cross-request cache (di-invalidate instan via updateTag(RBAC_CACHE_TAG) saat role/akses diubah)
-const cachedGetUserAccess = unstable_cache(
+const getUserAccess = cache(
   async (userId: string): Promise<AccessRow | null> => {
     const [row] = await db
       .select({
@@ -392,40 +389,24 @@ const cachedGetUserAccess = unstable_cache(
         }
       : null;
   },
-  ["rbac-user-access"],
-  { tags: [RBAC_CACHE_TAG], revalidate: 300 },
 );
 
-// Di-cache per request supaya multiple permission check tidak query/deserialize berulang.
-const getUserAccess = cache(async (userId: string): Promise<AccessRow | null> => {
-  return cachedGetUserAccess(userId);
-});
-
-const cachedGetEffectiveUserCapabilities = unstable_cache(
+const getEffectiveUserCapabilities = cache(
   async (
     userId: string,
-    role: Role | null,
-    roleId: number | null,
-  ): Promise<Capability[]> => {
+    { role, roleId }: AccessRow,
+  ): Promise<Set<Capability>> => {
     const capSet = new Set<Capability>();
 
-    let extraRoleIds: number[] = [];
-    try {
-      const extraRows = await db
-        .select({ roleId: userRoles.roleId })
-        .from(userRoles)
-        .where(eq(userRoles.userId, userId));
-      extraRoleIds = extraRows.map((r) => r.roleId);
-    } catch {
-      // Abaikan jika tabel user_roles belum tersedia
-    }
+    const extraRows = await db
+      .select({ roleId: userRoles.roleId })
+      .from(userRoles)
+      .where(eq(userRoles.userId, userId));
 
-    const roleIds = Array.from(
-      new Set([
-        ...(roleId ? [roleId] : []),
-        ...extraRoleIds,
-      ]),
-    );
+    const roleIds = Array.from(new Set([
+      ...(roleId ? [roleId] : []),
+      ...extraRows.map((row) => row.roleId),
+    ]));
 
     if (roleIds.length > 0) {
       const rows = await db
@@ -443,41 +424,24 @@ const cachedGetEffectiveUserCapabilities = unstable_cache(
       }
     }
 
-    try {
-      const overrides = await db
-        .select({
-          capability: userCapabilityOverrides.capability,
-          effect: userCapabilityOverrides.effect,
-        })
-        .from(userCapabilityOverrides)
-        .where(eq(userCapabilityOverrides.userId, userId));
+    const overrides = await db
+      .select({
+        capability: userCapabilityOverrides.capability,
+        effect: userCapabilityOverrides.effect,
+      })
+      .from(userCapabilityOverrides)
+      .where(eq(userCapabilityOverrides.userId, userId));
 
-      for (const item of overrides) {
-        const cap = item.capability as Capability;
-        if (item.effect === "grant") {
-          capSet.add(cap);
-        } else if (item.effect === "revoke") {
-          capSet.delete(cap);
-        }
+    for (const item of overrides) {
+      const cap = item.capability as Capability;
+      if (item.effect === "grant") {
+        capSet.add(cap);
+      } else if (item.effect === "revoke") {
+        capSet.delete(cap);
       }
-    } catch {
-      // Abaikan jika tabel user_capability_overrides belum tersedia
     }
 
-    return Array.from(capSet);
-  },
-  ["rbac-user-capabilities"],
-  { tags: [RBAC_CACHE_TAG], revalidate: 300 },
-);
-
-const getEffectiveUserCapabilities = cache(
-  async (userId: string, access: AccessRow): Promise<Set<Capability>> => {
-    const caps = await cachedGetEffectiveUserCapabilities(
-      userId,
-      access.role,
-      access.roleId,
-    );
-    return new Set<Capability>(caps);
+    return capSet;
   },
 );
 

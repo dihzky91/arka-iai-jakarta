@@ -44,6 +44,7 @@ export const processCutiApprovalSchema = z
   .object({
     id: z.string().min(1),
     action: z.enum(["disetujui", "ditolak"]),
+    expectedStep: z.number().int().positive().optional(),
     catatan: z.string().trim().max(500).optional(),
   })
   .refine(

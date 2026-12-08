@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/server/db";
 import { disposisi, users, notificationPreferences } from "@/server/db/schema";
 import { and, eq, lt, gte, isNull } from "drizzle-orm";
-import { notifyDisposisiDeadline, pruneOldNotifications } from "@/server/actions/notifications";
+import { notifyDisposisiDeadline, pruneOldNotifications } from "@/server/lib/notifications";
 import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
 
 async function processDeadlineNotifications() {

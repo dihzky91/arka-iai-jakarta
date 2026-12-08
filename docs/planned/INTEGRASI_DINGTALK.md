@@ -1,5 +1,7 @@
 # Integrasi DingTalk — Absensi & Cuti Karyawan
 
+> **Arsip.** Integrasi DingTalk telah dihentikan. Login, absensi, dan cuti menggunakan fitur ARKA.
+
 ## Status
 Draft perencanaan
 

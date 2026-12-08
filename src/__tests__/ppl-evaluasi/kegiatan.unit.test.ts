@@ -21,7 +21,7 @@ const { mockDb, createChainableMock } = vi.hoisted(() => {
    * When awaited, it resolves to `resolvedValue`.
    */
   function createChainableMock(resolvedValue: unknown = []) {
-    const chain: Record<string, unknown> = {};
+    const chain: Record<PropertyKey, unknown> = {};
     // Make the chain itself thenable so destructuring works at any terminal point
     const thenFn = (resolve: (v: unknown) => void) => resolve(resolvedValue);
     chain.then = thenFn;

@@ -1,6 +1,6 @@
 "use server";
 
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { revalidateDashboardTag } from "@/server/actions/statistics";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
@@ -16,7 +16,7 @@ import {
   suratMasukUpdateSchema,
 } from "@/lib/validators/suratMasuk.schema";
 import { requirePermission, requireSession } from "./auth";
-import { notifySuratMasukBaru } from "./notifications";
+import { notifySuratMasukBaru } from "@/server/lib/notifications";
 import { uploadFileSchema, uuidIdSchema } from "@/lib/validators/common";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
 
@@ -214,19 +214,6 @@ export async function updateStatusSuratMasuk(data: unknown) {
   revalidateDashboardTag(DASHBOARD_TAGS.persuratan);
   revalidatePath("/disposisi");
   return { ok: true as const, data: row };
-}
-
-export async function markSuratMasukDiproses(ids: string[]) {
-  if (!ids.length) return;
-  await db
-    .update(suratMasuk)
-    .set({ status: "diproses", updatedAt: new Date() })
-    .where(
-      and(
-        inArray(suratMasuk.id, ids),
-        eq(suratMasuk.status, "diterima"),
-      ),
-    );
 }
 
 export async function deleteSuratMasuk(data: { id: string }) {

@@ -423,13 +423,16 @@ export async function GET(
     return new NextResponse(pdfBuffer, {
       headers: {
         "Content-Type": "application/pdf",
+        "Cache-Control": "private, no-store",
         "Content-Disposition": `inline; filename="Surat_Cuti_${data.namaPemohon.replace(/\s+/g, "_")}_${data.tanggalMulai}.pdf"`,
       },
     });
   } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Gagal generate PDF." },
-      { status: 500 },
-    );
+    const message = e instanceof Error ? e.message : "";
+    if (message === "Unauthorized" || message === "Forbidden") {
+      return NextResponse.json({ error: message }, { status: message === "Unauthorized" ? 401 : 403 });
+    }
+    console.error("[cuti/pdf]", e);
+    return NextResponse.json({ error: "Gagal membuat PDF." }, { status: 500 });
   }
 }

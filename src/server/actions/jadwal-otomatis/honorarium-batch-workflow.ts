@@ -7,7 +7,8 @@ import {
   getCurrentUserAccess,
   requirePermission,
 } from "@/server/actions/auth";
-import { db } from "@/server/db";
+import { db, type DBTransaction } from "@/server/db";
+import { getHonorariumNetCents, normalizeHonorariumPaymentAmount, saveHonorariumPayment } from "@/server/lib/honorarium-payment";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 import {
   honorariumAuditLogs,
@@ -39,7 +40,7 @@ import {
   toNumber,
   isUniqueViolationOnHonorariumAssignment,
 } from "./honorarium-utils";
-import { notifyHonorariumStatusTransition } from "./honorarium-notifications";
+import { notifyHonorariumStatusTransition } from "@/server/lib/honorarium-notifications";
 import { revalidateHonorariumPaths } from "./honorarium-revalidate";
 import {
   getHonorariumReport,
@@ -94,7 +95,7 @@ function summarizeConflictBatches(existingRows: ExistingAssignmentRow[]) {
   );
 }
 
-async function validateBatchCompletenessBeforeLock(batchId: string) {
+async function validateBatchCompletenessBeforeLock(tx: DBTransaction, batchId: string) {
   const [
     batchRow,
     itemAggregateRows,
@@ -103,7 +104,7 @@ async function validateBatchCompletenessBeforeLock(batchId: string) {
     paidAuditRows,
     paymentRows,
   ] = await Promise.all([
-      db
+      tx
         .select({
           id: honorariumBatches.id,
           paidAt: honorariumBatches.paidAt,
@@ -112,14 +113,14 @@ async function validateBatchCompletenessBeforeLock(batchId: string) {
         .from(honorariumBatches)
         .where(eq(honorariumBatches.id, batchId))
         .limit(1),
-      db
+      tx
         .select({
           itemCount: sql<number>`COUNT(*)::int`,
           totalAmount: sql<string>`COALESCE(SUM(${honorariumItems.amount}), 0)::text`,
         })
         .from(honorariumItems)
         .where(eq(honorariumItems.batchId, batchId)),
-      db
+      tx
         .select({
           instructorId: honorariumItems.paidInstructorId,
           instructorName: honorariumItems.paidInstructorName,
@@ -131,7 +132,7 @@ async function validateBatchCompletenessBeforeLock(batchId: string) {
           honorariumItems.paidInstructorId,
           honorariumItems.paidInstructorName,
         ),
-      db
+      tx
         .select({
           instructorId: honorariumDeductions.instructorId,
           instructorName: instructors.name,
@@ -143,7 +144,7 @@ async function validateBatchCompletenessBeforeLock(batchId: string) {
           eq(honorariumDeductions.instructorId, instructors.id),
         )
         .where(eq(honorariumDeductions.batchId, batchId)),
-      db
+      tx
         .select({
           payload: honorariumAuditLogs.payload,
         })
@@ -159,7 +160,7 @@ async function validateBatchCompletenessBeforeLock(batchId: string) {
         )
         .orderBy(desc(honorariumAuditLogs.createdAt))
         .limit(1),
-      db
+      tx
         .select({
           amount: honorariumPayments.amount,
           paymentReference: honorariumPayments.paymentReference,
@@ -295,81 +296,84 @@ async function transitionBatchStatus(params: {
   returnedAt?: Date | null;
   returnedBy?: string | null;
   returnedReason?: string | null;
+  validate?: (tx: DBTransaction, paidBy: string | null) => Promise<void>;
 }) {
-  let documentNumberForNotification = "";
+  const documentNumberForNotification = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: honorariumBatches.id,
+        documentNumber: honorariumBatches.documentNumber,
+        status: honorariumBatches.status,
+        internalNotes: honorariumBatches.internalNotes,
+        paidBy: honorariumBatches.paidBy,
+      })
+      .from(honorariumBatches)
+      .where(eq(honorariumBatches.id, params.batchId))
+      .for("update");
 
-  const [existing] = await db
-    .select({
-      id: honorariumBatches.id,
-      documentNumber: honorariumBatches.documentNumber,
-      status: honorariumBatches.status,
-      internalNotes: honorariumBatches.internalNotes,
-    })
-    .from(honorariumBatches)
-    .where(eq(honorariumBatches.id, params.batchId))
-    .limit(1);
+    if (!existing) {
+      throw new Error("Batch honorarium tidak ditemukan.");
+    }
+    if (existing.status !== params.from) {
+      throw new Error(
+        `Status batch harus ${params.from}, status saat ini ${existing.status}.`,
+      );
+    }
 
-  if (!existing) {
-    throw new Error("Batch honorarium tidak ditemukan.");
-  }
-  documentNumberForNotification = existing.documentNumber;
+    await params.validate?.(tx, existing.paidBy);
 
-  if (existing.status !== params.from) {
-    throw new Error(
-      `Status batch harus ${params.from}, status saat ini ${existing.status}.`,
-    );
-  }
+    const updatePayload: Partial<typeof honorariumBatches.$inferInsert> = {
+      status: params.to,
+      internalNotes: mergeNotes(existing.internalNotes, params.note),
+      updatedAt: new Date(),
+    };
 
-  const updatePayload: Partial<typeof honorariumBatches.$inferInsert> = {
-    status: params.to,
-    internalNotes: mergeNotes(existing.internalNotes, params.note),
-    updatedAt: new Date(),
-  };
+    if (params.submittedAt !== undefined)
+      updatePayload.submittedAt = params.submittedAt;
+    if (params.submittedBy !== undefined)
+      updatePayload.submittedBy = params.submittedBy;
+    if (params.paidAt !== undefined) updatePayload.paidAt = params.paidAt;
+    if (params.paidBy !== undefined) updatePayload.paidBy = params.paidBy;
+    if (params.approvedAt !== undefined)
+      updatePayload.approvedAt = params.approvedAt;
+    if (params.approvedBy !== undefined)
+      updatePayload.approvedBy = params.approvedBy;
+    if (params.lockedAt !== undefined) updatePayload.lockedAt = params.lockedAt;
+    if (params.lockedBy !== undefined) updatePayload.lockedBy = params.lockedBy;
+    if (params.returnedAt !== undefined)
+      updatePayload.returnedAt = params.returnedAt;
+    if (params.returnedBy !== undefined)
+      updatePayload.returnedBy = params.returnedBy;
+    if (params.returnedReason !== undefined)
+      updatePayload.returnedReason = params.returnedReason;
 
-  if (params.submittedAt !== undefined)
-    updatePayload.submittedAt = params.submittedAt;
-  if (params.submittedBy !== undefined)
-    updatePayload.submittedBy = params.submittedBy;
-  if (params.paidAt !== undefined) updatePayload.paidAt = params.paidAt;
-  if (params.paidBy !== undefined) updatePayload.paidBy = params.paidBy;
-  if (params.approvedAt !== undefined)
-    updatePayload.approvedAt = params.approvedAt;
-  if (params.approvedBy !== undefined)
-    updatePayload.approvedBy = params.approvedBy;
-  if (params.lockedAt !== undefined) updatePayload.lockedAt = params.lockedAt;
-  if (params.lockedBy !== undefined) updatePayload.lockedBy = params.lockedBy;
-  if (params.returnedAt !== undefined)
-    updatePayload.returnedAt = params.returnedAt;
-  if (params.returnedBy !== undefined)
-    updatePayload.returnedBy = params.returnedBy;
-  if (params.returnedReason !== undefined)
-    updatePayload.returnedReason = params.returnedReason;
+    const [updated] = await tx
+      .update(honorariumBatches)
+      .set(updatePayload)
+      .where(
+        and(
+          eq(honorariumBatches.id, params.batchId),
+          eq(honorariumBatches.status, params.from),
+        ),
+      )
+      .returning({ id: honorariumBatches.id });
 
-  const [updated] = await db
-    .update(honorariumBatches)
-    .set(updatePayload)
-    .where(
-      and(
-        eq(honorariumBatches.id, params.batchId),
-        eq(honorariumBatches.status, params.from),
-      ),
-    )
-    .returning({ id: honorariumBatches.id });
+    if (!updated) {
+      throw new Error("Batch gagal diperbarui karena status berubah.");
+    }
 
-  if (!updated) {
-    throw new Error("Batch gagal diperbarui karena status berubah.");
-  }
-
-  await db.insert(honorariumAuditLogs).values({
-    id: nanoid(),
-    batchId: params.batchId,
-    actorId: params.actorId,
-    action: params.action,
-    payload: {
-      from: params.from,
-      to: params.to,
-      ...(params.payload ?? {}),
-    },
+    await tx.insert(honorariumAuditLogs).values({
+      id: nanoid(),
+      batchId: params.batchId,
+      actorId: params.actorId,
+      action: params.action,
+      payload: {
+        from: params.from,
+        to: params.to,
+        ...(params.payload ?? {}),
+      },
+    });
+    return existing.documentNumber;
   });
 
   await revalidateHonorariumPaths(params.batchId);
@@ -482,6 +486,11 @@ export async function returnHonorariumBatch(data: {
     to: "dikembalikan",
     actorId: session.user.id,
     action: "finance_returned",
+    validate: async (tx) => {
+      const [payment] = await tx.select({ id: honorariumPayments.id })
+        .from(honorariumPayments).where(eq(honorariumPayments.batchId, parsed.batchId)).limit(1);
+      if (payment) throw new Error("Batch sudah memiliki transfer tercatat. Gunakan Reopen Batch jika transfer perlu dikoreksi.");
+    },
     returnedAt: new Date(),
     returnedBy: session.user.id,
     returnedReason: parsed.reason,
@@ -555,75 +564,29 @@ export async function markHonorariumBatchPaid(
 ) {
   const session = await requirePermission("honorarium", "pay");
   const parsed = markBatchPaidSchema.parse(data);
-
-  const [existing] = await db
-    .select({
-      submittedBy: honorariumBatches.submittedBy,
-      approvedBy: honorariumBatches.approvedBy,
-      approvedAt: honorariumBatches.approvedAt,
-    })
-    .from(honorariumBatches)
-    .where(eq(honorariumBatches.id, parsed.batchId))
-    .limit(1);
-
-  if (!existing) throw new Error("Batch honorarium tidak ditemukan.");
-  if (!existing.approvedBy || !existing.approvedAt) {
-    throw new Error(
-      "Batch belum diverifikasi/disetujui keuangan. Setujui terlebih dahulu.",
-    );
-  }
-
-  const [existingPayment] = await db
-    .select({ id: honorariumPayments.id })
-    .from(honorariumPayments)
-    .where(eq(honorariumPayments.batchId, parsed.batchId))
-    .limit(1);
-  if (existingPayment) {
-    throw new Error(
-      "Batch sudah memiliki transfer tercatat. Gunakan Catat Transfer untuk pembayaran berikutnya.",
-    );
-  }
-
   const access = await getCurrentUserAccess();
-  const isSuperAdmin = access?.isSuperAdmin === true;
-  const violatesMakerChecker =
-    existing.approvedBy === session.user.id ||
-    existing.submittedBy === session.user.id;
+  const saved = await saveHonorariumPayment({
+    ...parsed,
+    amount: parsed.paymentAmount,
+    actorId: session.user.id,
+    isSuperAdmin: access?.isSuperAdmin === true,
+    fullBatch: true,
+  });
 
-  if (violatesMakerChecker) {
-    if (!isSuperAdmin || !parsed.overrideReason?.trim()) {
-      throw new Error(
-        "Maker-checker: pengaju/verifikator tidak boleh menjadi pembayar batch yang sama. Super admin wajib mengisi alasan override.",
-      );
+  await revalidateHonorariumPaths(parsed.batchId);
+  if (saved.becamePaid) {
+    try {
+      await notifyHonorariumStatusTransition({
+        batchId: parsed.batchId,
+        documentNumber: saved.documentNumber,
+        from: "diproses_keuangan",
+        to: "dibayar",
+        actorId: session.user.id,
+      });
+    } catch (error) {
+      console.error("Gagal mengirim notifikasi status honorarium:", error);
     }
   }
-
-  await transitionBatchStatus({
-    batchId: parsed.batchId,
-    from: "diproses_keuangan",
-    to: "dibayar",
-    actorId: session.user.id,
-    action: "finance_paid",
-    paidAt: parsePaidDate(parsed.paidDate),
-    paidBy: session.user.id,
-    payload: {
-      paymentReference: parsed.paymentReference,
-      paidDate: parsed.paidDate || null,
-      paymentAmount: parsed.paymentAmount,
-      makerCheckerOverrideReason: parsed.overrideReason ?? null,
-    },
-  });
-
-  await db.insert(honorariumPayments).values({
-    id: nanoid(),
-    batchId: parsed.batchId,
-    instructorId: null,
-    amount: parsed.paymentAmount.toFixed(2),
-    paymentReference: parsed.paymentReference,
-    paidDate: parsed.paidDate || getTodayIsoInJakarta(),
-    createdBy: session.user.id,
-  });
-
   return { ok: true as const };
 }
 
@@ -633,129 +596,134 @@ export async function correctHonorariumBatchPayment(
   const session = await requirePermission("honorarium", "pay");
   const parsed = correctBatchPaymentSchema.parse(data);
 
-  const [batch] = await db
-    .select({
-      id: honorariumBatches.id,
-      status: honorariumBatches.status,
-      paidAt: honorariumBatches.paidAt,
-      paidBy: honorariumBatches.paidBy,
-    })
-    .from(honorariumBatches)
-    .where(eq(honorariumBatches.id, parsed.batchId))
-    .limit(1);
-
-  if (!batch) throw new Error("Batch honorarium tidak ditemukan.");
-  if (batch.status !== "dibayar") {
-    throw new Error(
-      "Koreksi pembayaran hanya bisa dilakukan saat status batch Dibayar dan belum Locked.",
-    );
-  }
-
-  const [previousPaymentLogs, existingPayments] = await Promise.all([
-    db
+  const amountCents = normalizeHonorariumPaymentAmount(parsed.paymentAmount);
+  await db.transaction(async (tx) => {
+    const [batch] = await tx
       .select({
-        payload: honorariumAuditLogs.payload,
+        id: honorariumBatches.id,
+        status: honorariumBatches.status,
+        paidAt: honorariumBatches.paidAt,
+        paidBy: honorariumBatches.paidBy,
       })
-      .from(honorariumAuditLogs)
+      .from(honorariumBatches)
+      .where(eq(honorariumBatches.id, parsed.batchId))
+      .for("update");
+
+    if (!batch) throw new Error("Batch honorarium tidak ditemukan.");
+    if (batch.status !== "dibayar") {
+      throw new Error(
+        "Koreksi pembayaran hanya bisa dilakukan saat status batch Dibayar dan belum Locked.",
+      );
+    }
+
+    const [previousPaymentLogs, existingPayments] = await Promise.all([
+      tx
+        .select({
+          payload: honorariumAuditLogs.payload,
+        })
+        .from(honorariumAuditLogs)
+        .where(
+          and(
+            eq(honorariumAuditLogs.batchId, parsed.batchId),
+            inArray(honorariumAuditLogs.action, [
+              "finance_paid",
+              "finance_payment_corrected",
+            ]),
+          ),
+        )
+        .orderBy(desc(honorariumAuditLogs.createdAt))
+        .limit(1),
+      tx
+        .select({
+          id: honorariumPayments.id,
+          amount: honorariumPayments.amount,
+          paymentReference: honorariumPayments.paymentReference,
+          paidDate: honorariumPayments.paidDate,
+        })
+        .from(honorariumPayments)
+        .where(eq(honorariumPayments.batchId, parsed.batchId))
+        .orderBy(asc(honorariumPayments.createdAt)),
+    ]);
+
+    if (existingPayments.length > 1) {
+      throw new Error(
+        "Koreksi pembayaran tunggal tidak dapat digunakan untuk batch dengan lebih dari satu catatan transfer. Silakan reopen batch jika perlu mengubah rincian transfer.",
+      );
+    }
+
+    const net = await getHonorariumNetCents(tx, parsed.batchId);
+    if (amountCents !== net) throw new Error("Nominal koreksi harus sama dengan total net batch.");
+
+    const previousPayment = readObject(previousPaymentLogs[0]?.payload);
+    const existingPayment = existingPayments[0] ?? null;
+    const resolvedPaidDate =
+      parsed.paidDate || existingPayment?.paidDate || getTodayIsoInJakarta();
+
+    const [updated] = await tx
+      .update(honorariumBatches)
+      .set({
+        paidAt: parsePaidDate(resolvedPaidDate),
+        paidBy: session.user.id,
+        updatedAt: new Date(),
+      })
       .where(
         and(
-          eq(honorariumAuditLogs.batchId, parsed.batchId),
-          inArray(honorariumAuditLogs.action, [
-            "finance_paid",
-            "finance_payment_corrected",
-          ]),
+          eq(honorariumBatches.id, parsed.batchId),
+          eq(honorariumBatches.status, "dibayar"),
         ),
       )
-      .orderBy(desc(honorariumAuditLogs.createdAt))
-      .limit(1),
-    db
-      .select({
-        id: honorariumPayments.id,
-        amount: honorariumPayments.amount,
-        paymentReference: honorariumPayments.paymentReference,
-        paidDate: honorariumPayments.paidDate,
-      })
-      .from(honorariumPayments)
-      .where(eq(honorariumPayments.batchId, parsed.batchId))
-      .orderBy(asc(honorariumPayments.createdAt)),
-  ]);
+      .returning({ id: honorariumBatches.id });
 
-  if (existingPayments.length > 1) {
-    throw new Error(
-      "Koreksi pembayaran tunggal tidak dapat digunakan untuk batch dengan lebih dari satu catatan transfer. Silakan reopen batch jika perlu mengubah rincian transfer.",
-    );
-  }
+    if (!updated) {
+      throw new Error("Batch gagal diperbarui karena status berubah.");
+    }
 
-  const previousPayment = readObject(previousPaymentLogs[0]?.payload);
-  const existingPayment = existingPayments[0] ?? null;
-  const paidAt = parsePaidDate(parsed.paidDate);
-  const resolvedPaidDate =
-    parsed.paidDate || existingPayment?.paidDate || getTodayIsoInJakarta();
-
-  const [updated] = await db
-    .update(honorariumBatches)
-    .set({
-      paidAt,
-      paidBy: session.user.id,
-      updatedAt: new Date(),
-    })
-    .where(
-      and(
-        eq(honorariumBatches.id, parsed.batchId),
-        eq(honorariumBatches.status, "dibayar"),
-      ),
-    )
-    .returning({ id: honorariumBatches.id });
-
-  if (!updated) {
-    throw new Error("Batch gagal diperbarui karena status berubah.");
-  }
-
-  if (existingPayment) {
-    await db
-      .update(honorariumPayments)
-      .set({
-        amount: parsed.paymentAmount.toFixed(2),
+    if (existingPayment) {
+      await tx
+        .update(honorariumPayments)
+        .set({
+          amount: (amountCents / 100).toFixed(2),
+          paymentReference: parsed.paymentReference,
+          paidDate: resolvedPaidDate,
+        })
+        .where(eq(honorariumPayments.id, existingPayment.id));
+    } else {
+      await tx.insert(honorariumPayments).values({
+        id: nanoid(),
+        batchId: parsed.batchId,
+        instructorId: null,
+        amount: (amountCents / 100).toFixed(2),
         paymentReference: parsed.paymentReference,
         paidDate: resolvedPaidDate,
-      })
-      .where(eq(honorariumPayments.id, existingPayment.id));
-  } else {
-    await db.insert(honorariumPayments).values({
+        createdBy: session.user.id,
+      });
+    }
+
+    await tx.insert(honorariumAuditLogs).values({
       id: nanoid(),
       batchId: parsed.batchId,
-      instructorId: null,
-      amount: parsed.paymentAmount.toFixed(2),
-      paymentReference: parsed.paymentReference,
-      paidDate: resolvedPaidDate,
-      createdBy: session.user.id,
+      actorId: session.user.id,
+      action: "finance_payment_corrected",
+      payload: {
+        paymentReference: parsed.paymentReference,
+        paidDate: parsed.paidDate || null,
+        paymentAmount: amountCents / 100,
+        previousPaymentReference:
+          existingPayment?.paymentReference ??
+          previousPayment?.paymentReference ??
+          null,
+        previousPaidDate:
+          existingPayment?.paidDate ??
+          previousPayment?.paidDate ??
+          batch.paidAt?.toISOString() ??
+          null,
+        previousPaymentAmount: existingPayment
+          ? toNumber(existingPayment.amount)
+          : (previousPayment?.paymentAmount ?? null),
+        previousPaidBy: batch.paidBy,
+        reason: parsed.reason,
+      },
     });
-  }
-
-  await db.insert(honorariumAuditLogs).values({
-    id: nanoid(),
-    batchId: parsed.batchId,
-    actorId: session.user.id,
-    action: "finance_payment_corrected",
-    payload: {
-      paymentReference: parsed.paymentReference,
-      paidDate: parsed.paidDate || null,
-      paymentAmount: parsed.paymentAmount,
-      previousPaymentReference:
-        existingPayment?.paymentReference ??
-        previousPayment?.paymentReference ??
-        null,
-      previousPaidDate:
-        existingPayment?.paidDate ??
-        previousPayment?.paidDate ??
-        batch.paidAt?.toISOString() ??
-        null,
-      previousPaymentAmount: existingPayment
-        ? toNumber(existingPayment.amount)
-        : (previousPayment?.paymentAmount ?? null),
-      previousPaidBy: batch.paidBy,
-      reason: parsed.reason,
-    },
   });
 
   await revalidateHonorariumPaths(parsed.batchId);
@@ -770,36 +738,22 @@ export async function lockHonorariumBatch(
   const session = await requirePermission("honorarium", "lock");
   const parsed = batchIdSchema.parse({ batchId });
 
-  const [existing] = await db
-    .select({ paidBy: honorariumBatches.paidBy })
-    .from(honorariumBatches)
-    .where(eq(honorariumBatches.id, parsed.batchId))
-    .limit(1);
-
-  if (!existing) throw new Error("Batch honorarium tidak ditemukan.");
-  if (existing.paidBy && existing.paidBy === session.user.id) {
-    const access = await getCurrentUserAccess();
-    const isSuperAdmin = access?.isSuperAdmin === true;
-    if (!isSuperAdmin || !overrideReason?.trim()) {
-      throw new Error(
-        "Maker-checker: pembayar tidak boleh melakukan lock pada batch yang sama. Super admin wajib mengisi alasan override.",
-      );
-    }
-  }
-
-  const validation = await validateBatchCompletenessBeforeLock(parsed.batchId);
-  if (validation.errors.length > 0) {
-    throw new Error(
-      `Batch belum bisa di-lock: ${validation.errors.join(" | ")}`,
-    );
-  }
-
+  const access = await getCurrentUserAccess();
   await transitionBatchStatus({
     batchId: parsed.batchId,
     from: "dibayar",
     to: "locked",
     actorId: session.user.id,
     action: "batch_locked",
+    validate: async (tx, paidBy) => {
+      if (paidBy === session.user.id && (!access?.isSuperAdmin || !overrideReason?.trim())) {
+        throw new Error("Maker-checker: pembayar tidak boleh melakukan lock pada batch yang sama. Super admin wajib mengisi alasan override.");
+      }
+      const validation = await validateBatchCompletenessBeforeLock(tx, parsed.batchId);
+      if (validation.errors.length > 0) {
+        throw new Error(`Batch belum bisa di-lock: ${validation.errors.join(" | ")}`);
+      }
+    },
     lockedAt: new Date(),
     lockedBy: session.user.id,
     payload: {
@@ -823,63 +777,66 @@ export async function reopenHonorariumBatch(
   const session = await requirePermission("honorarium", "reopen");
   const parsed = reopenBatchSchema.parse(data);
 
-  const [existing] = await db
-    .select({
-      id: honorariumBatches.id,
-      documentNumber: honorariumBatches.documentNumber,
-      status: honorariumBatches.status,
-      internalNotes: honorariumBatches.internalNotes,
-    })
-    .from(honorariumBatches)
-    .where(eq(honorariumBatches.id, parsed.batchId))
-    .limit(1);
+  const existing = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: honorariumBatches.id,
+        documentNumber: honorariumBatches.documentNumber,
+        status: honorariumBatches.status,
+        internalNotes: honorariumBatches.internalNotes,
+      })
+      .from(honorariumBatches)
+      .where(eq(honorariumBatches.id, parsed.batchId))
+      .for("update");
 
-  if (!existing) throw new Error("Batch tidak ditemukan.");
-  if (!REOPEN_ALLOWED_FROM.includes(existing.status as HonorariumBatchStatus)) {
-    throw new Error(
-      `Batch dengan status ${existing.status} tidak bisa di-reopen.`,
-    );
-  }
+    if (!existing) throw new Error("Batch tidak ditemukan.");
+    if (!REOPEN_ALLOWED_FROM.includes(existing.status as HonorariumBatchStatus)) {
+      throw new Error(
+        `Batch dengan status ${existing.status} tidak bisa di-reopen.`,
+      );
+    }
 
-  const deletedPayments = await db
-    .delete(honorariumPayments)
-    .where(eq(honorariumPayments.batchId, parsed.batchId))
-    .returning({ id: honorariumPayments.id });
+    const deletedPayments = await tx
+      .delete(honorariumPayments)
+      .where(eq(honorariumPayments.batchId, parsed.batchId))
+      .returning({ id: honorariumPayments.id });
 
-  await db
-    .update(honorariumBatches)
-    .set({
-      status: "draft",
-      internalNotes: mergeNotes(
-        existing.internalNotes,
-        `[REOPEN] ${parsed.reason}`,
-      ),
-      submittedAt: null,
-      submittedBy: null,
-      approvedAt: null,
-      approvedBy: null,
-      paidAt: null,
-      paidBy: null,
-      lockedAt: null,
-      lockedBy: null,
-      returnedAt: null,
-      returnedBy: null,
-      returnedReason: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(honorariumBatches.id, parsed.batchId));
+    await tx
+      .update(honorariumBatches)
+      .set({
+        status: "draft",
+        internalNotes: mergeNotes(
+          existing.internalNotes,
+          `[REOPEN] ${parsed.reason}`,
+        ),
+        submittedAt: null,
+        submittedBy: null,
+        approvedAt: null,
+        approvedBy: null,
+        paidAt: null,
+        paidBy: null,
+        lockedAt: null,
+        lockedBy: null,
+        returnedAt: null,
+        returnedBy: null,
+        returnedReason: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(honorariumBatches.id, parsed.batchId));
 
-  await db.insert(honorariumAuditLogs).values({
-    id: nanoid(),
-    batchId: parsed.batchId,
-    actorId: session.user.id,
-    action: "batch_reopened",
-    payload: {
-      from: existing.status,
-      to: "draft",
-      reason: parsed.reason,
-      clearedPaymentCount: deletedPayments.length,
-    },
+    await tx.insert(honorariumAuditLogs).values({
+      id: nanoid(),
+      batchId: parsed.batchId,
+      actorId: session.user.id,
+      action: "batch_reopened",
+      payload: {
+        from: existing.status,
+        to: "draft",
+        reason: parsed.reason,
+        clearedPaymentCount: deletedPayments.length,
+      },
+    });
+    return existing;
   });
 
   await revalidateHonorariumPaths(parsed.batchId);
@@ -1137,27 +1094,34 @@ export async function deleteHonorariumBatch(batchId: string) {
   const session = await requirePermission("honorarium", "submit");
   const parsed = batchIdSchema.parse({ batchId });
 
-  const [existing] = await db
-    .select({
-      id: honorariumBatches.id,
-      status: honorariumBatches.status,
-      documentNumber: honorariumBatches.documentNumber,
-    })
-    .from(honorariumBatches)
-    .where(eq(honorariumBatches.id, parsed.batchId))
-    .limit(1);
+  const existing = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: honorariumBatches.id,
+        status: honorariumBatches.status,
+        documentNumber: honorariumBatches.documentNumber,
+      })
+      .from(honorariumBatches)
+      .where(eq(honorariumBatches.id, parsed.batchId))
+      .for("update");
 
-  if (!existing) {
-    throw new Error("Batch honorarium tidak ditemukan.");
-  }
+    if (!existing) {
+      throw new Error("Batch honorarium tidak ditemukan.");
+    }
 
-  if (existing.status !== "draft") {
-    throw new Error("Hanya batch status Draft yang boleh dihapus.");
-  }
+    if (existing.status !== "draft") {
+      throw new Error("Hanya batch status Draft yang boleh dihapus.");
+    }
 
-  await db
-    .delete(honorariumBatches)
-    .where(eq(honorariumBatches.id, parsed.batchId));
+    const [payment] = await tx.select({ id: honorariumPayments.id })
+      .from(honorariumPayments).where(eq(honorariumPayments.batchId, parsed.batchId)).limit(1);
+    if (payment) throw new Error("Batch dengan transfer tercatat tidak dapat dihapus.");
+
+    await tx
+      .delete(honorariumBatches)
+      .where(eq(honorariumBatches.id, parsed.batchId));
+    return existing;
+  });
 
   await revalidateHonorariumPaths(parsed.batchId);
 

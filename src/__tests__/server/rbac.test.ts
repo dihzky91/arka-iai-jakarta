@@ -94,6 +94,32 @@ describe("RBAC Guards (auth.ts)", () => {
     );
   });
 
+  it("rejects an inactive account before evaluating role permissions", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "inactive", isActive: false, role: "admin" } });
+    await expect(requireCapability("surat_masuk:view")).rejects.toThrow("Unauthorized");
+    expect(mockSelect).not.toHaveBeenCalled();
+  });
+
+  it("rejects a permission check when extra roles cannot be read", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "staff", isActive: true } });
+    mockSelectLimit.mockResolvedValueOnce([{ role: "staff", roleId: null, isSuperAdmin: false }]);
+    mockSelectWhereQueue.mockReturnValueOnce([]).mockImplementationOnce(() => {
+      throw new Error("Role lookup failed");
+    });
+
+    await expect(requireCapability("surat_masuk:view")).rejects.toThrow("Role lookup failed");
+  });
+
+  it("rejects a permission check when overrides cannot be read", async () => {
+    mockGetSession.mockResolvedValueOnce({ user: { id: "staff", isActive: true } });
+    mockSelectLimit.mockResolvedValueOnce([{ role: "staff", roleId: null, isSuperAdmin: false }]);
+    mockSelectWhereQueue.mockReturnValueOnce([]).mockReturnValueOnce([]).mockImplementationOnce(() => {
+      throw new Error("Override lookup failed");
+    });
+
+    await expect(requireCapability("surat_masuk:view")).rejects.toThrow("Override lookup failed");
+  });
+
   it("allows isSuperAdmin for any capability without querying roleCapabilities", async () => {
     mockGetSession.mockResolvedValueOnce({ user: { id: "user-1" } });
     mockSelectLimit.mockResolvedValueOnce([

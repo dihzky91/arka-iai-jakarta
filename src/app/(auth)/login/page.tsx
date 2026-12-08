@@ -1,3 +1,5 @@
+import { redirect } from "next/navigation";
+import { getSession } from "@/server/actions/auth";
 import { getSystemSettings } from "@/server/actions/systemSettings";
 import { LoginPageClient } from "./LoginPageClient";
 
@@ -20,6 +22,10 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     !candidate.startsWith("/\\")
       ? candidate
       : "/dashboard";
+
+  if (await getSession()) {
+    redirect("/dashboard");
+  }
 
   return (
     <LoginPageClient

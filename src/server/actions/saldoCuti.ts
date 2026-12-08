@@ -12,7 +12,8 @@ import {
   users,
   divisi,
 } from "@/server/db/schema";
-import { requirePermission } from "@/server/actions/auth";
+import { getKonfigurasiCutiInternal } from "@/server/lib/saldo-cuti";
+import { requireAnyCapability, requirePermission, requireSession } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
 import {
   konfigurasiCutiSchema,
@@ -26,27 +27,6 @@ import {
 // ─── KONFIGURASI CUTI ─────────────────────────────────────────────────────────
 
 /** Internal helper — no permission check (used by other functions in this file) */
-export async function getKonfigurasiCutiInternal(tahun: number) {
-  const [config] = await db
-    .select()
-    .from(konfigurasiCuti)
-    .where(eq(konfigurasiCuti.tahun, tahun))
-    .limit(1);
-
-  return config ?? {
-    id: 0,
-    tahun,
-    kuotaCutiTahunan: 12,
-    kuotaCutiKompensasi: 2,
-    maksimalPotongCutiBersama: 2,
-    jumlahTahapApproval: 2,
-    labelTahap1: "Atasan Langsung / Koordinator",
-    labelTahap2: "HRD / Direktur Eksekutif",
-    updatedBy: null,
-    updatedAt: null,
-  };
-}
-
 export async function getKonfigurasiCuti(tahun: number) {
   await requirePermission("saldoCuti", "view");
   return getKonfigurasiCutiInternal(tahun);
@@ -316,7 +296,12 @@ export type SaldoCutiResponse = {
 };
 
 export async function getSaldoCuti(userId: string, tahun: number): Promise<SaldoCutiResponse> {
-  await requirePermission("saldoCuti", "view");
+  const session = await requireSession();
+  if (userId === session.user.id) {
+    await requirePermission("saldoCuti", "view");
+  } else {
+    await requireAnyCapability(["saldo_cuti:view_all", "saldo_cuti:manage"]);
+  }
 
   const [[tahunan], [kompensasi], pendingRows] = await Promise.all([
     db
@@ -830,154 +815,4 @@ export async function toggleMemotongSaldo(input: unknown) {
   });
 
   return { ok: true as const };
-}
-
-// ─── VALIDASI & UPDATE SALDO SAAT CUTI DISETUJUI/DIBATALKAN ───────────────────
-
-/**
- * Validasi apakah saldo cuti mencukupi untuk pengajuan.
- * Dipanggil sebelum menyimpan pengajuan cuti.
- * Memperhitungkan pengajuan yang masih pending (status "diajukan").
- */
-export async function validasiSaldoCuti(
-  userId: string,
-  jenisCuti: "tahunan" | "kompensasi",
-  jumlahHari: number,
-  tahun: number,
-): Promise<{ valid: boolean; error?: string; sisa?: number }> {
-  // Hitung jumlah hari yang masih pending (diajukan tapi belum disetujui)
-  const { pengajuanCuti } = await import("@/server/db/schema");
-  const { gte, lte } = await import("drizzle-orm");
-
-  const [pendingRow] = await db
-    .select({ total: sql<number>`COALESCE(SUM(jumlah_hari), 0)::int` })
-    .from(pengajuanCuti)
-    .where(
-      and(
-        eq(pengajuanCuti.userId, userId),
-        eq(pengajuanCuti.jenisCuti, jenisCuti),
-        eq(pengajuanCuti.status, "diajukan"),
-        gte(pengajuanCuti.tanggalMulai, `${tahun}-01-01`),
-        lte(pengajuanCuti.tanggalSelesai, `${tahun}-12-31`),
-      ),
-    );
-
-  const pendingHari = pendingRow?.total ?? 0;
-
-  if (jenisCuti === "tahunan") {
-    const [saldo] = await db
-      .select({ sisaCuti: saldoCutiTahunan.sisaCuti })
-      .from(saldoCutiTahunan)
-      .where(and(eq(saldoCutiTahunan.userId, userId), eq(saldoCutiTahunan.tahun, tahun)))
-      .limit(1);
-
-    if (!saldo) {
-      return { valid: false, error: `Saldo cuti tahun ${tahun} belum di-generate. Hubungi admin.` };
-    }
-
-    const sisaEfektif = saldo.sisaCuti - pendingHari;
-
-    if (sisaEfektif < jumlahHari) {
-      return {
-        valid: false,
-        error: pendingHari > 0
-          ? `Sisa cuti tahunan tidak mencukupi. Sisa: ${saldo.sisaCuti} hari, pending: ${pendingHari} hari, tersedia: ${sisaEfektif} hari.`
-          : `Sisa cuti tahunan tidak mencukupi. Sisa: ${saldo.sisaCuti} hari, diajukan: ${jumlahHari} hari.`,
-        sisa: sisaEfektif,
-      };
-    }
-
-    return { valid: true, sisa: sisaEfektif };
-  }
-
-  if (jenisCuti === "kompensasi") {
-    const [saldo] = await db
-      .select({ sisa: saldoCutiKompensasi.sisa })
-      .from(saldoCutiKompensasi)
-      .where(and(eq(saldoCutiKompensasi.userId, userId), eq(saldoCutiKompensasi.tahun, tahun)))
-      .limit(1);
-
-    if (!saldo) {
-      return { valid: false, error: `Saldo cuti kompensasi tahun ${tahun} belum di-generate. Hubungi admin.` };
-    }
-
-    const sisaEfektif = saldo.sisa - pendingHari;
-
-    if (sisaEfektif < jumlahHari) {
-      return {
-        valid: false,
-        error: pendingHari > 0
-          ? `Sisa cuti kompensasi tidak mencukupi. Sisa: ${saldo.sisa} hari, pending: ${pendingHari} hari, tersedia: ${sisaEfektif} hari.`
-          : `Sisa cuti kompensasi tidak mencukupi. Sisa: ${saldo.sisa} hari, diajukan: ${jumlahHari} hari.`,
-        sisa: sisaEfektif,
-      };
-    }
-
-    return { valid: true, sisa: sisaEfektif };
-  }
-
-  // Jenis cuti lain tidak perlu validasi saldo
-  return { valid: true };
-}
-
-/**
- * Kurangi saldo saat cuti disetujui.
- * Dipanggil dalam transaction bersama update status pengajuan.
- */
-export async function kurangiSaldoCuti(
-  userId: string,
-  jenisCuti: "tahunan" | "kompensasi",
-  jumlahHari: number,
-  tahun: number,
-) {
-  if (jenisCuti === "tahunan") {
-    await db
-      .update(saldoCutiTahunan)
-      .set({
-        cutiTerpakai: sql`${saldoCutiTahunan.cutiTerpakai} + ${jumlahHari}`,
-        sisaCuti: sql`GREATEST(0, ${saldoCutiTahunan.sisaCuti} - ${jumlahHari})`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(saldoCutiTahunan.userId, userId), eq(saldoCutiTahunan.tahun, tahun)));
-  } else if (jenisCuti === "kompensasi") {
-    await db
-      .update(saldoCutiKompensasi)
-      .set({
-        terpakai: sql`${saldoCutiKompensasi.terpakai} + ${jumlahHari}`,
-        sisa: sql`GREATEST(0, ${saldoCutiKompensasi.sisa} - ${jumlahHari})`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(saldoCutiKompensasi.userId, userId), eq(saldoCutiKompensasi.tahun, tahun)));
-  }
-}
-
-/**
- * Kembalikan saldo saat cuti dibatalkan (setelah disetujui).
- * Dipanggil dalam transaction bersama update status pengajuan.
- */
-export async function kembalikanSaldoCuti(
-  userId: string,
-  jenisCuti: "tahunan" | "kompensasi",
-  jumlahHari: number,
-  tahun: number,
-) {
-  if (jenisCuti === "tahunan") {
-    await db
-      .update(saldoCutiTahunan)
-      .set({
-        cutiTerpakai: sql`GREATEST(0, ${saldoCutiTahunan.cutiTerpakai} - ${jumlahHari})`,
-        sisaCuti: sql`LEAST(${saldoCutiTahunan.kuotaAwal}, ${saldoCutiTahunan.sisaCuti} + ${jumlahHari})`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(saldoCutiTahunan.userId, userId), eq(saldoCutiTahunan.tahun, tahun)));
-  } else if (jenisCuti === "kompensasi") {
-    await db
-      .update(saldoCutiKompensasi)
-      .set({
-        terpakai: sql`GREATEST(0, ${saldoCutiKompensasi.terpakai} - ${jumlahHari})`,
-        sisa: sql`LEAST(${saldoCutiKompensasi.kuota}, ${saldoCutiKompensasi.sisa} + ${jumlahHari})`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(saldoCutiKompensasi.userId, userId), eq(saldoCutiKompensasi.tahun, tahun)));
-  }
 }

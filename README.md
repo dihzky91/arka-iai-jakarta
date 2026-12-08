@@ -162,10 +162,15 @@ npm run typecheck
 npm run lint
 npm run format
 npm run test
+npm run verify
 npm run db:generate
 npm run db:migrate
+npm run db:seed-admin
 npm run db:push
 npm run db:studio
+
+Jalankan `npm run verify` untuk lint, typecheck, dan Vitest. Untuk membuat admin awal, setel `MIGRATION_DATABASE_URL`, `ARKA_BOOTSTRAP_ADMIN_EMAIL`, dan `ARKA_BOOTSTRAP_ADMIN_PASSWORD` (minimal 16 karakter), lalu jalankan `npm run db:seed-admin`.
+
 Environment
 
 Minimal environment yang perlu disiapkan:

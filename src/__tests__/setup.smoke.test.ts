@@ -7,6 +7,6 @@ describe("vitest setup", () => {
 
   it("resolves the @ path alias", () => {
     expect(cn).toBeDefined();
-    expect(cn("text-sm", false && "hidden")).toBe("text-sm");
+    expect(cn("text-sm", { hidden: false })).toBe("text-sm");
   });
 });

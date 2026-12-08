@@ -406,7 +406,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   "projects:manage_tasks": "Kelola task project (buat, edit, hapus semua task)",
   "projects:assign_tasks": "Assign task ke anggota lain",
   "absensi:view": "Lihat absensi karyawan",
-  "absensi:sync": "Sync absensi dari DingTalk",
+  "absensi:sync": "Kelola konfigurasi absensi (izin lama)",
   "absensi:manage": "Kelola pengaturan lokasi GPS & shift absensi",
   "cuti:view": "Lihat pengajuan cuti",
   "cuti:create": "Buat pengajuan cuti",

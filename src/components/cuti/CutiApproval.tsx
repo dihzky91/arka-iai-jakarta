@@ -109,6 +109,7 @@ export function CutiApproval({
       const res = await processCutiApproval({
         id: selectedAction.row.id,
         action: selectedAction.action,
+        expectedStep: selectedAction.row.currentStep ?? undefined,
         catatan: catatan.trim() || undefined,
       });
 

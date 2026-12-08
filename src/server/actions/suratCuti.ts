@@ -9,7 +9,8 @@ import {
   saldoCutiTahunan,
   users,
 } from "@/server/db/schema";
-import { requirePermission } from "@/server/actions/auth";
+import { getCurrentUserAccess, requirePermission } from "@/server/actions/auth";
+import { cutiVisibleTo } from "@/server/lib/cuti-access";
 
 export type SuratCutiApprovalStep = {
   stepOrder: number;
@@ -61,7 +62,8 @@ export async function getDataSuratCuti(pengajuanCutiId: string): Promise<{
   data?: DataSuratCuti;
   error?: string;
 }> {
-  await requirePermission("cuti", "view");
+  const session = await requirePermission("cuti", "view");
+  const visibility = cutiVisibleTo(session.user.id, await getCurrentUserAccess());
 
   const [cuti] = await db
     .select({
@@ -87,7 +89,7 @@ export async function getDataSuratCuti(pengajuanCutiId: string): Promise<{
     })
     .from(pengajuanCuti)
     .leftJoin(users, eq(pengajuanCuti.userId, users.id))
-    .where(eq(pengajuanCuti.id, pengajuanCutiId))
+    .where(and(eq(pengajuanCuti.id, pengajuanCutiId), visibility))
     .limit(1);
 
   if (!cuti) {

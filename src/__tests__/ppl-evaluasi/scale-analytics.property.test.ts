@@ -40,7 +40,7 @@ describe("Property 10: Scale Field Statistical Analytics", () => {
         const mid = Math.floor(sorted.length / 2);
         const expectedMedian =
           sorted.length % 2 === 0
-            ? (sorted[mid - 1] + sorted[mid]) / 2
+            ? (sorted[mid - 1]! + sorted[mid]!) / 2
             : sorted[mid];
         expect(result.median).toBe(expectedMedian);
       }),

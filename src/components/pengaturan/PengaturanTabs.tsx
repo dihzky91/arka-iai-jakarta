@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Bell, BriefcaseBusiness, MessageCircle, Network, ServerCog, ShieldCheck, UserCircle2, UsersRound } from "lucide-react";
+import { Building2, Bell, BriefcaseBusiness, Network, ServerCog, ShieldCheck, UserCircle2, UsersRound } from "lucide-react";
 import {
   Tabs,
   TabsContent,
@@ -15,7 +15,6 @@ interface PengaturanTabsProps {
   sistem: React.ReactNode;
   manajemenUser?: React.ReactNode;
   roleManagement?: React.ReactNode;
-  dingtalk?: React.ReactNode;
   divisi?: React.ReactNode;
   pejabat?: React.ReactNode;
 }
@@ -27,7 +26,6 @@ export function PengaturanTabs({
   sistem,
   manajemenUser,
   roleManagement,
-  dingtalk,
   divisi,
   pejabat,
 }: PengaturanTabsProps) {
@@ -54,12 +52,6 @@ export function PengaturanTabs({
           <TabsTrigger value="manajemenUser" className="justify-start gap-2 sm:justify-center">
             <UsersRound className="h-4 w-4" />
             <span>Manajemen User</span>
-          </TabsTrigger>
-        ) : null}
-        {dingtalk ? (
-          <TabsTrigger value="dingtalk" className="justify-start gap-2 sm:justify-center">
-            <MessageCircle className="h-4 w-4" />
-            <span>DingTalk</span>
           </TabsTrigger>
         ) : null}
         {divisi ? (
@@ -97,11 +89,6 @@ export function PengaturanTabs({
       {manajemenUser ? (
         <TabsContent value="manajemenUser" className="mt-6">
           {manajemenUser}
-        </TabsContent>
-      ) : null}
-      {dingtalk ? (
-        <TabsContent value="dingtalk" className="mt-6">
-          {dingtalk}
         </TabsContent>
       ) : null}
       {divisi ? (

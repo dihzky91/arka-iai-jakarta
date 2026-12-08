@@ -42,7 +42,7 @@ export const narasumberSchema = z.object({
   noTelepon: z
     .string()
     .max(30)
-    .regex(/^[0-9+\-]*$/)
+    .regex(/^[0-9+-]*$/)
     .optional(),
   feePerSkp: z.number().int().min(0).max(99_999_999),
   isActive: z.boolean().optional(),

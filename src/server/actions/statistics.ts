@@ -32,10 +32,11 @@ import {
   ne,
   desc,
   inArray,
+  or,
   asc,
 } from "drizzle-orm";
 import type { Capability } from "@/lib/rbac/capabilities";
-import { requireSession } from "./auth";
+import { getCurrentUserAccess, requireAnyCapability, requireCapability, requireSession } from "./auth";
 
 export interface DashboardStats {
   totalSuratKeluar: number;
@@ -205,7 +206,7 @@ async function getDashboardStatsInternal(): Promise<DashboardStats> {
 }
 
 export async function getSuratKeluarTrend(days: number = 30) {
-  await requireSession();
+  await requireCapability("surat_keluar:view");
 
   const endDate = new Date();
   const startDate = new Date();
@@ -230,7 +231,7 @@ export async function getSuratKeluarTrend(days: number = 30) {
 }
 
 export async function getDivisiStats() {
-  await requireSession();
+  await requireCapability("pegawai:view");
 
   const result = await db
     .select({
@@ -584,7 +585,7 @@ function daysSinceJakarta(date: Date | null, now = new Date()) {
 }
 
 export async function getKeuanganDashboardMetrics(): Promise<KeuanganDashboardMetrics> {
-  await requireSession();
+  await requireAnyCapability(["keuangan:view", "honorarium:view"]);
 
   const now = new Date();
   const current = toJakartaDatePartsForMetrics(now);
@@ -890,55 +891,6 @@ async function getPendingBatchListInternal(
   }));
 }
 
-// ─── PUBLIC WRAPPERS (auth-guarded, untuk direct call di luar cache) ─────────
-
-export async function getDashboardStats(): Promise<DashboardStats> {
-  await requireSession();
-  return getDashboardStatsInternal();
-}
-
-export async function getPersuratanMetrics(): Promise<PersuratanMetrics> {
-  await requireSession();
-  return getPersuratanMetricsInternal();
-}
-
-export async function getKepegawaianMetrics(): Promise<KepegawaianMetrics> {
-  await requireSession();
-  return getKepegawaianMetricsInternal();
-}
-
-export async function getSertifikatMetrics(): Promise<SertifikatMetrics> {
-  await requireSession();
-  return getSertifikatMetricsInternal();
-}
-
-export async function getKeuanganMetrics(): Promise<KeuanganMetrics> {
-  await requireSession();
-  return getKeuanganMetricsInternal();
-}
-
-export async function getRecentSuratMasuk(limit = 5): Promise<RecentSuratMasukItem[]> {
-  await requireSession();
-  return getRecentSuratMasukInternal(limit);
-}
-
-export async function getRecentDisposisiForUser(userId: string, limit = 5): Promise<RecentDisposisiItem[]> {
-  await requireSession();
-  return getRecentDisposisiForUserInternal(userId, limit);
-}
-
-export async function getPendingCutiList(limit = 5): Promise<PendingCutiItem[]> {
-  await requireSession();
-  return getPendingCutiListInternal(limit);
-}
-
-export async function getPendingBatchList(limit = 5): Promise<PendingBatchItem[]> {
-  await requireSession();
-  return getPendingBatchListInternal(limit);
-}
-
-// ─── CACHE TAGS ──────────────────────────────────────────────────────────────
-
 import { DASHBOARD_TAGS, type DashboardTag } from "@/lib/dashboard-cache-tags";
 
 export async function revalidateDashboardTag(tag: DashboardTag) {
@@ -1031,7 +983,6 @@ const PERSURATAN_CAPS: Capability[] = [
   "surat_keluar:view",
   "disposisi:view",
 ];
-const KEPEGAWAIAN_CAPS: Capability[] = ["absensi:view", "cuti:view"];
 const SERTIFIKAT_CAPS: Capability[] = ["sertifikat:view"];
 const KEUANGAN_CAPS: Capability[] = ["keuangan:view"];
 const UJIAN_CAPS: Capability[] = ["jadwal_ujian:view"];
@@ -1043,22 +994,22 @@ function hasAnyCapability(
   return userCaps.some((c) => required.includes(c));
 }
 
-export async function getRoleDashboardData(
-  capabilities: Capability[],
-  isSuperAdmin: boolean,
-  userId: string | null,
-): Promise<RoleDashboardData> {
-  await requireSession();
+export async function getRoleDashboardData(): Promise<RoleDashboardData> {
+  const session = await requireSession();
+  const access = await getCurrentUserAccess();
+  if (!access) throw new Error("Forbidden");
 
-  // SuperAdmin/admin sees everything
-  const allAccess = isSuperAdmin;
+  const userId = session.user.id;
+  const capabilities = access.capabilities;
+  const allAccess = access.isSuperAdmin;
 
   const canPersuratan =
-    allAccess || hasAnyCapability(capabilities, PERSURATAN_CAPS);
+    allAccess || PERSURATAN_CAPS.every((cap) => capabilities.includes(cap));
   const canSuratMasuk = allAccess || capabilities.includes("surat_masuk:view");
   const canDisposisi = allAccess || capabilities.includes("disposisi:view");
   const canKepegawaian =
-    allAccess || hasAnyCapability(capabilities, KEPEGAWAIAN_CAPS);
+    allAccess || (capabilities.includes("absensi:view") &&
+      (capabilities.includes("cuti:approve") || capabilities.includes("saldo_cuti:view_all")));
   const canApproveCuti = allAccess || capabilities.includes("cuti:approve");
   const canSertifikat =
     allAccess || hasAnyCapability(capabilities, SERTIFIKAT_CAPS);
@@ -1082,7 +1033,9 @@ export async function getRoleDashboardData(
     canKepegawaian ? cachedKepegawaianMetrics() : Promise.resolve(null),
     canSertifikat ? cachedSertifikatMetrics() : Promise.resolve(null),
     canKeuangan ? cachedKeuanganMetrics() : Promise.resolve(null),
-    canPersuratan ? cachedDashboardStats() : Promise.resolve(null),
+    canPersuratan && (allAccess || capabilities.includes("pegawai:view"))
+      ? cachedDashboardStats()
+      : Promise.resolve(null),
     canUjian ? cachedStatistikUjian() : Promise.resolve(null),
     canSuratMasuk ? cachedRecentSuratMasuk(5) : Promise.resolve(null),
     canDisposisi && userId
@@ -1264,6 +1217,7 @@ async function getProjectCentricDataInternal(
       .where(
         and(
           gte(calendarEvents.startDate, todayStart),
+          or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
           lte(calendarEvents.startDate, todayEnd),
         ),
       ),
@@ -1334,6 +1288,7 @@ async function getProjectCentricDataInternal(
       .where(
         and(
           gte(calendarEvents.startDate, todayStart),
+          or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
           lte(calendarEvents.startDate, sevenDaysLater),
         ),
       )
@@ -1441,10 +1396,7 @@ const cachedProjectCentricData = unstable_cache(
   { tags: [DASHBOARD_TAGS.projects], revalidate: 300 },
 );
 
-export async function getProjectCentricData(
-  userId: string,
-): Promise<ProjectCentricData> {
-  await requireSession();
-
-  return cachedProjectCentricData(userId);
+export async function getProjectCentricData(): Promise<ProjectCentricData> {
+  const session = await requireCapability("projects:view");
+  return cachedProjectCentricData(session.user.id);
 }

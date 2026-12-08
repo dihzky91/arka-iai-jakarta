@@ -19,7 +19,7 @@ import {
   weekendLogbookEntries,
 } from "@/server/db/schema";
 import { getCurrentUserAccess, requirePermission } from "@/server/actions/auth";
-import { createNotification } from "@/server/actions/notifications";
+import { createNotification } from "@/server/lib/notifications";
 import { writeAuditLog } from "@/server/lib/audit";
 import { splitMentions } from "@/lib/mention-parser";
 import {

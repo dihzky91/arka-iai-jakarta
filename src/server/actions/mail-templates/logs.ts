@@ -139,18 +139,3 @@ export async function retryFailedEmail(logId: string) {
     error: "Retry memerlukan re-send melalui template engine. Gunakan Test Send dari editor template.",
   };
 }
-
-/**
- * Prune old logs (older than specified days).
- */
-export async function pruneSendLogs(olderThanDays: number = 90) {
-  const cutoff = new Date();
-  cutoff.setDate(cutoff.getDate() - olderThanDays);
-
-  const result = await db
-    .delete(emailSendLogs)
-    .where(lte(emailSendLogs.sentAt, cutoff))
-    .returning({ id: emailSendLogs.id });
-
-  return { deleted: result.length };
-}

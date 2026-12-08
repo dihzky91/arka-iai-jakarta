@@ -85,7 +85,7 @@ describe("computeGridAnalytics", () => {
     const result = computeGridAnalytics([], config);
     expect(result.totalResponses).toBe(0);
     expect(result.rows).toHaveLength(2);
-    expect(result.rows[0].mean).toBe(0);
+    expect(result.rows[0]?.mean).toBe(0);
   });
 
   it("computes per-row mean correctly", () => {
@@ -98,9 +98,9 @@ describe("computeGridAnalytics", () => {
     const result = computeGridAnalytics(responses, config);
 
     // Row "Materi jelas": mean = (3+2)/2 = 2.5
-    expect(result.rows[0].mean).toBe(2.5);
+    expect(result.rows[0]?.mean).toBe(2.5);
     // Row "Penyampaian baik": mean = (4+3)/2 = 3.5
-    expect(result.rows[1].mean).toBe(3.5);
+    expect(result.rows[1]?.mean).toBe(3.5);
   });
 
   it("computes per-column distribution correctly", () => {
@@ -111,8 +111,8 @@ describe("computeGridAnalytics", () => {
     ];
     const result = computeGridAnalytics(responses, config);
 
-    expect(result.rows[0].distribution["Setuju"]).toBe(2);
-    expect(result.rows[0].distribution["Sangat Setuju"]).toBe(0);
+    expect(result.rows[0]?.distribution["Setuju"]).toBe(2);
+    expect(result.rows[0]?.distribution["Sangat Setuju"]).toBe(0);
   });
 
   it("handles missing row values gracefully", () => {
@@ -124,7 +124,7 @@ describe("computeGridAnalytics", () => {
     const result = computeGridAnalytics(responses, config);
 
     // "Penyampaian baik" only has 1 value (4)
-    expect(result.rows[1].mean).toBe(4);
+    expect(result.rows[1]?.mean).toBe(4);
     expect(result.totalResponses).toBe(2);
   });
 });

@@ -41,7 +41,7 @@ import {
   notifySuratKeluarApproval,
   notifySuratKeluarRevisi,
   notifySuratKeluarSelesai,
-} from "./notifications";
+} from "@/server/lib/notifications";
 import { uploadFileSchema, uuidIdSchema } from "@/lib/validators/common";
 import { parseIsoDateInJakarta } from "@/lib/utils";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";

@@ -84,6 +84,7 @@ export function CutiDetailDialog({
         const res = await processCutiApproval({
           id: row.id,
           action: actionMode,
+          expectedStep: row.currentStep ?? undefined,
           catatan: catatan.trim() || undefined,
         });
         if (res.ok) {

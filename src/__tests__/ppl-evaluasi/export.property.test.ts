@@ -292,9 +292,9 @@ describe("Property 14: Grid Field Export Column Expansion", () => {
 
         expect(fieldMap.length).toBe(config.rows.length);
         for (let i = 0; i < config.rows.length; i++) {
-          expect(fieldMap[i].fieldId).toBe(gridField.id);
-          expect(fieldMap[i].type).toBe("grid");
-          expect(fieldMap[i].rowIndex).toBe(i);
+          expect(fieldMap[i]?.fieldId).toBe(gridField.id);
+          expect(fieldMap[i]?.type).toBe("grid");
+          expect(fieldMap[i]?.rowIndex).toBe(i);
         }
       }),
       { numRuns: 300 },

@@ -3,6 +3,7 @@ import { createReadStream } from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { NextResponse, type NextRequest } from "next/server";
+import { and, eq, inArray } from "drizzle-orm";
 import { env } from "@/lib/env";
 import type { Capability } from "@/lib/rbac/capabilities";
 import {
@@ -15,6 +16,9 @@ import {
 } from "@/lib/storage/file-url";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { getGlobalAccess, getProjectRole } from "@/server/actions/_project-shared";
+import { db } from "@/server/db";
+import { pengajuanCuti } from "@/server/db/schema";
+import { cutiAttachmentFolder, cutiVisibleTo, getCutiAttachmentFolderIndex } from "@/server/lib/cuti-access";
 
 export const runtime = "nodejs";
 
@@ -55,16 +59,14 @@ function resolveBaseDir() {
 function resolveSafePath(segments: string[]): string | null {
   if (!segments.length) return null;
 
-  // Tolak segment kosong atau yang berisi traversal eksplisit.
   for (const segment of segments) {
-    if (!segment) return null;
+    if (!segment || /[\\/:\0]/.test(segment)) return null;
     if (segment === "." || segment === "..") return null;
-    if (segment.includes("\0")) return null;
+    if (process.platform === "win32" && /[. ]$/.test(segment)) return null;
   }
 
   const baseDir = resolveBaseDir();
-  const decoded = segments.map((segment) => decodeURIComponent(segment));
-  const candidate = path.resolve(baseDir, ...decoded);
+  const candidate = path.resolve(baseDir, ...segments);
   const baseWithSep = baseDir.endsWith(path.sep) ? baseDir : baseDir + path.sep;
   if (candidate !== baseDir && !candidate.startsWith(baseWithSep)) {
     return null;
@@ -130,12 +132,48 @@ function extractProjectIdFromSegments(segments: string[]): string | null {
 async function authorizeFileAccess(
   segments: string[],
   isPublicAsset: boolean,
+  hosted = false,
 ): Promise<NextResponse | null> {
-  if (isPublicAsset) return null;
+  const cutiFolderIndex = getCutiAttachmentFolderIndex(segments);
+  if (isPublicAsset && cutiFolderIndex === -1) return null;
 
   const session = await getSession();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  if (cutiFolderIndex !== -1) {
+    const owner = segments[cutiFolderIndex + 1];
+    if (!owner || segments.length !== cutiFolderIndex + 3) {
+      return NextResponse.json({ error: "Bad request" }, { status: 400 });
+    }
+
+    const access = await getCurrentUserAccess();
+    const canView = access?.isSuperAdmin || access?.capabilities.includes("cuti:view");
+    const canCreate = access?.capabilities.includes("cuti:create");
+    if ((canView || canCreate) && `cuti-lampiran/${owner}` === cutiAttachmentFolder(session.user.id)) {
+      return null;
+    }
+
+    if (canView) {
+      const key = [...(hosted ? ["hosted"] : []), ...segments].join("/");
+      const attachmentUrls = [...new Set([
+        `/api/files/${key}`,
+        `${env.STORAGE_PUBLIC_BASE_URL.replace(/\/$/, "")}/${key}`,
+      ])];
+      const [request] = await db
+        .select({ id: pengajuanCuti.id })
+        .from(pengajuanCuti)
+        .where(and(
+          eq(pengajuanCuti.userId, owner),
+          inArray(pengajuanCuti.lampiranUrl, attachmentUrls),
+          cutiVisibleTo(session.user.id, access),
+        ))
+        .limit(1);
+      if (request) return null;
+    }
+
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const requiredCapabilities = getRequiredFolderCapabilities(segments);
@@ -201,7 +239,7 @@ export async function GET(
 
     const normalizedSegments = objectKey.split("/");
     const isPublicAsset = isPublicSystemIdentityAsset(normalizedSegments, objectKey);
-    const authError = await authorizeFileAccess(normalizedSegments, isPublicAsset);
+    const authError = await authorizeFileAccess(normalizedSegments, isPublicAsset, true);
     if (authError) return authError;
 
     if (!env.HOSTED_STORAGE_BASE_URL || !env.HOSTED_STORAGE_SECRET) {
@@ -233,7 +271,13 @@ export async function GET(
     });
   }
 
-  const safePath = resolveSafePath(segments);
+  let decodedSegments: string[];
+  try {
+    decodedSegments = segments.map((segment) => decodeURIComponent(segment));
+  } catch {
+    return NextResponse.json({ error: "Bad request" }, { status: 400 });
+  }
+  const safePath = resolveSafePath(decodedSegments);
   if (!safePath) {
     return NextResponse.json(
       { error: "Bad request" },
@@ -241,8 +285,8 @@ export async function GET(
     );
   }
 
-  const isPublicAsset = isPublicSystemIdentityAsset(segments, safePath);
-  const authError = await authorizeFileAccess(segments, isPublicAsset);
+  const isPublicAsset = isPublicSystemIdentityAsset(decodedSegments, safePath);
+  const authError = await authorizeFileAccess(decodedSegments, isPublicAsset);
   if (authError) return authError;
 
   let stats;

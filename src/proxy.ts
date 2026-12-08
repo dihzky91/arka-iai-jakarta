@@ -11,9 +11,6 @@ const PUBLIC_PREFIXES = [
   "/api",
 ];
 
-// ─── Route yang hanya boleh diakses saat BELUM login ─────────────────────────
-const AUTH_ONLY_ROUTES = ["/login"];
-
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   let forwardedHeaders: Headers | null = null;
@@ -53,11 +50,6 @@ export function proxy(request: NextRequest) {
     // Simpan tujuan asal agar bisa di-redirect balik setelah login
     loginUrl.searchParams.set("redirect", pathname);
     return NextResponse.redirect(loginUrl);
-  }
-
-  // Sudah login, akses /login → redirect ke /dashboard
-  if (AUTH_ONLY_ROUTES.includes(pathname) && isLoggedIn) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
   }
 
   return forwardedHeaders

@@ -50,14 +50,10 @@ export default async function ResetPasswordPage({
   const isInvite = resolvedSearchParams?.invite === "1";
   let linkError = resolvedSearchParams?.error ?? null;
 
-  // Untuk invite: ambil email dari verification token agar client bisa
-  // memanggil activateInvitedAccount setelah user berhasil set password.
-  // Sekaligus cek apakah token masih aktif (belum dipakai di kanal lain / belum expired).
-  let inviteEmail: string | null = null;
+  // Periksa apakah token masih aktif sebelum menampilkan formulir.
   if (token && !linkError) {
     const [row] = await db
       .select({
-        identifier: verification.identifier,
         expiresAt: verification.expiresAt,
       })
       .from(verification)
@@ -71,8 +67,6 @@ export default async function ResetPasswordPage({
 
     if (!row || row.expiresAt < new Date()) {
       linkError = "TOKEN_USED_OR_EXPIRED";
-    } else if (isInvite && !row.identifier.startsWith("reset-password:")) {
-      inviteEmail = row.identifier;
     }
   }
 
@@ -81,7 +75,6 @@ export default async function ResetPasswordPage({
       token={token}
       isInvite={isInvite}
       linkError={linkError}
-      inviteEmail={inviteEmail}
       systemIdentity={{
         namaSistem: settings.namaSistem,
         logoUrl: settings.logoUrl,

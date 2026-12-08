@@ -12,9 +12,11 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "verify": "npm run lint && npm run typecheck && npm test",
     "format": "prettier --write .",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit push --force",
+    "db:seed-admin": "tsx scripts/seed-admin.ts",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio"
   },
@@ -71,6 +73,8 @@
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@eslint/js": "9.39.4",
+    "@next/eslint-plugin-next": "16.2.6",
     "@tailwindcss/postcss": "^4.0.0",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
@@ -82,14 +86,17 @@
     "@types/react": "^19.0.1",
     "@types/react-dom": "^19.0.2",
     "@types/ws": "^8.18.1",
+    "@typescript-eslint/parser": "8.50.1",
     "@vitejs/plugin-react": "^6.0.1",
     "@vitest/coverage-v8": "^4.1.6",
     "drizzle-dbml-generator": "^0.10.0",
     "drizzle-kit": "^0.31.10",
     "eslint": "^9.17.0",
     "eslint-config-prettier": "^9.1.0",
+    "eslint-plugin-react-hooks": "7.0.1",
     "fast-check": "^4.8.0",
     "jsdom": "^29.1.1",
+    "pg": "8.16.3",
     "postcss": "^8.0.0",
     "prettier": "^3.4.2",
     "tailwindcss": "^4.0.0",
@@ -98,6 +105,6 @@
     "vitest": "^4.1.6"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": "^20.19.0 || ^22.13.0 || >=24.0.0"
   }
 }

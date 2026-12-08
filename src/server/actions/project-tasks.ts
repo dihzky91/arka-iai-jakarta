@@ -573,7 +573,7 @@ export async function deleteProjectMilestone(id: string) {
   }
 }
 
-export async function recalculateProjectProgress(projectId: string) {
+async function recalculateProjectProgress(projectId: string) {
   const parsedId = uuidSchema.parse(projectId);
 
   const [agg] = await db

@@ -1,4 +1,4 @@
-import { db } from "@/server/db";
+import { db, type DBTransaction } from "@/server/db";
 import { auditLog } from "@/server/db/schema";
 
 type AuditLogEntry = {
@@ -9,6 +9,6 @@ type AuditLogEntry = {
   detail?: Record<string, unknown> | null;
 };
 
-export async function writeAuditLog(entry: AuditLogEntry): Promise<void> {
-  await db.insert(auditLog).values(entry);
+export async function writeAuditLog(entry: AuditLogEntry, executor: DBTransaction | typeof db = db): Promise<void> {
+  await executor.insert(auditLog).values(entry);
 }

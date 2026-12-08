@@ -8,7 +8,7 @@
 
 Setiap karyawan berhak atas jatah cuti tahunan yang diberikan oleh organisasi. Saat ini belum ada mekanisme pencatatan saldo cuti secara digital di sistem ARKA — pengajuan cuti sudah berjalan, namun belum ada validasi terhadap kuota yang tersedia.
 
-**Status Integrasi DingTalk:** Sistem ARKA sudah memiliki kode integrasi DingTalk untuk pengajuan cuti (`submit-leave.ts`, `sync-leave.ts`), namun **saat ini belum aktif/terkoneksi**. Oleh karena itu, modul saldo cuti ini dirancang untuk berjalan **mandiri di ARKA** — seluruh proses pengajuan dan approval dilakukan langsung di sistem tanpa ketergantungan pada DingTalk. Jika di kemudian hari integrasi DingTalk diaktifkan, modul saldo cuti tetap kompatibel (saldo tetap divalidasi dan diupdate terlepas dari sumber approval).
+**Status integrasi.** Pengajuan, persetujuan, dan pencatatan saldo cuti berjalan di ARKA. Referensi DingTalk berikut mencatat rencana terdahulu.
 
 Kebutuhan utama:
 - Setiap karyawan mendapat **12 hari cuti tahunan**

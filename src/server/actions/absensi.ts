@@ -139,17 +139,3 @@ export async function getAbsensiStats(opts?: {
 
   return stats;
 }
-
-export async function listUsersWithDingtalk() {
-  await requirePermission("absensi", "view");
-
-  return db
-    .select({
-      id: users.id,
-      namaLengkap: users.namaLengkap,
-      dingtalkUserId: users.dingtalkUserId,
-    })
-    .from(users)
-    .where(sql`${users.dingtalkUserId} IS NOT NULL`)
-    .orderBy(users.namaLengkap);
-}
