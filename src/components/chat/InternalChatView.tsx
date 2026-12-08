@@ -183,6 +183,8 @@ export function InternalChatView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
   const messageScrollRef = useRef<HTMLDivElement | null>(null);
+  const activePeerRef = useRef(selectedPeerId);
+  const threadRequestRef = useRef(0);
 
   const selectedPeer = useMemo(
     () => contacts.find((c) => c.id === selectedPeerId) ?? null,
@@ -209,17 +211,20 @@ export function InternalChatView({
   }, [messages, msgSearch]);
 
   const loadThread = useCallback(async (peerId: string, silent = false) => {
+    const request = ++threadRequestRef.current;
     if (!silent) setLoadingThread(true);
     try {
       const rows = await getChatThread(peerId);
+      if (activePeerRef.current !== peerId || request !== threadRequestRef.current) return;
       setMessages(rows);
+      const last = rows[rows.length - 1];
       setContacts((prev) =>
-        prev.map((c) => (c.id === peerId ? { ...c, unreadCount: 0 } : c)),
+        prev.map((c) => (c.id === peerId ? { ...c, unreadCount: 0, lastMessage: last ? last.body.trim() || (last.attachmentName ? `📎 ${last.attachmentName}` : "Lampiran") : null, lastMessageAt: last?.createdAt ?? null } : c)),
       );
     } catch {
-      if (!silent) toast.error("Gagal memuat pesan.");
+      if (!silent && activePeerRef.current === peerId && request === threadRequestRef.current) toast.error("Gagal memuat pesan.");
     } finally {
-      if (!silent) setLoadingThread(false);
+      if (activePeerRef.current === peerId && request === threadRequestRef.current) setLoadingThread(false);
     }
   }, []);
 
@@ -243,13 +248,13 @@ export function InternalChatView({
   useEffect(() => {
     if (!selectedPeerId || (!desktop && !mobileThreadOpen)) return;
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") {
+      if (document.visibilityState === "visible" && !sending && !loadingThread && !clearing) {
         void loadThread(selectedPeerId, true);
       }
     }, POLL_INTERVAL_MS);
 
     return () => window.clearInterval(timer);
-  }, [selectedPeerId, loadThread, desktop, mobileThreadOpen]);
+  }, [selectedPeerId, loadThread, desktop, mobileThreadOpen, sending, loadingThread, clearing]);
 
   useEffect(() => {
     if (slashQuery === null || slashQuery.length < 2) {
@@ -522,7 +527,21 @@ export function InternalChatView({
                 <button
                   key={c.id}
                   type="button"
-                  onClick={() => { setSelectedPeerId(c.id); setMobileThreadOpen(true); }}
+                  disabled={sending || uploading || clearing}
+                  onClick={() => {
+                    if (c.id !== selectedPeerId) {
+                      activePeerRef.current = c.id;
+                      ++threadRequestRef.current;
+                      setMessages([]);
+                      setLoadingThread(true);
+                      setDraft("");
+                      setPendingAttachment(null);
+                      setReplyTo(null);
+                      setEditingMsgId(null);
+                    }
+                    setSelectedPeerId(c.id);
+                    setMobileThreadOpen(true);
+                  }}
                   className={cn(
                     "w-full text-left px-3.5 py-3 motion-safe:transition-colors hover:bg-muted/50 active:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring flex items-center gap-3",
                     active && "bg-primary/10",
@@ -566,7 +585,7 @@ export function InternalChatView({
           <>
             <div className="px-3 md:px-4 py-3 border-b border-border/60 flex shrink-0 items-center justify-between gap-2">
               <div className="flex items-center gap-3 min-w-0">
-                <Button type="button" variant="ghost" size="icon" className="md:hidden shrink-0" aria-label="Kembali ke daftar kontak" onClick={() => setMobileThreadOpen(false)}>
+                <Button type="button" variant="ghost" size="icon" className="md:hidden shrink-0" aria-label="Kembali ke daftar kontak" disabled={sending || uploading || clearing} onClick={() => setMobileThreadOpen(false)}>
                   <ArrowLeft className="h-5 w-5" />
                 </Button>
                 <ChatAvatar
