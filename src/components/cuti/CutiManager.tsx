@@ -12,7 +12,9 @@ import {
   Search,
   Settings2,
   Paperclip,
+  SlidersHorizontal,
 } from "lucide-react";
+import { MobileBottomSheet } from "@/components/ui/mobile-bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
@@ -80,6 +82,9 @@ function CutiListTable({
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("all");
   const [jenisFilter, setJenisFilter] = useState("all");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [draftStatus, setDraftStatus] = useState("all");
+  const [draftJenis, setDraftJenis] = useState("all");
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [detailRow, setDetailRow] = useState<CutiRow | null>(null);
@@ -146,7 +151,40 @@ function CutiListTable({
             className="pl-9"
           />
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <div className="md:hidden">
+          <MobileBottomSheet
+            open={filterOpen}
+            onOpenChange={(open) => {
+              if (open) { setDraftStatus(statusFilter); setDraftJenis(jenisFilter); }
+              setFilterOpen(open);
+            }}
+            trigger={<Button variant="outline" className="w-full"><SlidersHorizontal className="size-4" /> Filter{statusFilter !== "all" || jenisFilter !== "all" ? " aktif" : ""}</Button>}
+            title="Filter Pengajuan Cuti"
+            description="Pilih status dan jenis cuti, lalu terapkan filter."
+          >
+            <div className="space-y-3">
+              <label className="block space-y-1 text-sm font-medium">
+                Status
+                <select className="block min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm" value={draftStatus} onChange={(event) => setDraftStatus(event.target.value)}>
+                  <option value="all">Semua Status</option>
+                  {Object.entries(STATUS_CUTI_LABEL).filter(([value]) => value !== "draft").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <label className="block space-y-1 text-sm font-medium">
+                Jenis cuti
+                <select className="block min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm" value={draftJenis} onChange={(event) => setDraftJenis(event.target.value)}>
+                  <option value="all">Semua Jenis</option>
+                  {JENIS_CUTI_OPTIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+                </select>
+              </label>
+              <div className="flex gap-2">
+                <Button variant="outline" onClick={() => { setDraftStatus("all"); setDraftJenis("all"); }}>Reset</Button>
+                <Button className="flex-1" onClick={() => { setStatusFilter(draftStatus); setJenisFilter(draftJenis); setPage(1); setFilterOpen(false); }}>Terapkan Filter</Button>
+              </div>
+            </div>
+          </MobileBottomSheet>
+        </div>
+        <div className="hidden flex-wrap gap-2 md:flex">
           <Select
             value={statusFilter}
             onValueChange={(v) => {
@@ -154,7 +192,7 @@ function CutiListTable({
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-[165px] max-sm:w-full">
+            <SelectTrigger className="w-[165px]">
               <SelectValue placeholder="Semua Status" />
             </SelectTrigger>
             <SelectContent>
