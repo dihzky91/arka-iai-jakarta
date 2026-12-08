@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Briefcase,
   Building2,
@@ -48,6 +48,11 @@ function formatJakartaTime(iso: string | null | undefined): string {
   }).format(new Date(iso));
 }
 
+function formatDuration(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60000));
+  return `${Math.floor(minutes / 60)}j ${minutes % 60}m`;
+}
+
 function formatNowWib(date: Date): string {
   return new Intl.DateTimeFormat("id-ID", {
     timeZone: "Asia/Jakarta",
@@ -68,19 +73,35 @@ export function ClockInOutCard({
   onSuccess?: () => void;
 }) {
   const [status, setStatus] = useState<TodayClockStatus | null>(initialStatus);
-  const [nowText, setNowText] = useState<string>("");
+  const [now, setNow] = useState<number | null>(null);
+  const nowText = now === null ? "" : formatNowWib(new Date(now));
   const [modeKerja, setModeKerja] = useState<ModeKerja>("wfo");
   const [catatan, setCatatan] = useState("");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+
+  const [success, setSuccess] = useState<"in" | "out" | null>(null);
+  useEffect(() => {
+    if (!success) return;
+    const timer = window.setTimeout(() => setSuccess(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [success]);
+
+  function showSuccess(kind: "in" | "out") {
+    setSuccess(kind);
+    try {
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches && typeof navigator.vibrate === "function") navigator.vibrate(35);
+    } catch { /* Optional device feedback. */ }
+  }
 
   // Jam live WIB (client-side only, 0 DB query)
   useEffect(() => {
-    setNowText(formatNowWib(new Date()));
+    setNow(Date.now());
     const timer = setInterval(() => {
-      setNowText(formatNowWib(new Date()));
+      setNow(Date.now());
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -106,6 +127,7 @@ export function ClockInOutCard({
       }
       setLocating(true);
       setGpsError(null);
+      setCoords(null);
       navigator.geolocation.getCurrentPosition(
         (pos) => {
           const next = {
@@ -130,24 +152,39 @@ export function ClockInOutCard({
     });
   }, []);
 
-  if (!status) return null;
-
-  const rec = status.record;
+  const rec = status?.record;
   const hasClockedIn = Boolean(rec?.jamMasuk);
   const hasClockedOut = Boolean(rec?.jamPulang);
 
-  const distanceMeters = coords
-    ? haversineDistanceMeters(
-        coords.lat,
-        coords.lng,
-        status.config.officeLat,
-        status.config.officeLng,
-      )
-    : null;
-  const withinRadius =
-    distanceMeters !== null && distanceMeters <= status.config.radiusMeter;
+  // Use the same active location candidates as server validation, without a request.
+  const { matched, location } = useMemo(() => {
+    if (!coords || !status) return { matched: undefined, location: undefined };
+    const locations = [
+      { namaLokasi: status.config.namaLokasi, lat: status.config.officeLat, lng: status.config.officeLng, radiusMeter: status.config.radiusMeter },
+      ...status.config.locations.filter((loc) => loc.isActive),
+    ];
+    const evaluated = locations.map((loc) => ({
+      ...loc, distance: haversineDistanceMeters(coords.lat, coords.lng, loc.lat, loc.lng),
+    })).sort((a, b) => a.distance - b.distance);
+    const matched = evaluated.find((loc) => loc.distance <= loc.radiusMeter);
+    return { matched, location: matched ?? evaluated[0] };
+  }, [coords, status]);
+
+  if (!status) return null;
+  const effectiveMode = hasClockedIn ? rec?.modeKerja : modeKerja;
+  const start = rec?.jamMasuk ? Date.parse(rec.jamMasuk) : NaN;
+  const end = rec?.jamPulang ? Date.parse(rec.jamPulang) : now;
+  const elapsed = end !== null && Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
+  const shiftStart = Date.parse(status.tanggal + "T" + status.shift.jamMasuk.slice(0, 5) + ":00+07:00");
+  const shiftEnd = Date.parse(status.tanggal + "T" + status.shift.jamPulang.slice(0, 5) + ":00+07:00");
+  const target = shiftEnd - shiftStart;
+  const progress = elapsed !== null && target > 0 ? Math.min(100, Math.floor(elapsed / target * 100)) : null;
+  const hour = Number(nowText.slice(0, 2));
+  const greeting = hasClockedOut ? "Terima kasih atas kerja keras hari ini." : hasClockedIn ? "Semangat bekerja!" : nowText ? (hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 18 ? "Selamat sore" : "Selamat malam") + ", siap memulai aktivitas?" : "";
 
   const handleClockIn = async () => {
+    if (submittingRef.current || locating || success) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       let currentCoords = coords;
@@ -167,6 +204,8 @@ export function ClockInOutCard({
         return;
       }
 
+      setStatus((prev) => prev ? { ...prev, record: { id: res.data.id, jamMasuk: res.data.jamMasuk, jamPulang: null, status: res.data.status, modeKerja, keterlambatanMenit: res.data.keterlambatanMenit, jarakMasukMeter: res.data.jarakMeter, jarakPulangMeter: null, catatan: catatan.trim() || null } } : prev);
+      showSuccess("in");
       toast.success(
         res.data.keterlambatanMenit > 0
           ? `Clock In berhasil (terlambat ${res.data.keterlambatanMenit} menit).`
@@ -178,11 +217,14 @@ export function ClockInOutCard({
     } catch {
       toast.error("Gagal melakukan Clock In.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   const handleClockOut = async () => {
+    if (submittingRef.current || locating || success) return;
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       let currentCoords = coords;
@@ -201,6 +243,8 @@ export function ClockInOutCard({
         return;
       }
 
+      setStatus((prev) => prev?.record ? { ...prev, record: { ...prev.record, jamPulang: res.data.jamPulang, jarakPulangMeter: res.data.jarakMeter } } : prev);
+      showSuccess("out");
       toast.success("Clock Out berhasil! Terima kasih atas kerja keras hari ini.");
       setCatatan("");
       await refreshStatus();
@@ -208,83 +252,77 @@ export function ClockInOutCard({
     } catch {
       toast.error("Gagal melakukan Clock Out.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
 
   return (
-    <Card className="border-border/70 gap-3 py-4 sm:gap-6 sm:py-6">
+    <Card className="relative border-border/70 gap-3 py-4 sm:gap-6 sm:py-6">
       <CardHeader className={compact ? "px-4 pb-0 sm:px-6 sm:pb-3" : "px-4 pb-0 sm:px-6 sm:pb-4"}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Clock className="h-4 w-4 text-primary" />
             <CardTitle className="text-base">Absensi Harian</CardTitle>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="font-normal">
-              Shift {status.shift.label}: {status.shift.jamMasuk}–{status.shift.jamPulang}
-            </Badge>
-            <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
-              {nowText ? `${nowText} WIB` : "—"}
-            </span>
-          </div>
+          <Badge variant="outline" className="font-normal">Shift {status.shift.label}</Badge>
+        </div>
+        <div className="flex flex-col items-center gap-1 pt-2 text-center">
+          <p className={`font-semibold tracking-tight tabular-nums ${compact ? "text-3xl" : "text-4xl sm:text-5xl"}`}>{nowText || "—"} <span className="text-xs font-normal text-muted-foreground">WIB</span></p>
+          {greeting && <p className="text-sm text-muted-foreground">{greeting}</p>}
+          <p className="text-xs text-muted-foreground">Jam kerja {status.shift.jamMasuk}–{status.shift.jamPulang}</p>
         </div>
       </CardHeader>
 
       <CardContent className="space-y-3 px-4 sm:space-y-4 sm:px-6">
-        {/* Status ringkas masuk & pulang */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Jam Masuk</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">
-              {formatJakartaTime(rec?.jamMasuk)}
-            </p>
-            {rec && rec.keterlambatanMenit > 0 && (
-              <p className="text-xs text-amber-600">
-                Terlambat {rec.keterlambatanMenit} mnt
-              </p>
-            )}
-          </div>
-
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Jam Pulang</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">
-              {formatJakartaTime(rec?.jamPulang)}
-            </p>
-            {rec?.jarakPulangMeter != null && (
-              <p className="text-xs text-muted-foreground">
-                {rec.jarakPulangMeter} m dari kantor
-              </p>
-            )}
-          </div>
-
-          <div className="col-span-2 flex flex-wrap items-center justify-between gap-1 rounded-lg border bg-muted/30 px-3 py-2 sm:col-span-1 sm:block sm:p-3">
-            <p className="text-xs text-muted-foreground">Status Hari Ini</p>
-            <div className="flex flex-wrap items-center gap-1.5 sm:mt-1">
-              {!hasClockedIn ? (
-                <Badge variant="secondary">Belum Clock In</Badge>
-              ) : hasClockedOut ? (
-                <Badge className="bg-emerald-600 hover:bg-emerald-600">
-                  <CheckCircle2 className="mr-1 h-3 w-3" />
-                  Selesai
-                </Badge>
-              ) : (
-                <Badge className="bg-blue-600 hover:bg-blue-600">Sedang Bekerja</Badge>
-              )}
-              {rec && (
-                <Badge variant="outline" className="uppercase">
-                  {rec.modeKerja.replace("_", " ")}
-                </Badge>
-              )}
+        <div className="rounded-xl border border-border/60 bg-muted/20 p-3 sm:p-4">
+          <div className="relative grid grid-cols-2 gap-3 text-center">
+            <div aria-hidden="true" className="absolute left-1/4 right-1/4 top-3 h-0.5 bg-border">
+              <div className={hasClockedOut ? "h-full bg-emerald-600" : hasClockedIn ? "h-full w-1/2 bg-primary" : "hidden"} />
             </div>
+            {[
+              { label: "Jam Masuk", time: rec?.jamMasuk, done: hasClockedIn, active: !hasClockedIn, schedule: status.shift.jamMasuk },
+              { label: "Jam Pulang", time: rec?.jamPulang, done: hasClockedOut, active: hasClockedIn && !hasClockedOut, schedule: status.shift.jamPulang },
+            ].map((step) => (
+              <div key={step.label} className="relative flex min-w-0 flex-col items-center gap-1">
+                <span className={`grid size-6 place-items-center rounded-full border-2 ring-4 ring-background ${step.done ? "border-emerald-600 bg-emerald-600 text-white" : step.active ? "border-primary bg-background text-primary" : "border-border bg-background text-muted-foreground"}`}>
+                  {step.done ? <CheckCircle2 className="size-4" /> : <span className="size-2 rounded-full bg-current" />}
+                </span>
+                <span className="text-xs text-muted-foreground">{step.label}</span>
+                <span className="text-xl font-semibold tabular-nums">{formatJakartaTime(step.time)}</span>
+                <span className="text-xs text-muted-foreground">Jadwal {step.schedule}</span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <Badge variant="secondary">{hasClockedOut ? "Absensi Selesai" : hasClockedIn ? "Sedang Bekerja" : "Belum Clock In"}</Badge>
+            {rec && <Badge variant="outline" className="uppercase">{rec.modeKerja.replace("_", " ")}</Badge>}
+            {rec && rec.keterlambatanMenit > 0 && <span className="text-xs text-amber-600">Terlambat {rec.keterlambatanMenit} mnt</span>}
+            {rec?.jarakPulangMeter != null && <span className="text-xs text-muted-foreground">{rec.jarakPulangMeter} m dari lokasi absensi saat pulang</span>}
           </div>
         </div>
+
+        {hasClockedIn && !hasClockedOut && elapsed !== null && (
+          <div className="space-y-2 rounded-xl border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">Durasi kehadiran</span>
+              <span className="font-semibold tabular-nums">{formatDuration(elapsed)}</span>
+            </div>
+            {progress !== null && <>
+              <div role="progressbar" aria-label="Durasi kehadiran dibanding rentang shift" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} className="h-2 overflow-hidden rounded-full bg-muted">
+                <div className="h-full rounded-full bg-primary motion-safe:transition-all" style={{ width: progress + "%" }} />
+              </div>
+              <div className="flex flex-wrap justify-between gap-1 text-xs text-muted-foreground"><span>{progress}% rentang shift</span><span>Rentang jadwal {formatDuration(target)}</span></div>
+            </>}
+            <p className="text-xs text-muted-foreground">Estimasi kehadiran, termasuk waktu istirahat.</p>
+          </div>
+        )}
 
         {/* Form aksi jika belum selesai */}
         {!hasClockedOut && (
           <div className="space-y-3">
             {!hasClockedIn && (
-              <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
+              <div className="grid grid-cols-3 gap-2">
                 {MODE_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
                   const active = modeKerja === opt.value;
@@ -295,11 +333,12 @@ export function ClockInOutCard({
                       size="sm"
                       variant={active ? "default" : "outline"}
                       onClick={() => setModeKerja(opt.value)}
+                      disabled={submitting || success !== null}
                       aria-pressed={active}
-                      className="min-h-11 min-w-0 gap-1 px-1 text-xs sm:min-h-9 sm:px-3 sm:text-sm"
+                      className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs"
                     >
-                      <Icon className="mr-1 h-3.5 w-3.5 shrink-0 sm:mr-1.5" />
-                      <span className="sm:hidden">{opt.value === "wfo" ? "WFO" : opt.label}</span>
+                      <Icon className="size-5 shrink-0" />
+                      <span className="sm:hidden">{opt.value === "wfo" ? "WFO" : opt.value === "dinas_luar" ? "Dinas" : opt.label}</span>
                       <span className="hidden sm:inline">{opt.label}</span>
                     </Button>
                   );
@@ -309,28 +348,13 @@ export function ClockInOutCard({
 
             {/* Status GPS */}
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2 text-xs">
-              <div className="flex items-center gap-2">
-                <MapPin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                {gpsError ? (
-                  <span className="text-destructive">{gpsError}</span>
-                ) : distanceMeters !== null ? (
-                  <span
-                    className={
-                      withinRadius
-                        ? "font-medium text-emerald-600"
-                        : "font-medium text-amber-600"
-                    }
-                  >
-                    {distanceMeters} m dari {status.config.namaLokasi}{" "}
-                    {withinRadius
-                      ? "(Dalam Radius)"
-                      : `(Di luar radius maks ${status.config.radiusMeter} m)`}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">
-                    GPS dicek saat absen (radius maks. {status.config.radiusMeter} m)
-                  </span>
-                )}
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <MapPin className={`size-5 shrink-0 ${gpsError ? "text-destructive" : matched ? "text-emerald-600" : location ? "text-amber-600" : "text-muted-foreground"}`} />
+                <div className="min-w-0 space-y-1">
+                  <p className="font-medium">{locating ? "Mencari lokasi..." : gpsError ? "Lokasi belum terverifikasi" : matched ? "Dalam jangkauan lokasi" : location ? "Di luar jangkauan lokasi" : "Verifikasi lokasi"}</p>
+                  <p className="break-words text-muted-foreground">{gpsError ?? (location ? `${location.distance} m dari ${location.namaLokasi} · Radius ${location.radiusMeter} m` : "Lokasi belum diperiksa")}</p>
+                  <p className="text-muted-foreground">{effectiveMode === "wfo" && status.config.wajibGpsWfo ? "GPS wajib untuk WFO; validasi akhir oleh server." : "Informasi lokasi; bukan penentu keberhasilan absensi."}</p>
+                </div>
               </div>
               <Button
                 type="button"
@@ -338,7 +362,7 @@ export function ClockInOutCard({
                 size="sm"
                 className="min-h-11 px-2 text-xs sm:min-h-7"
                 onClick={() => void requestLocation()}
-                disabled={locating}
+                disabled={locating || submitting || success !== null}
               >
                 <RefreshCw
                   className={`mr-1 h-3 w-3 ${locating ? "animate-spin" : ""}`}
@@ -348,8 +372,10 @@ export function ClockInOutCard({
             </div>
 
             {/* Input catatan + tombol aksi */}
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col gap-2">
               <Input
+                aria-label="Catatan absensi"
+                disabled={submitting || success !== null}
                 value={catatan}
                 onChange={(e) => setCatatan(e.target.value)}
                 placeholder={
@@ -363,8 +389,8 @@ export function ClockInOutCard({
                 <Button
                   type="button"
                   onClick={handleClockIn}
-                  disabled={submitting || locating}
-                  className="h-12 w-full bg-emerald-600 text-base font-semibold text-white hover:bg-emerald-700 sm:h-10 sm:w-auto sm:min-w-[150px] sm:text-sm"
+                  disabled={submitting || locating || success !== null}
+                  className="h-14 w-full rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98] bg-emerald-600 text-base font-semibold text-white hover:bg-emerald-700"
                 >
                   {submitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -377,9 +403,8 @@ export function ClockInOutCard({
                 <Button
                   type="button"
                   onClick={handleClockOut}
-                  disabled={submitting || locating}
-                  variant="destructive"
-                  className="h-12 w-full text-base font-semibold sm:h-10 sm:w-auto sm:min-w-[150px] sm:text-sm"
+                  disabled={submitting || locating || success !== null}
+                  className="h-14 w-full rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98] bg-blue-600 text-base font-semibold text-white hover:bg-blue-700"
                 >
                   {submitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -392,7 +417,30 @@ export function ClockInOutCard({
             </div>
           </div>
         )}
+        {hasClockedOut && (
+          <div className="space-y-3 rounded-xl border bg-muted/20 p-3">
+            <div className="flex items-center justify-center gap-2 font-medium"><CheckCircle2 className="size-5 text-emerald-600" /> Ringkasan Kehadiran</div>
+            <div className="grid grid-cols-2 gap-2 text-center">
+              <div className="rounded-lg bg-background p-2"><p className="text-xs text-muted-foreground">Durasi kehadiran</p><p className="font-semibold tabular-nums">{elapsed === null ? "—" : formatDuration(elapsed)}</p></div>
+              <div className="rounded-lg bg-background p-2"><p className="text-xs text-muted-foreground">Mode kerja</p><p className="font-semibold">{MODE_OPTIONS.find((opt) => opt.value === rec?.modeKerja)?.label ?? "—"}</p></div>
+            </div>
+            <p className="text-center text-xs text-muted-foreground">Durasi tercatat termasuk waktu istirahat.</p>
+          </div>
+        )}
       </CardContent>
+      {success && (
+        <div role="status" aria-live="polite" className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 rounded-xl bg-card/95 p-4 text-center shadow-sm">
+          <style>{`@keyframes arka-attendance-pop{0%{opacity:0;transform:scale(.5)}65%{transform:scale(1.08)}100%{opacity:1;transform:scale(1)}} @keyframes arka-attendance-ripple{from{opacity:.35;transform:scale(.8)}to{opacity:0;transform:scale(1.65)}} @keyframes arka-attendance-draw{from{stroke-dashoffset:40}to{stroke-dashoffset:0}} @keyframes arka-attendance-fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}} @media(prefers-reduced-motion:no-preference){.arka-attendance-pop{animation:arka-attendance-pop .45s ease-out both}.arka-attendance-ripple{animation:arka-attendance-ripple .9s ease-out both}.arka-attendance-tick{stroke-dasharray:40;animation:arka-attendance-draw .4s .2s ease-out both}.arka-attendance-copy{animation:arka-attendance-fade .4s .25s both}}`}</style>
+          <div className={`relative grid size-20 place-items-center rounded-full text-white ${success === "in" ? "bg-emerald-600" : "bg-blue-600"} arka-attendance-pop`} aria-hidden="true">
+            <span className={`absolute inset-0 rounded-full border-2 opacity-0 ${success === "in" ? "border-emerald-600" : "border-blue-600"} arka-attendance-ripple`} />
+            <svg viewBox="0 0 40 40" className="size-11"><path className="arka-attendance-tick" d="M9 20l8 8 15-17" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </div>
+          <div className="arka-attendance-copy space-y-1">
+            <p className="text-xl font-semibold">{success === "in" ? "Clock In Berhasil!" : "Clock Out Berhasil!"}</p>
+            <p className="text-sm text-muted-foreground">{success === "in" ? "Selamat bekerja!" : "Terima kasih atas kerja keras hari ini."}</p>
+          </div>
+        </div>
+      )}
     </Card>
   );
 }

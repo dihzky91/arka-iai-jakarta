@@ -547,27 +547,25 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
   }
 
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
-  const jarakMeter = hasCoords
-    ? haversineDistanceMeters(
-        latitude,
-        longitude,
-        config.officeLat,
-        config.officeLng,
-      )
+  const locationEval = hasCoords
+    ? evaluateAbsensiLocations(latitude, longitude, config)
+    : null;
+  const jarakMeter = locationEval
+    ? (locationEval.matched?.distance ?? locationEval.nearest.distance)
     : null;
 
-  // Untuk WFO, cek radius GPS juga saat clock-out jika wajib GPS
+  // WFO may clock out at any active attendance location.
   if (existing.modeKerja === "wfo" && config.wajibGpsWfo) {
-    if (!hasCoords || jarakMeter === null) {
+    if (!locationEval) {
       return {
         ok: false as const,
         error: "Lokasi GPS wajib diaktifkan untuk Clock Out WFO.",
       };
     }
-    if (jarakMeter > config.radiusMeter) {
+    if (!locationEval.matched) {
       return {
         ok: false as const,
-        error: `Anda berada ${jarakMeter} meter dari ${config.namaLokasi} (maksimal ${config.radiusMeter} meter).`,
+        error: `Anda berada ${locationEval.nearest.distance} meter dari lokasi terdekat (${locationEval.nearest.namaLokasi}, maksimal ${locationEval.nearest.radiusMeter} meter).`,
       };
     }
   }
