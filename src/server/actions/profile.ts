@@ -1,15 +1,36 @@
-﻿"use server";
+"use server";
 
+import { cache } from "react";
 import { eq } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, unstable_cache, updateTag } from "next/cache";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
-import { users, auditLog } from "@/server/db/schema";
+import { users } from "@/server/db/schema";
 import { requireSession } from "./auth";
 import { getStorageProvider } from "@/lib/storage";
 import { env } from "@/lib/env";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
+
+const USER_AVATAR_TAG = "user-avatar";
+
+const cachedGetUserAvatarUrl = unstable_cache(
+  async (userId: string): Promise<string | null> => {
+    const [row] = await db
+      .select({ avatarUrl: users.avatarUrl })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1);
+    return row?.avatarUrl ?? null;
+  },
+  ["user-avatar"],
+  { tags: [USER_AVATAR_TAG], revalidate: 3600 },
+);
+
+export const getMyAvatarUrl = cache(async (): Promise<string | null> => {
+  const session = await requireSession();
+  return cachedGetUserAvatarUrl(session.user.id);
+});
 
 export type ProfileRow = {
   id: string;
@@ -63,7 +84,7 @@ const profileUpdateSchema = z.object({
     .or(z.literal("")),
 });
 
-const ALLOWED_AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const ALLOWED_AVATAR_TYPES = ["image/png", "image/jpeg", "image/jpg", "image/webp"];
 
 export async function updateMyProfile(formData: FormData) {
   const session = await requireSession();
@@ -84,13 +105,23 @@ export async function updateMyProfile(formData: FormData) {
   let avatarUrl: string | undefined;
   const avatarFile = formData.get("avatar") as File | null;
   if (avatarFile && avatarFile.size > 0) {
-    enforceUploadRateLimit(session.user.id);
-    if (!ALLOWED_AVATAR_TYPES.includes(avatarFile.type)) {
+    try {
+      enforceUploadRateLimit(session.user.id);
+    } catch (err) {
+      return {
+        ok: false as const,
+        error: err instanceof Error ? err.message : "Terlalu banyak upload. Coba lagi sebentar.",
+      };
+    }
+
+    const normalizedMime = avatarFile.type.trim().toLowerCase();
+    if (!ALLOWED_AVATAR_TYPES.includes(normalizedMime)) {
       return {
         ok: false as const,
         error: "Format avatar tidak didukung. Gunakan PNG, JPG, atau WebP.",
       };
     }
+
     const maxBytes = env.STORAGE_MAX_FILE_MB * 1024 * 1024;
     if (avatarFile.size > maxBytes) {
       return {
@@ -98,15 +129,32 @@ export async function updateMyProfile(formData: FormData) {
         error: `Avatar melebihi batas ${env.STORAGE_MAX_FILE_MB} MB.`,
       };
     }
-    const storage = getStorageProvider();
-    const result = await storage.upload({
-      body: Buffer.from(await avatarFile.arrayBuffer()),
-      fileName: avatarFile.name,
-      contentType: avatarFile.type,
-      folder: "avatars",
-      publicId: session.user.id,
-    });
-    avatarUrl = result.url;
+
+    try {
+      const storage = getStorageProvider();
+      const contentType = normalizedMime === "image/jpg" ? "image/jpeg" : normalizedMime;
+      const result = await storage.upload({
+        body: Buffer.from(await avatarFile.arrayBuffer()),
+        fileName: avatarFile.name || "avatar.webp",
+        contentType,
+        folder: "avatars",
+        publicId: session.user.id,
+      });
+      // Tambahkan cache-buster untuk path internal (/api/files/...) agar browser
+      // langsung memuat foto terbaru setelah upload ulang dengan publicId yang sama.
+      avatarUrl = result.url.startsWith("/api/files/")
+        ? `${result.url}?v=${Date.now()}`
+        : result.url;
+    } catch (err) {
+      console.error("[updateMyProfile] Gagal upload avatar:", err);
+      return {
+        ok: false as const,
+        error:
+          err instanceof Error
+            ? `Gagal mengunggah foto profil: ${err.message}`
+            : "Gagal mengunggah foto profil. Silakan coba lagi.",
+      };
+    }
   }
 
   const namaLengkap = parsed.data.namaLengkap || undefined;
@@ -135,8 +183,13 @@ export async function updateMyProfile(formData: FormData) {
     },
   });
 
+  if (avatarUrl !== undefined) {
+    updateTag(USER_AVATAR_TAG);
+  }
+  revalidatePath("/", "layout");
   revalidatePath("/pengaturan");
   revalidatePath("/profil");
   revalidatePath("/dashboard");
-  return { ok: true as const };
+  revalidatePath("/projects");
+  return { ok: true as const, avatarUrl };
 }

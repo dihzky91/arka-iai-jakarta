@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { UserProfileCard } from "@/components/profil/UserProfileCard";
+import { PasskeyManagementCard } from "@/components/profil/PasskeyManagementCard";
 import { getMyProfile } from "@/server/actions/profile";
 
 export const metadata: Metadata = {
@@ -15,10 +16,11 @@ export default async function ProfilPage() {
   return (
     <PageWrapper
       title="Profil Saya"
-      description="Kelola nama, foto, dan informasi kontak Anda."
+      description="Kelola nama, foto, keamanan biometrik, dan informasi kontak Anda."
     >
-      <div className="max-w-2xl">
+      <div className="max-w-2xl space-y-6">
         <UserProfileCard initial={profile} />
+        <PasskeyManagementCard />
       </div>
     </PageWrapper>
   );

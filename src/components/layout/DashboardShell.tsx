@@ -25,6 +25,7 @@ interface DashboardShellProps {
   isSuperAdmin: boolean;
   userName?: string | null;
   userId?: string;
+  userAvatarUrl?: string | null;
   pathname?: string;
   colorTheme?: ColorThemeId;
 }
@@ -39,6 +40,7 @@ export function DashboardShell({
   isSuperAdmin,
   userName,
   userId,
+  userAvatarUrl,
   pathname,
   colorTheme = "ocean",
 }: DashboardShellProps) {
@@ -85,6 +87,7 @@ export function DashboardShell({
           <Header
             userName={userName}
             userId={userId}
+            userAvatarUrl={userAvatarUrl}
             userRole={userRole}
             isSuperAdmin={isSuperAdmin}
             colorTheme={colorTheme}

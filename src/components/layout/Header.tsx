@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -39,6 +39,7 @@ const NotificationBell = dynamic(
 interface HeaderProps {
   userName?: string | null;
   userId?: string;
+  userAvatarUrl?: string | null;
   userRole?: string | null;
   isSuperAdmin?: boolean;
   colorTheme?: ColorThemeId;
@@ -49,6 +50,7 @@ interface HeaderProps {
 export function Header({
   userName,
   userId,
+  userAvatarUrl,
   userRole,
   isSuperAdmin,
   colorTheme = "ocean",
@@ -56,7 +58,9 @@ export function Header({
   onOpenSearch,
 }: HeaderProps) {
   const [pending, startTransition] = useTransition();
+  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const { setTheme, theme } = useTheme();
+  const showAvatar = Boolean(userAvatarUrl && failedAvatarUrl !== userAvatarUrl);
   const pathname = usePathname();
   const breadcrumb = useMemo(
     () => getNavigationBreadcrumb(pathname),
@@ -188,9 +192,19 @@ export function Header({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="sm" className="h-8 gap-2 rounded-full px-1.5 sm:px-2">
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
-                  {initials}
-                </div>
+                {showAvatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={userAvatarUrl!}
+                    alt={name}
+                    className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
+                    onError={() => setFailedAvatarUrl(userAvatarUrl ?? null)}
+                  />
+                ) : (
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+                    {initials}
+                  </div>
+                )}
                 <span className="hidden max-w-[120px] truncate text-sm font-normal text-foreground sm:inline">
                   {name}
                 </span>
@@ -200,9 +214,19 @@ export function Header({
             <DropdownMenuContent align="end" className="w-64">
               <DropdownMenuLabel className="font-normal">
                 <div className="flex items-center gap-3 py-1">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
-                    {initials}
-                  </div>
+                  {showAvatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={userAvatarUrl!}
+                      alt={name}
+                      className="h-10 w-10 shrink-0 rounded-full border border-border object-cover"
+                      onError={() => setFailedAvatarUrl(userAvatarUrl ?? null)}
+                    />
+                  ) : (
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-semibold text-primary-foreground">
+                      {initials}
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium text-foreground">{name}</p>
                     <p className="text-xs text-muted-foreground">IAI Jakarta</p>

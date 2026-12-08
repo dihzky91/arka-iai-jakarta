@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { genericOAuth } from "better-auth/plugins";
+import { passkey } from "@better-auth/passkey";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { db } from "./db";
@@ -10,6 +11,7 @@ import {
   session as sessionTable,
   account as accountTable,
   verification as verificationTable,
+  passkey as passkeyTable,
   absensiKaryawan,
 } from "./db/schema";
 import { sendTemplatedEmail } from "@/lib/email/template-engine";
@@ -24,6 +26,7 @@ export const auth = betterAuth({
       session: sessionTable,
       account: accountTable,
       verification: verificationTable,
+      passkey: passkeyTable,
     },
     usePlural: false,
   }),
@@ -165,6 +168,13 @@ export const auth = betterAuth({
 
   plugins: [
     nextCookies(),
+    passkey({
+      rpName: "ARKA IAI Jakarta",
+      authenticatorSelection: {
+        residentKey: "preferred",
+        userVerification: "preferred",
+      },
+    }),
     genericOAuth({
       config: [
         {

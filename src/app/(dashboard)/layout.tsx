@@ -5,6 +5,7 @@ import { countUnreadAnnouncements } from "@/server/actions/announcements";
 import { countUnreadDisposisi } from "@/server/actions/disposisi";
 import { getSystemSettings } from "@/server/actions/systemSettings";
 import { getUserColorTheme } from "@/server/actions/color-theme";
+import { getMyAvatarUrl } from "@/server/actions/profile";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { AnnouncementToastNotifier } from "@/components/announcements/AnnouncementToastNotifier";
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
@@ -25,11 +26,18 @@ export default async function DashboardLayout({
   const userRole =
     access?.role ?? (session.user as { role?: string } | undefined)?.role ?? null;
 
-  const [unreadDisposisiCount, unreadAnnouncementCount, systemIdentity, colorTheme] = await Promise.all([
+  const [
+    unreadDisposisiCount,
+    unreadAnnouncementCount,
+    systemIdentity,
+    colorTheme,
+    userAvatarUrl,
+  ] = await Promise.all([
     countUnreadDisposisi(),
     countUnreadAnnouncements(),
     getSystemSettings(),
     getUserColorTheme(),
+    getMyAvatarUrl(),
   ]);
 
   // Ambil pathname dari header agar SSR match dengan client hydration
@@ -48,6 +56,7 @@ export default async function DashboardLayout({
       isSuperAdmin={access?.isSuperAdmin ?? false}
       userName={session.user.name}
       userId={session.user.id}
+      userAvatarUrl={userAvatarUrl}
       pathname={pathname}
       colorTheme={colorTheme}
     >

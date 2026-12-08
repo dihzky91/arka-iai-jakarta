@@ -7,6 +7,7 @@ import {
   Building2,
   Eye,
   EyeOff,
+  Fingerprint,
   Loader2,
   Lock,
   Mail,
@@ -45,6 +46,8 @@ export function LoginPageClient({
   const [remember, setRemember] = useState(false);
   const [loading, setLoading] = useState(false);
   const [dingtalkLoading, setDingtalkLoading] = useState(false);
+  const [passkeyLoading, setPasskeyLoading] = useState(false);
+  const [passkeySupported, setPasskeySupported] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -57,6 +60,11 @@ export function LoginPageClient({
     } catch {
       // localStorage tidak tersedia (mode privat) — abaikan.
     }
+    setPasskeySupported(
+      typeof window !== "undefined" &&
+        typeof window.PublicKeyCredential !== "undefined" &&
+        window.isSecureContext,
+    );
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -108,6 +116,44 @@ export function LoginPageClient({
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal login dengan DingTalk");
       setDingtalkLoading(false);
+    }
+  }
+
+  async function handlePasskeyLogin() {
+    setPasskeyLoading(true);
+    setError(null);
+    try {
+      const res = await authClient.signIn.passkey();
+      if (res?.error) {
+        const code = ("code" in res.error ? res.error.code : "")?.toUpperCase() ?? "";
+        const msg = (res.error.message ?? "").toLowerCase();
+        if (code.includes("CANCELLED") || msg.includes("cancel") || msg.includes("abort")) {
+          setError("Verifikasi sidik jari / passkey dibatalkan.");
+        } else if (code.includes("PASSKEY_NOT_FOUND") || msg.includes("not found")) {
+          setError(
+            "Passkey tidak ditemukan atau sudah dihapus. Silakan masuk dengan email & kata sandi.",
+          );
+        } else {
+          setError(
+            res.error.message ||
+              "Gagal verifikasi biometrik. Silakan coba lagi atau gunakan email & kata sandi.",
+          );
+        }
+        setPasskeyLoading(false);
+        return;
+      }
+
+      const destination = redirectTo || "/dashboard";
+      router.push(destination);
+      window.location.assign(destination);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "";
+      if (msg.toLowerCase().includes("cancel") || msg.toLowerCase().includes("abort")) {
+        setError("Verifikasi sidik jari / passkey dibatalkan.");
+      } else {
+        setError(msg || "Gagal login dengan sidik jari / passkey.");
+      }
+      setPasskeyLoading(false);
     }
   }
 
@@ -208,7 +254,7 @@ export function LoginPageClient({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="nama@email.com"
-                    autoComplete="email"
+                    autoComplete="username webauthn"
                     aria-invalid={!!error || undefined}
                     className="h-11 rounded-xl pl-10"
                   />
@@ -319,34 +365,59 @@ export function LoginPageClient({
               </div>
             </div>
 
-            <Button
-              type="button"
-              variant="outline"
-              disabled={dingtalkLoading || loading}
-              onClick={handleDingTalkLogin}
-              className="h-11 w-full rounded-xl border-border/90 text-foreground/90 hover:bg-muted/60"
-              size="lg"
-            >
-              {dingtalkLoading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Menghubungkan ke DingTalk...
-                </>
-              ) : (
-                <>
-                  {/* DingTalk official mark */}
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="h-4 w-4 shrink-0 text-[#0089FF]"
-                    aria-hidden="true"
-                    fill="currentColor"
-                  >
-                    <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm5.16 7.36c-.28.88-.93 2.09-1.78 3.16h1.27c.25 0 .37.29.2.48l-3.7 4.22c-.19.22-.55.08-.53-.21l.23-2.66h-1.15c-.26 0-.42-.28-.3-.51l.83-1.6c-1.56-.34-3.09-1.16-4.02-2.29-.18-.22-.02-.55.26-.53 1.4.09 2.91.02 4.35-.25-1.16-.51-2.26-1.26-3.06-2.16-.2-.22-.04-.57.26-.55 2.38.18 4.86.95 6.84 2.13.38.22.55.38.3.77z" />
-                  </svg>
-                  Login dengan DingTalk
-                </>
-              )}
-            </Button>
+            <div className="space-y-2.5">
+              {passkeySupported ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={passkeyLoading || dingtalkLoading || loading}
+                  onClick={handlePasskeyLogin}
+                  className="h-11 w-full rounded-xl border-border/90 text-foreground/90 hover:bg-muted/60"
+                  size="lg"
+                >
+                  {passkeyLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Memverifikasi sidik jari...
+                    </>
+                  ) : (
+                    <>
+                      <Fingerprint className="h-4 w-4 shrink-0 text-[#1B367E] dark:text-sky-400" />
+                      Login dengan Sidik Jari / Passkey
+                    </>
+                  )}
+                </Button>
+              ) : null}
+
+              <Button
+                type="button"
+                variant="outline"
+                disabled={dingtalkLoading || passkeyLoading || loading}
+                onClick={handleDingTalkLogin}
+                className="h-11 w-full rounded-xl border-border/90 text-foreground/90 hover:bg-muted/60"
+                size="lg"
+              >
+                {dingtalkLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Menghubungkan ke DingTalk...
+                  </>
+                ) : (
+                  <>
+                    {/* DingTalk official mark */}
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="h-4 w-4 shrink-0 text-[#0089FF]"
+                      aria-hidden="true"
+                      fill="currentColor"
+                    >
+                      <path d="M12 2C6.477 2 2 6.477 2 12s4.477 10 10 10 10-4.477 10-10S17.523 2 12 2zm5.16 7.36c-.28.88-.93 2.09-1.78 3.16h1.27c.25 0 .37.29.2.48l-3.7 4.22c-.19.22-.55.08-.53-.21l.23-2.66h-1.15c-.26 0-.42-.28-.3-.51l.83-1.6c-1.56-.34-3.09-1.16-4.02-2.29-.18-.22-.02-.55.26-.53 1.4.09 2.91.02 4.35-.25-1.16-.51-2.26-1.26-3.06-2.16-.2-.22-.04-.57.26-.55 2.38.18 4.86.95 6.84 2.13.38.22.55.38.3.77z" />
+                    </svg>
+                    Login dengan DingTalk
+                  </>
+                )}
+              </Button>
+            </div>
 
             <div className="mt-5 border-t border-border/70 pt-4 text-center text-xs text-muted-foreground">
               Belum punya akses?{" "}

@@ -328,6 +328,29 @@ export const verification = pgTable("verification", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
+export const passkey = pgTable(
+  "passkey",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    publicKey: text("public_key").notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    credentialID: text("credential_id").notNull(),
+    counter: integer("counter").notNull(),
+    deviceType: text("device_type").notNull(),
+    backedUp: boolean("backed_up").notNull(),
+    transports: text("transports"),
+    createdAt: timestamp("created_at").defaultNow(),
+    aaguid: text("aaguid"),
+  },
+  (t) => ({
+    userIdx: index("passkey_user_id_idx").on(t.userId),
+    credentialIdx: index("passkey_credential_id_idx").on(t.credentialID),
+  }),
+);
+
 // ─── PEGAWAI DETAIL — Tab 1: Biodata ────────────────────────────────────────
 
 export const pegawaiBiodata = pgTable("pegawai_biodata", {

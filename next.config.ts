@@ -24,8 +24,8 @@ const allowedDevOrigins = Array.from(
 );
 
 const nextConfig: NextConfig = {
-  // @react-pdf/renderer perlu dijalankan di server saja (tidak di-bundle client)
-  serverExternalPackages: ["@react-pdf/renderer", "qrcode"],
+  // Paket server-only yang perlu dijalankan di Node.js tanpa di-bundle Turbopack
+  serverExternalPackages: ["@react-pdf/renderer", "qrcode", "@simplewebauthn/server"],
 
 
   // Aktifkan strict mode React
