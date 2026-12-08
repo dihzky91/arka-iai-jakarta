@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Eye, FileText, MailPlus, Pencil } from "lucide-react";
 import { toast } from "sonner";
+import { MobileStatusBadge, type MobileStatusTone } from "@/components/ui/mobile-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -81,15 +82,21 @@ export const JENIS_SURAT_LABEL: Record<string, string> = {
   lainnya: "Lainnya",
 };
 
+const mobileSuratTones: Record<string, MobileStatusTone> = { diterima: "processing", diproses: "processing", diarsip: "success", dibatalkan: "cancelled", belum_dibaca: "pending", dibaca: "draft", selesai: "success" };
+
 export function StatusBadge({
   status,
+  mobile = false,
 }: {
   status: string | null | undefined;
+  mobile?: boolean;
 }) {
   const config = STATUS_CONFIG[status ?? "diterima"] ?? {
     label: status ?? "Tidak diketahui",
     className: "bg-secondary text-secondary-foreground",
   };
+
+  if (mobile) return <MobileStatusBadge tone={mobileSuratTones[status ?? "diterima"]}>{config.label}</MobileStatusBadge>;
 
   return (
     <span
