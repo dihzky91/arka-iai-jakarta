@@ -220,63 +220,39 @@ export function ClockInOutCard({
             <Clock className="h-4 w-4 text-primary" />
             <CardTitle className="text-base">Absensi Harian</CardTitle>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline" className="font-normal">
-              Shift {status.shift.label}: {status.shift.jamMasuk}–{status.shift.jamPulang}
-            </Badge>
-            <span className="font-mono text-sm font-semibold text-foreground tabular-nums">
-              {nowText ? `${nowText} WIB` : "—"}
-            </span>
-          </div>
+          <Badge variant="outline" className="font-normal">Shift {status.shift.label}</Badge>
+        </div>
+        <div className="flex flex-col items-center gap-1 pt-2 text-center">
+          <p className={`font-semibold tracking-tight tabular-nums ${compact ? "text-3xl" : "text-4xl sm:text-5xl"}`}>{nowText || "—"} <span className="text-xs font-normal text-muted-foreground">WIB</span></p>
+          <p className="text-xs text-muted-foreground">Jam kerja {status.shift.jamMasuk}–{status.shift.jamPulang}</p>
         </div>
       </CardHeader>
 
       <CardContent className="space-y-3 px-4 sm:space-y-4 sm:px-6">
-        {/* Status ringkas masuk & pulang */}
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 sm:gap-3">
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Jam Masuk</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">
-              {formatJakartaTime(rec?.jamMasuk)}
-            </p>
-            {rec && rec.keterlambatanMenit > 0 && (
-              <p className="text-xs text-amber-600">
-                Terlambat {rec.keterlambatanMenit} mnt
-              </p>
-            )}
-          </div>
-
-          <div className="rounded-lg border bg-muted/30 p-3">
-            <p className="text-xs text-muted-foreground">Jam Pulang</p>
-            <p className="mt-1 text-lg font-semibold tabular-nums">
-              {formatJakartaTime(rec?.jamPulang)}
-            </p>
-            {rec?.jarakPulangMeter != null && (
-              <p className="text-xs text-muted-foreground">
-                {rec.jarakPulangMeter} m dari kantor
-              </p>
-            )}
-          </div>
-
-          <div className="col-span-2 flex flex-wrap items-center justify-between gap-1 rounded-lg border bg-muted/30 px-3 py-2 sm:col-span-1 sm:block sm:p-3">
-            <p className="text-xs text-muted-foreground">Status Hari Ini</p>
-            <div className="flex flex-wrap items-center gap-1.5 sm:mt-1">
-              {!hasClockedIn ? (
-                <Badge variant="secondary">Belum Clock In</Badge>
-              ) : hasClockedOut ? (
-                <Badge className="bg-emerald-600 hover:bg-emerald-600">
-                  <CheckCircle2 className="mr-1 h-3 w-3" />
-                  Selesai
-                </Badge>
-              ) : (
-                <Badge className="bg-blue-600 hover:bg-blue-600">Sedang Bekerja</Badge>
-              )}
-              {rec && (
-                <Badge variant="outline" className="uppercase">
-                  {rec.modeKerja.replace("_", " ")}
-                </Badge>
-              )}
+        <div className="rounded-xl border border-border/60 bg-muted/20 p-3 sm:p-4">
+          <div className="relative grid grid-cols-2 gap-3 text-center">
+            <div aria-hidden="true" className="absolute left-1/4 right-1/4 top-3 h-0.5 bg-border">
+              <div className={hasClockedOut ? "h-full bg-emerald-600" : hasClockedIn ? "h-full w-1/2 bg-primary" : "hidden"} />
             </div>
+            {[
+              { label: "Jam Masuk", time: rec?.jamMasuk, done: hasClockedIn, active: !hasClockedIn, schedule: status.shift.jamMasuk },
+              { label: "Jam Pulang", time: rec?.jamPulang, done: hasClockedOut, active: hasClockedIn && !hasClockedOut, schedule: status.shift.jamPulang },
+            ].map((step) => (
+              <div key={step.label} className="relative flex min-w-0 flex-col items-center gap-1">
+                <span className={`grid size-6 place-items-center rounded-full border-2 ring-4 ring-background ${step.done ? "border-emerald-600 bg-emerald-600 text-white" : step.active ? "border-primary bg-background text-primary" : "border-border bg-background text-muted-foreground"}`}>
+                  {step.done ? <CheckCircle2 className="size-4" /> : <span className="size-2 rounded-full bg-current" />}
+                </span>
+                <span className="text-xs text-muted-foreground">{step.label}</span>
+                <span className="text-xl font-semibold tabular-nums">{formatJakartaTime(step.time)}</span>
+                <span className="text-xs text-muted-foreground">Jadwal {step.schedule}</span>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+            <Badge variant="secondary">{hasClockedOut ? "Absensi Selesai" : hasClockedIn ? "Sedang Bekerja" : "Belum Clock In"}</Badge>
+            {rec && <Badge variant="outline" className="uppercase">{rec.modeKerja.replace("_", " ")}</Badge>}
+            {rec && rec.keterlambatanMenit > 0 && <span className="text-xs text-amber-600">Terlambat {rec.keterlambatanMenit} mnt</span>}
+            {rec?.jarakPulangMeter != null && <span className="text-xs text-muted-foreground">{rec.jarakPulangMeter} m dari kantor saat pulang</span>}
           </div>
         </div>
 
@@ -284,7 +260,7 @@ export function ClockInOutCard({
         {!hasClockedOut && (
           <div className="space-y-3">
             {!hasClockedIn && (
-              <div className="grid grid-cols-3 gap-2 sm:flex sm:flex-wrap">
+              <div className="grid grid-cols-3 gap-2">
                 {MODE_OPTIONS.map((opt) => {
                   const Icon = opt.icon;
                   const active = modeKerja === opt.value;
@@ -296,10 +272,10 @@ export function ClockInOutCard({
                       variant={active ? "default" : "outline"}
                       onClick={() => setModeKerja(opt.value)}
                       aria-pressed={active}
-                      className="min-h-11 min-w-0 gap-1 px-1 text-xs sm:min-h-9 sm:px-3 sm:text-sm"
+                      className="h-auto min-h-14 min-w-0 flex-col gap-1 rounded-xl px-1 py-2 text-xs"
                     >
-                      <Icon className="mr-1 h-3.5 w-3.5 shrink-0 sm:mr-1.5" />
-                      <span className="sm:hidden">{opt.value === "wfo" ? "WFO" : opt.label}</span>
+                      <Icon className="size-5 shrink-0" />
+                      <span className="sm:hidden">{opt.value === "wfo" ? "WFO" : opt.value === "dinas_luar" ? "Dinas" : opt.label}</span>
                       <span className="hidden sm:inline">{opt.label}</span>
                     </Button>
                   );
@@ -348,7 +324,7 @@ export function ClockInOutCard({
             </div>
 
             {/* Input catatan + tombol aksi */}
-            <div className="flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col gap-2">
               <Input
                 value={catatan}
                 onChange={(e) => setCatatan(e.target.value)}
@@ -364,7 +340,7 @@ export function ClockInOutCard({
                   type="button"
                   onClick={handleClockIn}
                   disabled={submitting || locating}
-                  className="h-12 w-full bg-emerald-600 text-base font-semibold text-white hover:bg-emerald-700 sm:h-10 sm:w-auto sm:min-w-[150px] sm:text-sm"
+                  className="h-14 w-full rounded-xl bg-emerald-600 text-base font-semibold text-white hover:bg-emerald-700"
                 >
                   {submitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -378,8 +354,7 @@ export function ClockInOutCard({
                   type="button"
                   onClick={handleClockOut}
                   disabled={submitting || locating}
-                  variant="destructive"
-                  className="h-12 w-full text-base font-semibold sm:h-10 sm:w-auto sm:min-w-[150px] sm:text-sm"
+                  className="h-14 w-full rounded-xl bg-blue-600 text-base font-semibold text-white hover:bg-blue-700"
                 >
                   {submitting ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -392,6 +367,7 @@ export function ClockInOutCard({
             </div>
           </div>
         )}
+        {hasClockedOut && <div className="flex items-center justify-center gap-2 rounded-xl bg-muted p-4 text-sm font-medium text-foreground"><CheckCircle2 className="size-5 text-emerald-600" /> Absensi Selesai</div>}
       </CardContent>
     </Card>
   );
