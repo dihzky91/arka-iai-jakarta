@@ -7,7 +7,9 @@ import {
   AlertCircle,
   ArrowRight,
   CalendarDays,
+  Info,
   Loader2,
+  Lock,
   Paperclip,
   Trash2,
   Upload,
@@ -115,6 +117,12 @@ export function CutiForm({
     dateCalc && !dateCalc.invalidOrder ? dateCalc.workingDays : 0;
 
   const isTwoSteps = (options?.konfigurasi.jumlahTahapApproval ?? 2) === 2;
+  const lockedApproverStep2 = options?.konfigurasi.lockedApproverStep2 ?? null;
+  const isSelfLockedApprover2 =
+    options?.konfigurasi.isSelfLockedApprover2 ?? false;
+  const effectiveApproverStep2Id = lockedApproverStep2
+    ? lockedApproverStep2.id
+    : form.approverStep2Id;
 
   const selectedJenisMeta = JENIS_CUTI_OPTIONS.find(
     (j) => j.value === form.jenisCuti,
@@ -157,6 +165,7 @@ export function CutiForm({
     options?.approvers.find((a) => a.id === form.approverStep1Id)?.namaLengkap ??
     null;
   const approver2Name =
+    lockedApproverStep2?.namaLengkap ??
     options?.approvers.find((a) => a.id === form.approverStep2Id)?.namaLengkap ??
     null;
 
@@ -238,7 +247,7 @@ export function CutiForm({
       );
       return;
     }
-    if (isTwoSteps && !form.approverStep2Id) {
+    if (isTwoSteps && !effectiveApproverStep2Id) {
       toast.error(
         `Pilih approver ${options?.konfigurasi.labelTahap2 ?? "Tahap 2"}.`,
       );
@@ -257,7 +266,7 @@ export function CutiForm({
         tanggalSelesai: form.tanggalSelesai,
         alasan: form.alasan,
         approverStep1Id: form.approverStep1Id,
-        approverStep2Id: isTwoSteps ? form.approverStep2Id : null,
+        approverStep2Id: isTwoSteps ? effectiveApproverStep2Id : null,
         delegasiUserId:
           form.delegasiUserId && form.delegasiUserId !== "none"
             ? form.delegasiUserId
@@ -315,6 +324,9 @@ export function CutiForm({
   }
 
   const saldo = options?.saldo;
+  const approversStep1 = (options?.approvers ?? []).filter((a) =>
+    isTwoSteps && lockedApproverStep2 ? a.id !== lockedApproverStep2.id : true,
+  );
   const approversStep2 = (options?.approvers ?? []).filter(
     (a) => a.id !== form.approverStep1Id,
   );
@@ -521,7 +533,18 @@ export function CutiForm({
               </h3>
             </div>
 
-            {options && options.approvers.length === 0 ? (
+            {isSelfLockedApprover2 && (
+              <div className="flex items-start gap-2 rounded-lg border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/30 dark:text-blue-200">
+                <Info className="mt-0.5 h-4 w-4 shrink-0" />
+                <p>
+                  Karena Anda ditetapkan sebagai Approver Tahap 2, pengajuan cuti Anda
+                  otomatis menggunakan <strong>1 tahap persetujuan</strong> ke approver
+                  lain.
+                </p>
+              </div>
+            )}
+
+            {options && approversStep1.length === 0 ? (
               <p className="text-sm text-destructive">
                 Belum ada akun aktif lain yang memiliki izin persetujuan cuti (`cuti:approve`).
                 Hubungi Administrator.
@@ -534,7 +557,8 @@ export function CutiForm({
               >
                 <div className="space-y-2">
                   <Label htmlFor="approverStep1">
-                    Tahap 1: {options?.konfigurasi.labelTahap1 ?? "Atasan Langsung"} *
+                    {isTwoSteps ? "Tahap 1: " : ""}
+                    {options?.konfigurasi.labelTahap1 ?? "Atasan Langsung"} *
                   </Label>
                   <Select
                     value={form.approverStep1Id}
@@ -548,10 +572,14 @@ export function CutiForm({
                     }
                   >
                     <SelectTrigger id="approverStep1">
-                      <SelectValue placeholder="Pilih approver tahap 1" />
+                      <SelectValue
+                        placeholder={
+                          isTwoSteps ? "Pilih approver tahap 1" : "Pilih approver"
+                        }
+                      />
                     </SelectTrigger>
                     <SelectContent>
-                      {(options?.approvers ?? []).map((u) => (
+                      {approversStep1.map((u) => (
                         <SelectItem key={u.id} value={u.id}>
                           {formatUserOptionLabel(u)}
                         </SelectItem>
@@ -565,23 +593,40 @@ export function CutiForm({
                     <Label htmlFor="approverStep2">
                       Tahap 2: {options?.konfigurasi.labelTahap2 ?? "HRD / Direktur Eksekutif"} *
                     </Label>
-                    <Select
-                      value={form.approverStep2Id}
-                      onValueChange={(v) =>
-                        setForm((f) => ({ ...f, approverStep2Id: v }))
-                      }
-                    >
-                      <SelectTrigger id="approverStep2">
-                        <SelectValue placeholder="Pilih approver tahap 2" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {approversStep2.map((u) => (
-                          <SelectItem key={u.id} value={u.id}>
-                            {formatUserOptionLabel(u)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    {lockedApproverStep2 ? (
+                      <div className="space-y-1">
+                        <div
+                          id="approverStep2"
+                          className="flex min-h-10 items-center justify-between gap-2 rounded-md border border-input bg-muted/50 px-3 py-2 text-sm text-foreground"
+                        >
+                          <span className="truncate font-medium">
+                            {formatUserOptionLabel(lockedApproverStep2)}
+                          </span>
+                          <Lock className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        </div>
+                        <p className="text-[11px] text-muted-foreground">
+                          Approver tahap 2 dikunci otomatis sesuai konfigurasi cuti.
+                        </p>
+                      </div>
+                    ) : (
+                      <Select
+                        value={form.approverStep2Id}
+                        onValueChange={(v) =>
+                          setForm((f) => ({ ...f, approverStep2Id: v }))
+                        }
+                      >
+                        <SelectTrigger id="approverStep2">
+                          <SelectValue placeholder="Pilih approver tahap 2" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {approversStep2.map((u) => (
+                            <SelectItem key={u.id} value={u.id}>
+                              {formatUserOptionLabel(u)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
                   </div>
                 )}
               </div>

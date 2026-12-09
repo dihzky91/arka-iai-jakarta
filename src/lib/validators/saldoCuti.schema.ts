@@ -20,6 +20,12 @@ export const konfigurasiCutiSchema = z.object({
     .min(2, "Label tahap 2 minimal 2 karakter")
     .max(100)
     .default("HRD / Direktur Eksekutif"),
+  defaultApproverTahap2Id: z
+    .string()
+    .trim()
+    .nullable()
+    .optional()
+    .transform((v) => (v && v.length > 0 ? v : null)),
 });
 
 export type KonfigurasiCutiInput = z.infer<typeof konfigurasiCutiSchema>;

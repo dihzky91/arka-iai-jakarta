@@ -21,15 +21,23 @@ import {
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
 import {
+  getEligibleApproversForConfig,
   getKonfigurasiCuti,
   upsertKonfigurasiCuti,
 } from "@/server/actions/saldoCuti";
+import type { CutiApproverOption } from "@/server/lib/cuti-approvers";
+
+function formatApproverOption(u: CutiApproverOption): string {
+  const detail = [u.jabatan, u.divisiNama].filter(Boolean).join(" · ");
+  return detail ? `${u.namaLengkap} (${detail})` : u.namaLengkap;
+}
 
 export function KonfigurasiCutiForm() {
   const currentYear = new Date().getFullYear();
   const [tahun, setTahun] = useState(currentYear);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [approvers, setApprovers] = useState<CutiApproverOption[]>([]);
   const [form, setForm] = useState({
     kuotaCutiTahunan: 12,
     kuotaCutiKompensasi: 2,
@@ -37,7 +45,14 @@ export function KonfigurasiCutiForm() {
     jumlahTahapApproval: 2,
     labelTahap1: "Atasan Langsung / Koordinator",
     labelTahap2: "HRD / Direktur Eksekutif",
+    defaultApproverTahap2Id: null as string | null,
   });
+
+  useEffect(() => {
+    getEligibleApproversForConfig()
+      .then((list) => setApprovers(list))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -50,6 +65,7 @@ export function KonfigurasiCutiForm() {
           jumlahTahapApproval: config.jumlahTahapApproval ?? 2,
           labelTahap1: config.labelTahap1 ?? "Atasan Langsung / Koordinator",
           labelTahap2: config.labelTahap2 ?? "HRD / Direktur Eksekutif",
+          defaultApproverTahap2Id: config.defaultApproverTahap2Id ?? null,
         });
       })
       .catch(() => {})
@@ -63,6 +79,8 @@ export function KonfigurasiCutiForm() {
       const res = await upsertKonfigurasiCuti({
         tahun,
         ...form,
+        defaultApproverTahap2Id:
+          form.jumlahTahapApproval === 2 ? form.defaultApproverTahap2Id : null,
       });
       if (res.ok) {
         toast.success(`Konfigurasi cuti tahun ${tahun} berhasil disimpan.`);
@@ -211,18 +229,52 @@ export function KonfigurasiCutiForm() {
                 </div>
 
                 {form.jumlahTahapApproval === 2 && (
-                  <div className="space-y-2">
-                    <Label>Label Approver Tahap 2 (Final)</Label>
-                    <Input
-                      value={form.labelTahap2}
-                      maxLength={100}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, labelTahap2: e.target.value }))
-                      }
-                      placeholder="Contoh: HRD / Direktur Eksekutif"
-                      required
-                    />
-                  </div>
+                  <>
+                    <div className="space-y-2">
+                      <Label>Label Approver Tahap 2 (Final)</Label>
+                      <Input
+                        value={form.labelTahap2}
+                        maxLength={100}
+                        onChange={(e) =>
+                          setForm((f) => ({ ...f, labelTahap2: e.target.value }))
+                        }
+                        placeholder="Contoh: HRD / Direktur Eksekutif"
+                        required
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Kunci Approver Tahap 2 (Opsional)</Label>
+                      <Select
+                        value={form.defaultApproverTahap2Id ?? "none"}
+                        onValueChange={(v) =>
+                          setForm((f) => ({
+                            ...f,
+                            defaultApproverTahap2Id: v === "none" ? null : v,
+                          }))
+                        }
+                      >
+                        <SelectTrigger>
+                          <SelectValue placeholder="Bebas dipilih pemohon" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">
+                            Bebas dipilih pemohon (tidak dikunci)
+                          </SelectItem>
+                          {approvers.map((u) => (
+                            <SelectItem key={u.id} value={u.id}>
+                              {formatApproverOption(u)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <p className="text-xs text-muted-foreground">
+                        Jika dikunci (misal ke Direktur), pengajuan cuti karyawan otomatis
+                        mengarah ke akun ini di Tahap 2. Jika akun ini mengajukan cuti
+                        sendiri, alurnya otomatis menjadi 1 tahap ke approver lain.
+                      </p>
+                    </div>
+                  </>
                 )}
               </div>
 

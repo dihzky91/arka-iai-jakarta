@@ -20,6 +20,7 @@ export async function getKonfigurasiCutiInternal(tahun: number) {
     jumlahTahapApproval: 2,
     labelTahap1: "Atasan Langsung / Koordinator",
     labelTahap2: "HRD / Direktur Eksekutif",
+    defaultApproverTahap2Id: null,
     updatedBy: null,
     updatedAt: null,
   };
