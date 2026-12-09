@@ -262,20 +262,20 @@ export function TukarJadwalView({
       )}
 
       {/* Form Ajukan Tukar Jadwal */}
-      <Card className="rounded-[24px]">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
+      <Card className="rounded-[24px] max-md:gap-4 max-md:rounded-2xl max-md:py-4">
+        <CardHeader className="max-md:px-4">
+          <CardTitle className="flex items-center gap-2 max-md:text-base max-md:leading-tight">
             <ArrowLeftRight className="h-5 w-5 text-primary" />
             Ajukan Tukar Jadwal
           </CardTitle>
-          <CardDescription>
+          <CardDescription className="max-md:text-xs max-md:leading-relaxed">
             Setelah rekan pengganti menekan Setuju, jadwal Admin Jaga / Pengawas Ujian di sistem akan otomatis berubah.
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-1.5">
+        <CardContent className="max-md:px-4">
+          <form onSubmit={handleSubmit} className="space-y-4 max-md:space-y-3">
+            <div className="grid gap-4 max-md:gap-3 md:grid-cols-2">
+              <div className="min-w-0 space-y-1.5">
                 <Label>Jenis Jadwal</Label>
                 <Select
                   value={tipe}
@@ -285,7 +285,7 @@ export function TukarJadwalView({
                     setJadwalTujuanId("");
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="max-md:w-full max-md:min-w-0">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -295,7 +295,7 @@ export function TukarJadwalView({
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label>Rekan Pengganti</Label>
                 <Select
                   value={targetUserId}
@@ -304,7 +304,7 @@ export function TukarJadwalView({
                     setJadwalTujuanId("");
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="max-md:w-full max-md:min-w-0">
                     <SelectValue placeholder="Pilih rekan pengganti..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -318,11 +318,11 @@ export function TukarJadwalView({
               </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-1.5">
+            <div className="grid gap-4 max-md:gap-3 md:grid-cols-2">
+              <div className="min-w-0 space-y-1.5">
                 <Label>Jadwal Anda yang Ingin Ditukar</Label>
                 <Select value={jadwalAsalId} onValueChange={setJadwalAsalId}>
-                  <SelectTrigger>
+                  <SelectTrigger className="max-md:w-full max-md:min-w-0">
                     <SelectValue placeholder="Pilih jadwal Anda..." />
                   </SelectTrigger>
                   <SelectContent>
@@ -341,7 +341,7 @@ export function TukarJadwalView({
                 </Select>
               </div>
 
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <Label>Jadwal Rekan (Opsional — jika tukar silang)</Label>
                 <Select
                   value={jadwalTujuanId || "__takeover"}
@@ -350,7 +350,7 @@ export function TukarJadwalView({
                   }
                   disabled={!targetUserId}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="max-md:w-full max-md:min-w-0">
                     <SelectValue placeholder="Hanya gantikan jadwal saya (tanpa tukar balik)" />
                   </SelectTrigger>
                   <SelectContent>
@@ -367,9 +367,10 @@ export function TukarJadwalView({
               </div>
             </div>
 
-            <div className="space-y-1.5">
+            <div className="min-w-0 space-y-1.5">
               <Label>Alasan / Catatan (Opsional)</Label>
               <Textarea
+                className="max-md:resize-y max-md:text-sm"
                 rows={2}
                 placeholder="Contoh: Ada keperluan keluarga, sudah koordinasi via WA..."
                 value={alasan}
@@ -378,7 +379,7 @@ export function TukarJadwalView({
             </div>
 
             {/* CC Mandatory + CC Tambahan */}
-            <div className="space-y-2 rounded-xl border border-border/60 p-3.5">
+            <div className="space-y-2 rounded-xl border border-border/60 p-3.5 max-md:rounded-none max-md:border-x-0 max-md:border-b-0 max-md:px-0 max-md:pb-0">
               <Label className="flex items-center gap-1.5">
                 <Users className="h-4 w-4 text-primary" />
                 CC Notifikasi
@@ -414,7 +415,7 @@ export function TukarJadwalView({
                   );
                 }}
               >
-                <SelectTrigger className="mt-1">
+                <SelectTrigger className="mt-1 max-md:w-full max-md:min-w-0">
                   <SelectValue placeholder="Tambah CC tambahan (opsional)..." />
                 </SelectTrigger>
                 <SelectContent>
@@ -427,7 +428,7 @@ export function TukarJadwalView({
               </Select>
             </div>
 
-            <Button type="submit" disabled={pending}>
+            <Button type="submit" disabled={pending} className="max-md:w-full">
               {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Kirim Permintaan Tukar Jadwal
             </Button>
