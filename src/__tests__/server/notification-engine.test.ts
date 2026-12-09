@@ -106,6 +106,8 @@ function makeFullPrefRow(userId: string, inAppValue: boolean) {
     inAppHonorariumStatus: inAppValue,
     inAppCutiApproval: inAppValue,
     inAppCutiStatus: inAppValue,
+    inAppAbsensiCorrectionRequested: inAppValue,
+    inAppAbsensiCorrectionStatus: inAppValue,
     inAppSystem: inAppValue,
     emailDisposisiBaru: true,
     emailDisposisiDeadline: true,
@@ -335,7 +337,7 @@ describe("Notification Engine (F1.1 & F1.2 — N-01, N-02)", () => {
     dbMock.update.mockImplementation(exec.update);
   });
 
-  it("N-01: supports all 13 notification types and delivers push even when in-app is OFF", async () => {
+  it("N-01: supports all 15 notification types and delivers push even when in-app is OFF", async () => {
     mockState.inAppPrefs.set("user-1", false);
     mockState.pushMaster.set("user-1", true);
 
@@ -356,9 +358,9 @@ describe("Notification Engine (F1.1 & F1.2 — N-01, N-02)", () => {
       expect(result.enqueuedPushCount).toBe(1);
     }
 
-    expect(mockState.events).toHaveLength(13);
+    expect(mockState.events).toHaveLength(15);
     expect(mockState.inbox).toHaveLength(0);
-    expect(mockState.deliveries).toHaveLength(13);
+    expect(mockState.deliveries).toHaveLength(15);
   });
 
   it("N-01: respects push master off, per-type override off, and rollout off/pilot", async () => {

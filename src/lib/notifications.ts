@@ -16,6 +16,8 @@ export const NOTIFICATION_TYPES = [
   "honorarium_status",
   "cuti_approval",
   "cuti_status",
+  "absensi_correction_requested",
+  "absensi_correction_status",
   "system",
 ] as const satisfies readonly NotificationType[];
 
@@ -220,6 +222,22 @@ export const NOTIFICATION_META: Record<NotificationType, NotificationMeta> = {
     badgeLabel: "Cuti",
     ctaLabel: "Lihat Cuti",
   },
+  absensi_correction_requested: {
+    category: "kepegawaian",
+    categoryLabel: "Kepegawaian",
+    actionRequired: true,
+    priority: "action",
+    badgeLabel: "Koreksi Absensi",
+    ctaLabel: "Tinjau Koreksi",
+  },
+  absensi_correction_status: {
+    category: "kepegawaian",
+    categoryLabel: "Kepegawaian",
+    actionRequired: false,
+    priority: "info",
+    badgeLabel: "Status Koreksi",
+    ctaLabel: "Lihat Koreksi",
+  },
   system: {
     category: "system",
     categoryLabel: "Sistem",
@@ -287,6 +305,8 @@ export function getNotificationTargetUrl(
         return `/cuti?tab=approval&highlight=${encodeURIComponent(entitasId)}`;
       }
       return `/cuti?tab=mine&highlight=${encodeURIComponent(entitasId)}`;
+    case "attendance_correction":
+      return `/absensi/koreksi/${encodeURIComponent(entitasId)}`;
     case "internal_chat":
       return `/chat?peer=${encodeURIComponent(entitasId)}`;
     case "tukar_jadwal":

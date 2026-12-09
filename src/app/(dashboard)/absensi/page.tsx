@@ -3,6 +3,7 @@ import { PageWrapper } from "@/components/layout/PageWrapper";
 import { AbsensiManager } from "@/components/absensi/AbsensiManager";
 import { getAttendanceAccess, requireSession } from "@/server/actions/auth";
 import { getTodayClockStatus } from "@/server/actions/absensi-clock";
+import { userHasExplicitCapability } from "@/server/lib/user-capabilities";
 
 export const metadata: Metadata = {
   title: "Absensi Karyawan | ARKA",
@@ -15,6 +16,19 @@ export default async function Page() {
     getTodayClockStatus(),
   ]);
 
+  const [canRequestCorrection, canApproveCorrection, canManageCorrection] =
+    await Promise.all([
+      userHasExplicitCapability(
+        session.user.id,
+        "absensi:correction_request",
+      ),
+      userHasExplicitCapability(
+        session.user.id,
+        "absensi:correction_approve",
+      ),
+      userHasExplicitCapability(session.user.id, "absensi:manage"),
+    ]);
+
   return (
     <PageWrapper
       title="Absensi Karyawan"
@@ -26,6 +40,9 @@ export default async function Page() {
         canManageConfig={Boolean(access?.canManageLegacyAbsensiConfig)}
         canManageAttendanceGroups={Boolean(access?.canManageAttendanceGroups)}
         canViewAllReport={Boolean(access?.canViewAllAttendanceReport)}
+        canRequestCorrection={canRequestCorrection}
+        canApproveCorrection={canApproveCorrection}
+        canManageCorrection={canManageCorrection}
       />
     </PageWrapper>
   );

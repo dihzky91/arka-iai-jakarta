@@ -8,6 +8,7 @@ import {
   AlertTriangle,
   BarChart3,
   Calendar,
+  CalendarClock,
   CalendarDays,
   Clock,
   SlidersHorizontal,
@@ -291,6 +292,16 @@ function EffectiveAttendancePanel({
                     Konflik: {row.conflictReason}
                   </p>
                 )}
+                {effectiveScope === "mine" && (
+                  <Button asChild size="sm" variant="outline" className="w-full">
+                    <Link
+                      href={`/absensi/koreksi/baru?date=${row.workDate}`}
+                    >
+                      <CalendarClock className="mr-1.5 h-3.5 w-3.5" />
+                      Ajukan Koreksi
+                    </Link>
+                  </Button>
+                )}
               </div>
             ))}
           </div>
@@ -307,6 +318,7 @@ function EffectiveAttendancePanel({
                   <TableHead>Pulang (WIB)</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Keterangan</TableHead>
+                  <TableHead>Aksi</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -366,6 +378,19 @@ function EffectiveAttendancePanel({
                         row.catatan ?? "—"
                       )}
                     </TableCell>
+                    <TableCell>
+                      {effectiveScope === "mine" ? (
+                        <Button asChild size="sm" variant="outline">
+                          <Link
+                            href={`/absensi/koreksi/baru?date=${row.workDate}`}
+                          >
+                            Ajukan Koreksi
+                          </Link>
+                        </Button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -411,12 +436,18 @@ export function AbsensiManager({
   canManageConfig = false,
   canManageAttendanceGroups = false,
   canViewAllReport = false,
+  canRequestCorrection = false,
+  canApproveCorrection = false,
+  canManageCorrection = false,
 }: {
   currentUserId: string;
   initialClockStatus: TodayClockStatus | null;
   canManageConfig?: boolean;
   canManageAttendanceGroups?: boolean;
   canViewAllReport?: boolean;
+  canRequestCorrection?: boolean;
+  canApproveCorrection?: boolean;
+  canManageCorrection?: boolean;
 }) {
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -426,6 +457,27 @@ export function AbsensiManager({
         initialStatus={initialClockStatus}
         onSuccess={() => setRefreshKey((key) => key + 1)}
       />
+
+      {(canRequestCorrection ||
+        canApproveCorrection ||
+        canManageCorrection) && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {canRequestCorrection && (
+            <Button asChild size="sm" variant="outline" className="min-h-10 sm:min-h-9">
+              <Link href="/absensi/koreksi/baru">
+                <CalendarClock className="mr-1.5 h-4 w-4" />
+                Ajukan Koreksi
+              </Link>
+            </Button>
+          )}
+          <Button asChild size="sm" variant="outline" className="min-h-10 sm:min-h-9">
+            <Link href="/absensi/koreksi">
+              <CalendarClock className="mr-1.5 h-4 w-4" />
+              Koreksi Absensi
+            </Link>
+          </Button>
+        </div>
+      )}
 
       {(canManageAttendanceGroups || (canManageConfig && initialClockStatus)) && (
         <div className="flex flex-wrap items-center justify-end gap-2">

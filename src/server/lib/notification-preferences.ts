@@ -79,6 +79,14 @@ function resolveInAppAndEmail(
       inApp: pref.inAppCutiStatus,
       email: pref.emailCutiStatus,
     },
+    absensi_correction_requested: {
+      inApp: pref.inAppAbsensiCorrectionRequested,
+      email: false,
+    },
+    absensi_correction_status: {
+      inApp: pref.inAppAbsensiCorrectionStatus,
+      email: false,
+    },
     system: {
       inApp: pref.inAppSystem,
       email: pref.emailSystem,

@@ -175,8 +175,8 @@ describe("notifications helper", () => {
       expect(getNotificationMeta("disposisi_deadline").priority).toBe("urgent");
     });
 
-    it("covers all 13 notification types with metadata and email channel support", () => {
-      expect(NOTIFICATION_TYPES).toHaveLength(13);
+  it("covers all 15 notification types with metadata and email channel support", () => {
+    expect(NOTIFICATION_TYPES).toHaveLength(15);
       for (const type of NOTIFICATION_TYPES) {
         expect(getNotificationMeta(type)).toBeDefined();
       }

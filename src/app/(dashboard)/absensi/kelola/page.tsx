@@ -4,6 +4,7 @@ import { PageWrapper } from "@/components/layout/PageWrapper";
 import { AttendanceManagement } from "@/components/absensi/AttendanceManagement";
 import { getAttendanceAccess } from "@/server/actions/auth";
 import {
+  listAttendanceCorrectionApprovers,
   listAttendanceEligibleUsers,
   listAttendanceGroups,
   listAttendanceHolidayOverview,
@@ -25,13 +26,14 @@ export default async function KelolaAbsensiPage() {
     redirect("/absensi");
   }
 
-  const [shifts, locations, groups, holidays, eligibleUsers] =
+  const [shifts, locations, groups, holidays, eligibleUsers, approverCandidates] =
     await Promise.all([
       listAttendanceShifts(),
       listAttendanceLocations(),
       listAttendanceGroups(),
       listAttendanceHolidayOverview(),
       listAttendanceEligibleUsers(),
+      listAttendanceCorrectionApprovers(),
     ]);
 
   const tomorrowIso = addDaysToIsoDate(getTodayIsoInJakarta(), 1);
@@ -48,6 +50,7 @@ export default async function KelolaAbsensiPage() {
         initialGroups={groups}
         initialHolidays={holidays}
         eligibleUsers={eligibleUsers}
+        approverCandidates={approverCandidates}
         defaultEffectiveFrom={tomorrowIso}
       />
     </PageWrapper>

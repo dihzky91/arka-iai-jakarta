@@ -126,6 +126,12 @@ interface AttendanceManagementProps {
     email: string;
     role: string;
   }>;
+  approverCandidates: Array<{
+    id: string;
+    namaLengkap: string;
+    email: string;
+    role: string;
+  }>;
   defaultEffectiveFrom: string;
 }
 
@@ -135,6 +141,7 @@ export function AttendanceManagement({
   initialGroups,
   initialHolidays,
   eligibleUsers,
+  approverCandidates,
   defaultEffectiveFrom,
 }: AttendanceManagementProps) {
   const [shifts, setShifts] = useState(initialShifts);
@@ -194,6 +201,8 @@ export function AttendanceManagement({
     "wfh",
     "dinas_luar",
   ]);
+  const [draftCorrectionApproverId, setDraftCorrectionApproverId] =
+    useState<string>("");
   const [draftLocationIds, setDraftLocationIds] = useState<number[]>(
     initialLocations.filter((l) => l.isActive).map((l) => l.id),
   );
@@ -385,6 +394,7 @@ export function AttendanceManagement({
         requireWfoGps: draftRequireGps,
         respectNationalHoliday: draftRespectNatHoliday,
         respectCollectiveLeave: draftRespectCutiBersama,
+        correctionApproverUserId: draftCorrectionApproverId || null,
         locationIds: draftLocationIds,
         fixedWeekdays:
           draftScheduleType === "fixed"
@@ -1018,6 +1028,36 @@ export function AttendanceManagement({
                           </div>
                         </div>
 
+                        <div className="space-y-1.5">
+                          <Label htmlFor="draft-approver">Approver Koreksi</Label>
+                          <Select
+                            value={draftCorrectionApproverId || "none"}
+                            onValueChange={(v) =>
+                              setDraftCorrectionApproverId(
+                                v === "none" ? "" : v,
+                              )
+                            }
+                          >
+                            <SelectTrigger id="draft-approver">
+                              <SelectValue placeholder="Tanpa approver" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="none">
+                                Tanpa approver (kompatibilitas)
+                              </SelectItem>
+                              {approverCandidates.map((u) => (
+                                <SelectItem key={u.id} value={u.id}>
+                                  {u.namaLengkap}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <p className="text-[11px] text-muted-foreground">
+                            Hanya akun aktif dengan izin
+                            absensi:correction_approve.
+                          </p>
+                        </div>
+
                         <div className="space-y-2">
                           <Label>Lokasi WFO Aktif</Label>
                           <div className="flex flex-wrap gap-1.5">
@@ -1123,6 +1163,17 @@ export function AttendanceManagement({
                                       · GPS WFO:{" "}
                                       {ver.requireWfoGps ? "Wajib" : "Opsional"}{" "}
                                       · {ver.locations.length} lokasi
+                                    </p>
+                                    <p className="text-muted-foreground">
+                                      Approver koreksi:{" "}
+                                      {ver.correctionApproverUserId
+                                        ? (approverCandidates.find(
+                                            (c) =>
+                                              c.id ===
+                                              ver.correctionApproverUserId,
+                                          )?.namaLengkap ??
+                                          "Tidak lagi berizin")
+                                        : "Belum ditetapkan"}
                                     </p>
                                   </div>
                                   <div className="flex items-center gap-2">

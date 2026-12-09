@@ -16,6 +16,7 @@ import {
   uniqueIndex,
   index,
   primaryKey,
+  check,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -666,6 +667,8 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "honorarium_status",
   "cuti_approval",
   "cuti_status",
+  "absensi_correction_requested",
+  "absensi_correction_status",
   "system",
 ]);
 
@@ -880,6 +883,14 @@ export const notificationPreferences = pgTable("notification_preferences", {
     .notNull(),
   inAppCutiApproval: boolean("in_app_cuti_approval").default(true).notNull(),
   inAppCutiStatus: boolean("in_app_cuti_status").default(true).notNull(),
+  inAppAbsensiCorrectionRequested: boolean(
+    "in_app_absensi_correction_requested",
+  )
+    .default(true)
+    .notNull(),
+  inAppAbsensiCorrectionStatus: boolean("in_app_absensi_correction_status")
+    .default(true)
+    .notNull(),
   inAppSystem: boolean("in_app_system").default(true).notNull(),
   // Email notification toggles
   emailDisposisiBaru: boolean("email_disposisi_baru").default(true).notNull(),
@@ -3538,6 +3549,134 @@ export type AttendanceHolidaySourceHistory =
   typeof attendanceHolidaySourceHistory.$inferSelect;
 export type AttendanceDaySnapshot =
   typeof attendanceDaySnapshots.$inferSelect;
+
+// ─── ATTENDANCE CORRECTION (F3) ──────────────────────────────────────────────
+
+export const attendanceCorrectionStatusEnum = pgEnum(
+  "attendance_correction_status",
+  ["diajukan", "disetujui", "ditolak", "dibatalkan"],
+);
+
+export const attendanceCorrectionActionEnum = pgEnum(
+  "attendance_correction_action",
+  ["submit", "approve", "reject", "cancel", "reassign"],
+);
+
+export const attendanceCorrectionSideEnum = pgEnum("attendance_correction_side", [
+  "in",
+  "out",
+]);
+
+export const attendanceCorrectionRequests = pgTable(
+  "attendance_correction_requests",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workDate: date("work_date").notNull(),
+    snapshotId: text("snapshot_id").references(() => attendanceDaySnapshots.id, {
+      onDelete: "restrict",
+    }),
+    assignedApproverId: text("assigned_approver_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    state: attendanceCorrectionStatusEnum("state").notNull().default("diajukan"),
+    clientRequestId: text("client_request_id").notNull(),
+    requestHash: text("request_hash").notNull(),
+    proposedInAt: timestamp("proposed_in_at", { withTimezone: true }),
+    proposedOutAt: timestamp("proposed_out_at", { withTimezone: true }),
+    baseValues: jsonb("base_values").$type<Record<string, unknown>>().notNull().default({}),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("attendance_correction_client_req_uidx").on(
+      t.userId,
+      t.clientRequestId,
+    ),
+    uniqueIndex("attendance_correction_pending_uidx")
+      .on(t.userId, t.workDate)
+      .where(sql`${t.state} = 'diajukan'`),
+    index("attendance_correction_queue_idx").on(
+      t.assignedApproverId,
+      t.state,
+      t.createdAt,
+      t.id,
+    ),
+    index("attendance_correction_history_idx").on(
+      t.userId,
+      t.workDate,
+      t.id,
+    ),
+    check(
+      "attendance_correction_proposal_chk",
+      sql`${t.proposedInAt} IS NOT NULL OR ${t.proposedOutAt} IS NOT NULL`,
+    ),
+    check(
+      "attendance_correction_reason_chk",
+      sql`char_length(btrim(${t.reason})) BETWEEN 3 AND 500`,
+    ),
+  ],
+);
+
+export const attendanceCorrectionEvents = pgTable(
+  "attendance_correction_events",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => attendanceCorrectionRequests.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    action: attendanceCorrectionActionEnum("action").notNull(),
+    oldState: attendanceCorrectionStatusEnum("old_state"),
+    newState: attendanceCorrectionStatusEnum("new_state"),
+    beforeValues: jsonb("before_values").$type<Record<string, unknown>>(),
+    afterValues: jsonb("after_values").$type<Record<string, unknown>>(),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("attendance_correction_events_idx").on(
+      t.requestId,
+      t.createdAt,
+      t.id,
+    ),
+  ],
+);
+
+export const attendanceCorrectionEffective = pgTable(
+  "attendance_correction_effective",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workDate: date("work_date").notNull(),
+    side: attendanceCorrectionSideEnum("side").notNull(),
+    correctedAt: timestamp("corrected_at", { withTimezone: true }).notNull(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => attendanceCorrectionRequests.id, { onDelete: "restrict" }),
+    approvalEventId: text("approval_event_id")
+      .notNull()
+      .references(() => attendanceCorrectionEvents.id, { onDelete: "restrict" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.workDate, t.side] })],
+);
+
+export type AttendanceCorrectionRequest =
+  typeof attendanceCorrectionRequests.$inferSelect;
+export type AttendanceCorrectionEvent =
+  typeof attendanceCorrectionEvents.$inferSelect;
+export type AttendanceCorrectionEffective =
+  typeof attendanceCorrectionEffective.$inferSelect;
 
 // â”€â”€â”€ PENGAJUAN LEMBUR (OVERTIME) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 

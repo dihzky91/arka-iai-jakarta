@@ -39,7 +39,7 @@ const NOTIFICATION_TYPE_ITEMS: Array<{
   label: string;
   description: string;
   inAppField: keyof NotificationPreferencesRow;
-  emailField: keyof NotificationPreferencesRow;
+  emailField?: keyof NotificationPreferencesRow;
 }> = [
   {
     key: "disposisi_baru",
@@ -126,6 +126,18 @@ const NOTIFICATION_TYPE_ITEMS: Array<{
     emailField: "emailCutiStatus",
   },
   {
+    key: "absensi_correction_requested",
+    label: "Permintaan Koreksi Absensi",
+    description: "Saat ada pengajuan koreksi absensi menunggu keputusan Anda.",
+    inAppField: "inAppAbsensiCorrectionRequested",
+  },
+  {
+    key: "absensi_correction_status",
+    label: "Status Koreksi Absensi",
+    description: "Saat pengajuan koreksi absensi Anda diputuskan.",
+    inAppField: "inAppAbsensiCorrectionStatus",
+  },
+  {
     key: "system",
     label: "Sistem",
     description: "Notifikasi operasional umum, pengumuman, chat, dan jadwal.",
@@ -199,6 +211,8 @@ export function NotifikasiPreferencesCard({ initial, initialPush }: Props) {
         inAppHonorariumStatus: state.inAppHonorariumStatus,
         inAppCutiApproval: state.inAppCutiApproval,
         inAppCutiStatus: state.inAppCutiStatus,
+        inAppAbsensiCorrectionRequested: state.inAppAbsensiCorrectionRequested,
+        inAppAbsensiCorrectionStatus: state.inAppAbsensiCorrectionStatus,
         inAppSystem: state.inAppSystem,
         emailDisposisiBaru: state.emailDisposisiBaru,
         emailDisposisiDeadline: state.emailDisposisiDeadline,
@@ -343,13 +357,13 @@ export function NotifikasiPreferencesCard({ initial, initialPush }: Props) {
                   />
 
                   {/* Kanal Email */}
-                  {emailSupported ? (
+                  {emailSupported && item.emailField ? (
                     <ChannelSwitchCell
                       label="Email"
                       ariaLabel={`Email untuk ${item.label}`}
                       checked={Boolean(state[item.emailField])}
                       disabled={isPending}
-                      onCheckedChange={(v) => setField(item.emailField, v as never)}
+                      onCheckedChange={(v) => setField(item.emailField!, v as never)}
                       widthClass="sm:w-24"
                     />
                   ) : (

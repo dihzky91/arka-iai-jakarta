@@ -729,13 +729,19 @@ export async function ensureAttendanceDaySnapshot(
   workDate: string,
   tx: DBTransaction,
   now: Date = new Date(),
+  options?: { resolved?: ResolvedAttendanceSchedule },
 ): Promise<{ snapshotId: string; schedule: ResolvedAttendanceSchedule }> {
   await acquireAttendanceDayLock(tx, userId, workDate);
 
-  const resolved = await resolveAttendanceSchedule(userId, workDate, {
-    now,
-    executor: tx,
-  });
+  // Jika pemanggil sudah meresolusi jadwal untuk validasi/penetapan approver di
+  // transaksi yang sama, pakai objek yang sama agar snapshot yang disimpan
+  // konsisten dengan jadwal yang divalidasi (tanpa pembacaan ulang).
+  const resolved =
+    options?.resolved ??
+    (await resolveAttendanceSchedule(userId, workDate, {
+      now,
+      executor: tx,
+    }));
 
   if (resolved.fromSnapshot && resolved.snapshotId) {
     return { snapshotId: resolved.snapshotId, schedule: resolved };
@@ -792,6 +798,15 @@ export async function ensureAttendanceDaySnapshot(
       snapshotId: finalId,
       schedule: { ...resolved, fromSnapshot: true, snapshotId: finalId },
     };
+  }
+
+  // Bila pemanggil memasok jadwal hasil validasi, konflik berarti snapshot lain
+  // sudah muncul lebih dulu. Gagalkan transaksi agar request tidak tersimpan
+  // dengan snapshot yang berbeda dari jadwal yang divalidasi.
+  if (options?.resolved) {
+    throw new Error(
+      "Jadwal absensi berubah sebelum snapshot tersimpan; ulangi pengajuan koreksi.",
+    );
   }
 
   const [existing] = await tx

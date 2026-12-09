@@ -87,6 +87,16 @@ const ICON_CONFIG: Record<NotificationType, {
     surfaceClassName: "bg-blue-50 dark:bg-blue-950/30",
     iconClassName: "text-blue-600 dark:text-blue-400",
   },
+  absensi_correction_requested: {
+    icon: CalendarCheck2,
+    surfaceClassName: "bg-amber-50 dark:bg-amber-950/30",
+    iconClassName: "text-amber-600 dark:text-amber-400",
+  },
+  absensi_correction_status: {
+    icon: CalendarOff,
+    surfaceClassName: "bg-emerald-50 dark:bg-emerald-950/30",
+    iconClassName: "text-emerald-600 dark:text-emerald-400",
+  },
   system: {
     icon: Settings,
     surfaceClassName: "bg-muted",

@@ -23,6 +23,11 @@ import {
   type AttendanceScheduleType,
 } from "@/server/db/schema";
 import { requireExplicitCapability } from "@/server/actions/auth";
+import {
+  listActiveUsersWithExplicitCapability,
+  userHasExplicitCapability,
+  type CapabilityExecutor,
+} from "@/server/lib/user-capabilities";
 import { revalidateDashboardTag } from "@/server/actions/statistics";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { writeAuditLog } from "@/server/lib/audit";
@@ -63,6 +68,36 @@ function revalidateAttendancePaths() {
   revalidatePath("/absensi/kelola");
   revalidatePath("/dashboard");
   revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+}
+
+/**
+ * Validasi approver koreksi per versi grup (D-06):
+ * - `null` diizinkan untuk kompatibilitas versi lama yang approver-nya kosong.
+ * - Jika diisi: akun harus ada, aktif, dan memiliki izin eksplisit
+ *   `absensi:correction_approve` (Super Admin diizinkan, admin biasa tanpa
+ *   grant ditolak).
+ */
+async function validateCorrectionApproverSelection(
+  executor: CapabilityExecutor,
+  approverUserId: string | null | undefined,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (!approverUserId) return { ok: true };
+
+  if (
+    !(await userHasExplicitCapability(
+      approverUserId,
+      "absensi:correction_approve",
+      executor,
+    ))
+  ) {
+    return {
+      ok: false,
+      error:
+        "Approver koreksi harus akun aktif dengan izin absensi:correction_approve.",
+    };
+  }
+
+  return { ok: true };
 }
 
 // ─── SHIFTS ───────────────────────────────────────────────────────────────────
@@ -729,6 +764,14 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
       };
     }
 
+    const approverCheck = await validateCorrectionApproverSelection(
+      tx,
+      data.correctionApproverUserId,
+    );
+    if (!approverCheck.ok) {
+      return { ok: false as const, error: approverCheck.error };
+    }
+
     // Validasi lokasi yang dipilih harus aktif
     const uniqueLocIds = Array.from(new Set(data.locationIds));
     const selectedLocations =
@@ -945,6 +988,15 @@ export async function publishAttendanceGroupVersion(input: unknown) {
         ok: false as const,
         error: "Versi grup ini sudah diterbitkan.",
       };
+    }
+
+    // D-06: revalidasi approver koreksi saat publish.
+    const approverCheck = await validateCorrectionApproverSelection(
+      tx,
+      ver.correctionApproverUserId,
+    );
+    if (!approverCheck.ok) {
+      return { ok: false as const, error: approverCheck.error };
     }
 
     // Lock parent group untuk serialisasi publish paralel pada tanggal efektif yang sama
@@ -2260,4 +2312,16 @@ export async function listAttendanceEligibleUsers(): Promise<
     email: r.email,
     role: r.role ?? "staff",
   }));
+}
+
+/**
+ * Kandidat approver koreksi: user aktif dengan izin eksplisit
+ * `absensi:correction_approve` (termasuk Super Admin). Role `admin` biasa
+ * tanpa grant tidak otomatis menjadi kandidat.
+ */
+export async function listAttendanceCorrectionApprovers(): Promise<
+  Array<{ id: string; namaLengkap: string; email: string; role: string }>
+> {
+  await requireExplicitCapability("absensi:manage");
+  return listActiveUsersWithExplicitCapability("absensi:correction_approve");
 }

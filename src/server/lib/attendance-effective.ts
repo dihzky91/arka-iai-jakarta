@@ -4,6 +4,7 @@ import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { db, type DB, type DBTransaction } from "@/server/db";
 import {
   absensiKaryawan,
+  attendanceCorrectionEffective,
   pengajuanCuti,
   type AttendanceMode,
 } from "@/server/db/schema";
@@ -17,7 +18,18 @@ import {
 
 export type EffectiveAttendanceExecutor = DB | DBTransaction;
 
-export type AttendanceEvidenceSource = "arka" | "manual";
+export type AttendanceEvidenceSource = "arka" | "manual" | "correction";
+
+export interface CorrectionOverlaySide {
+  at: Date;
+  requestId: string;
+  approvalEventId: string;
+}
+
+export interface CorrectionOverlay {
+  in?: CorrectionOverlaySide | null;
+  out?: CorrectionOverlaySide | null;
+}
 
 export type AttendanceConflictReason =
   | "CHECKOUT_BEFORE_CHECKIN"
@@ -196,6 +208,7 @@ export function resolveEffectiveAttendanceForDay(params: {
     prev?: ResolvedAttendanceSchedule;
     next?: ResolvedAttendanceSchedule;
   };
+  correctionOverlay?: CorrectionOverlay;
 }): EffectiveAttendanceDay {
   const {
     userId,
@@ -204,6 +217,7 @@ export function resolveEffectiveAttendanceForDay(params: {
     rawRows,
     hasApprovedCuti = false,
     adjacentSchedules,
+    correctionOverlay,
   } = params;
 
   const localRows = rawRows.filter(
@@ -233,26 +247,41 @@ export function resolveEffectiveAttendanceForDay(params: {
     adjacentSchedules,
   });
 
-  // Prioritas per sisi: ARKA lebih dulu, kemudian manual lokal
-  const checkIn: EffectiveAttendanceSide = arkaRow?.jamMasuk
-    ? { at: arkaRow.jamMasuk, source: "arka", evidenceId: arkaRow.id }
-    : manualInChoice.selected?.jamMasuk
-      ? {
-          at: manualInChoice.selected.jamMasuk,
-          source: "manual",
-          evidenceId: manualInChoice.selected.id,
-        }
-      : { at: null, source: null, evidenceId: null };
+  // Prioritas per sisi: overlay koreksi approved -> ARKA -> manual lokal
+  const overlayIn = correctionOverlay?.in ?? null;
+  const overlayOut = correctionOverlay?.out ?? null;
 
-  const checkOut: EffectiveAttendanceSide = arkaRow?.jamPulang
-    ? { at: arkaRow.jamPulang, source: "arka", evidenceId: arkaRow.id }
-    : manualOutChoice.selected?.jamPulang
-      ? {
-          at: manualOutChoice.selected.jamPulang,
-          source: "manual",
-          evidenceId: manualOutChoice.selected.id,
-        }
-      : { at: null, source: null, evidenceId: null };
+  const checkIn: EffectiveAttendanceSide = overlayIn
+    ? {
+        at: overlayIn.at,
+        source: "correction",
+        evidenceId: overlayIn.approvalEventId,
+      }
+    : arkaRow?.jamMasuk
+      ? { at: arkaRow.jamMasuk, source: "arka", evidenceId: arkaRow.id }
+      : manualInChoice.selected?.jamMasuk
+        ? {
+            at: manualInChoice.selected.jamMasuk,
+            source: "manual",
+            evidenceId: manualInChoice.selected.id,
+          }
+        : { at: null, source: null, evidenceId: null };
+
+  const checkOut: EffectiveAttendanceSide = overlayOut
+    ? {
+        at: overlayOut.at,
+        source: "correction",
+        evidenceId: overlayOut.approvalEventId,
+      }
+    : arkaRow?.jamPulang
+      ? { at: arkaRow.jamPulang, source: "arka", evidenceId: arkaRow.id }
+      : manualOutChoice.selected?.jamPulang
+        ? {
+            at: manualOutChoice.selected.jamPulang,
+            source: "manual",
+            evidenceId: manualOutChoice.selected.id,
+          }
+        : { at: null, source: null, evidenceId: null };
 
   // Deteksi konflik data
   let conflictReason: AttendanceConflictReason | null = null;
@@ -372,7 +401,7 @@ export async function resolveEffectiveAttendance(
   const prevDate = addDaysToIsoDate(workDate, -1);
   const nextDate = addDaysToIsoDate(workDate, 1);
 
-  const [schedule, rawRows, cutiRows] = await Promise.all([
+  const [schedule, rawRows, cutiRows, overlayRows] = await Promise.all([
     options?.schedule
       ? Promise.resolve(options.schedule)
       : resolveAttendanceSchedule(userId, workDate, { now, executor }),
@@ -413,7 +442,30 @@ export async function resolveEffectiveAttendance(
         ),
       )
       .limit(1),
+    executor
+      .select({
+        side: attendanceCorrectionEffective.side,
+        correctedAt: attendanceCorrectionEffective.correctedAt,
+        requestId: attendanceCorrectionEffective.requestId,
+        approvalEventId: attendanceCorrectionEffective.approvalEventId,
+      })
+      .from(attendanceCorrectionEffective)
+      .where(
+        and(
+          eq(attendanceCorrectionEffective.userId, userId),
+          eq(attendanceCorrectionEffective.workDate, workDate),
+        ),
+      ),
   ]);
+
+  const correctionOverlay: CorrectionOverlay = {};
+  for (const row of overlayRows) {
+    correctionOverlay[row.side] = {
+      at: row.correctedAt,
+      requestId: row.requestId,
+      approvalEventId: row.approvalEventId,
+    };
+  }
 
   return resolveEffectiveAttendanceForDay({
     userId,
@@ -421,6 +473,7 @@ export async function resolveEffectiveAttendance(
     schedule,
     rawRows,
     hasApprovedCuti: cutiRows.length > 0,
+    correctionOverlay,
   });
 }
 
@@ -455,7 +508,7 @@ export async function resolveEffectiveAttendanceBatch(params: {
   const paddedTo = addDaysToIsoDate(params.to, 1);
   const paddedDates = expandIsoDates(paddedFrom, paddedTo);
 
-  const [scheduleMap, rawRows, approvedCutiRows] = await Promise.all([
+  const [scheduleMap, rawRows, approvedCutiRows, overlayRows] = await Promise.all([
     resolveAttendanceScheduleBatch({
       userIds: uniqueUsers,
       dates: paddedDates,
@@ -502,6 +555,23 @@ export async function resolveEffectiveAttendanceBatch(params: {
           gte(pengajuanCuti.tanggalSelesai, params.from),
         ),
       ),
+    executor
+      .select({
+        userId: attendanceCorrectionEffective.userId,
+        workDate: attendanceCorrectionEffective.workDate,
+        side: attendanceCorrectionEffective.side,
+        correctedAt: attendanceCorrectionEffective.correctedAt,
+        requestId: attendanceCorrectionEffective.requestId,
+        approvalEventId: attendanceCorrectionEffective.approvalEventId,
+      })
+      .from(attendanceCorrectionEffective)
+      .where(
+        and(
+          inArray(attendanceCorrectionEffective.userId, uniqueUsers),
+          gte(attendanceCorrectionEffective.workDate, paddedFrom),
+          lte(attendanceCorrectionEffective.workDate, paddedTo),
+        ),
+      ),
   ]);
 
   const rowsByUser = new Map<string, RawAttendanceCandidateRow[]>();
@@ -520,6 +590,18 @@ export async function resolveEffectiveAttendanceBatch(params: {
     const list = cutiByUser.get(c.userId) ?? [];
     list.push({ start: c.tanggalMulai, end: c.tanggalSelesai });
     cutiByUser.set(c.userId, list);
+  }
+
+  const overlayByUserDate = new Map<string, CorrectionOverlay>();
+  for (const row of overlayRows) {
+    const key = `${row.userId}:${row.workDate}`;
+    const overlay = overlayByUserDate.get(key) ?? {};
+    overlay[row.side] = {
+      at: row.correctedAt,
+      requestId: row.requestId,
+      approvalEventId: row.approvalEventId,
+    };
+    overlayByUserDate.set(key, overlay);
   }
 
   const results: EffectiveAttendanceDay[] = [];
@@ -549,6 +631,7 @@ export async function resolveEffectiveAttendanceBatch(params: {
             prev: scheduleMap.get(`${userId}:${prevDate}`),
             next: scheduleMap.get(`${userId}:${nextDate}`),
           },
+          correctionOverlay: overlayByUserDate.get(`${userId}:${workDate}`),
         }),
       );
     }

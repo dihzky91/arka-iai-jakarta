@@ -200,12 +200,12 @@ export interface EffectiveAttendanceRowDto {
   };
   checkIn: {
     at: string | null;
-    source: "arka" | "manual" | null;
+    source: "arka" | "manual" | "correction" | null;
     evidenceId: string | null;
   };
   checkOut: {
     at: string | null;
-    source: "arka" | "manual" | null;
+    source: "arka" | "manual" | "correction" | null;
     evidenceId: string | null;
   };
   status: string | null;

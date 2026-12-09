@@ -9,7 +9,9 @@
 | 0 Audit | F0-01–F0-03 | Diterima pemilik | [Audit](AUDIT.md), [rencana](IMPLEMENTATION.md) dan baseline lint/typecheck/Vitest. |
 | 1 Global Notification | F1.1–F1.4 | Tertahan pada validasi staging | Review kode selesai. `F1-REV-07`–`F1-REV-09` ditutup berdasarkan pemeriksaan source dan pengujian lokal. Penerimaan fase masih menunggu D-01, D-02, D-03, D-08, build pada Node yang didukung, serta uji staging dan perangkat. |
 | 2 Attendance Management | F2.1–F2.4 | Tertahan pada validasi staging | Review kode selesai dan `F2-REV-10` ditutup. Verifikasi lokal Codex lulus (423/423 Vitest, typecheck, lint 0 error/12 warning existing). DDL `0085` sudah diterapkan di Development melalui D-01. Uji database staging (`A-08` dan konkurensi nyata), uji UI manual (`A-09`), dan build pada Node yang didukung tetap terbuka. |
-| 3 Attendance Correction | F3.1–F3.3 | Menunggu persetujuan | F1/F2, D-05/D-06, lalu bukti C-01–C-07. |
+| 3 Attendance Correction | F3.1 | Diterima (scope lokal) | Codex menutup F3.1-REV-01/REV-02 setelah memeriksa batas Server Action, guard `absensi:manage`, dan validator untuk instant yang sama. Verifikasi ulang pada Node `v24.13.0`: 440/440 Vitest, lint 0 error/12 warning existing, dan `git diff --check` lulus. Eksekusi dan verifikasi PostgreSQL untuk `0086` tetap mengikuti D-01. |
+| 3 Attendance Correction | F3.2 | Diterima (scope lokal) | Codex menutup F3.2-REV-01–04. Submit menggunakan jadwal yang sama untuk validasi, approver, dan snapshot; konflik insert membatalkan transaksi. Verifikasi ulang 473/473 Vitest (53 file) dan git diff --check lulus. Migrasi 0086/0087 dan konkurensi PostgreSQL menunggu D-01. |
+| 3 Attendance Correction | F3.3 | Diterima (scope lokal) | Review ulang Codex 2026-12-10 WIB menutup REV-05. Tanggal CTA menjadi nilai awal, hari ini WIB menjadi batas atas input, dan server tetap memvalidasi tanggal. 483/483 Vitest (56 file) dan git diff --check lulus. Penerimaan fase menunggu C-07 manual UI/browser/aksesibilitas serta verifikasi PostgreSQL dan migrasi 0086/0087 sesuai D-01. |
 | 4 Attendance Reminder | F4.1–F4.3 | Menunggu persetujuan | F1–F3, D-03/D-07, lalu bukti M-01–M-08. |
 | 5 Review dan rollout | F5.1–F5.3 | Menunggu persetujuan | F1–F4 diterima, staging burn-in dan persetujuan operation production. Bukti G-01–G-05. |
 
@@ -29,6 +31,12 @@ Keputusan berstatus **Terbuka** kecuali jika konfirmasi dicatat pada barisnya. J
 | D-06 | Otoritas koreksi dan jendela kebijakan | Usul satu approver aktif per group version, dilarang self-approve, reassign dengan alasan oleh `absensi:manage`, grant terpisah `absensi:correction_request`/`absensi:correction_approve`, 30 hari termasuk work date dan hanya managed post-cutover, tanpa lampiran, overlay per sisi serta history. Konfirmasi approver pilot, hak baca manager, aturan koreksi untuk hari libur, dan apakah ada kebutuhan banding atau multi-level di scope saat ini. | Pemilik ARKA/HR dan Codex |
 | D-07 | Reminder dan eksklusi jadwal | Offset sesuai ruang lingkup. Usulan tahap pre-in expire saat jam masuk, lainnya 10 menit setelah due, tanpa pengulangan terminal. Full-day cuti approved, izin/sakit valid dan hari libur menjadi eksklusi. Lembur dan penugasan tidak menggeser reminder. Tentukan penanganan bila izin hanya sebagian hari, dan terima batas setelah eval akhir atau sebelum integrasi menerima clock aktual. | Pemilik ARKA/HR, operator schedulers, Codex |
 | D-08 | Pilot, retensi, performa, dan rollback | Set cohort, telemetry/alert owner, sample volume dan p95, masa observasi, retention data dan recovery point. Usul mode `off/pilot/on`, minimal satu siklus kerja uji normal dan malam/libur, zero event duplicate, jaga audit dan event key selama horizon replay. Retensi delivery terminal 90 hari dan maksimum replay 7 hari sebagai awal review. Penyerahan ke operator memerlukan sign-off environment. | Pemilik ARKA, operator platform/database, Codex |
+
+**D-06 — Disetujui pemilik ARKA (2026-12-09 WIB).** Paket pada tabel keputusan disetujui dengan alur satu tingkat dan tanpa banding di Fase 3. Pemilik atau HR menetapkan satu approver aktif berizin per versi grup pilot sebelum aktivasi. Pengelola dengan `absensi:manage` dapat membaca informasi minimum untuk memindahkan pengajuan terbuka ke approver berwenang dengan alasan tercatat. Pemohon dan approver yang ditetapkan dapat membaca detail dan riwayat sesuai scope. Koreksi hanya untuk work date yang berstatus kerja pada snapshot, termasuk hari libur dengan *working override*. Koreksi yang disetujui berlaku pada tampilan dan rekap efektif dengan catatan absensi asli tetap tersimpan.
+
+**Pembukaan F3.1 lokal (2026-12-09 WIB).** Pemilik membuka F3.1 untuk DeepSeek sebagai Implementation Developer, dengan Codex sebagai Lead Software Architect dan Reviewer. Validasi dan penerimaan F1/F2 tetap terbuka. Izin ini mencakup perubahan kode, penyusunan file SQL, dan pengujian lokal tanpa menjalankan migrasi atau seed. Eksekusi SQL, operasi database staging/production, konfigurasi, dan deployment mengikuti persetujuan lingkungan. Serahkan hasil F3.1 ke Codex sebelum melanjutkan unit berikutnya.
+
+**D-01 — Migrasi koreksi di Development (2026-12-10 00:17 WIB).** Setelah pemilik mengonfirmasi target `arka-development` / `manajemen_surat_dev`, Codex memverifikasi database dan checksum ledger `0084`/`0085`, lalu menjalankan `0086_attendance_correction` dan `0087_attendance_correction_notification` berurutan dalam satu transaksi bersama ledger melalui koneksi Neon direct. Verifikasi pasca-commit menemukan tiga tabel koreksi, dua nilai enum notifikasi, dan dua kolom preferensi. SHA-256 ledger `0086`: `300459960a4ebea63ae3fcdb3e1e199fb8a4083cdad1ed48f12c2cac8e3165e3`; `0087`: `42dd6236114c6ea5f7fbd5bffb81c29a690dd05a48cf9e2c6637bae24321ddb2`. Staging, uji konkurensi PostgreSQL, dan C-07 tetap terbuka.
 
 ## Risiko prioritas dan mitigasi minimum
 
@@ -78,6 +86,8 @@ Reviewer, hasil review, dan tanggal:
 | 2026-12-09 | Perbaikan Review Lanjutan Fase 2 (F2-REV-07–F2-REV-09) | Siap review | Ketiga temuan diperbaiki: evaluasi window shift managed besok (`00:00` dibuka `20:00` WIB) sebelum fallback legacy saat tidak ada row legacy terbuka hari ini (`F2-REV-07`), validasi ulang cutoff memakai `new Date()` server SETELAH seluruh lock diperoleh pada seluruh 7 mutasi jadwal (`F2-REV-08`), serta urutan global eksplisit `workDate DESC, namaLengkap ASC, id ASC` yang identik pada kedua jalur `includeStats` dengan iterasi tanggal terbaru -> terlama untuk early-exit (`F2-REV-09`). 422/422 Vitest (48 file, +3 tes baru), typecheck lulus, ESLint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex. |
 | 2026-12-09 | Perbaikan F2-REV-10 (Atomicity batch `saveAttendanceRosterDraft`) | Siap review | Memisahkan validasi cutoff seluruh entri dari loop penulisan draft pada `saveAttendanceRosterDraft` sehingga kegagalan satu entri membatalkan seluruh batch dengan 0 perubahan draft & 0 audit, dan batch valid tersimpan lengkap dengan 1 audit. 423/423 Vitest (48 file, +1 tes baru `F2-REV-10`), typecheck lulus, ESLint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex. |
 | 2026-12-09 | Review ulang Codex `F2-REV-10` | Review kode selesai | Review jalur `saveAttendanceRosterDraft` mengonfirmasi seluruh cutoff diperiksa sebelum insert/update. Tes regresi menjalankan action dengan mock DB: batch campuran menghasilkan 0 penulisan dan 0 audit, sedangkan batch valid menghasilkan 2 draft dan 1 audit. Vitest 423/423 pada 48 file dengan `DATABASE_URL` loopback, typecheck lulus, ESLint 0 error/12 warning existing, `git diff --check` lulus, dan SHA-256 `0085` cocok dengan ledger Development. |
+| 2026-12-09 | F3.1 (schema, migrasi, validator, capability, approver config) | Siap review | Implementasi lokal F3.1 selesai tanpa eksekusi DDL/seed/deployment. Menambah enum/tabel koreksi + `0086_attendance_correction.sql` (aditif, belum dijalankan), validator bentuk/format, capability `absensi:correction_request`/`absensi:correction_approve` (tanpa default role), serta validasi approver aktif+berizin pada simpan/publish versi grup. 439/439 Vitest (50 file, +16 test baru), typecheck lulus, ESLint 0 error/12 warning existing, `git diff --check` lulus. Nilai enum notifikasi & preferensi F3 ditunda ke migration pendahulu F3.2. Menunggu review Codex. |
+| 2026-12-09 | Perbaikan Review F3.1 (F3.1-REV-01–F3.1-REV-02) | Siap review | `F3.1-REV-01`: helper `userHasExplicitCapability`/`listActiveUsersWithExplicitCapability` dipindah dari modul `"use server"` ke `src/server/lib/user-capabilities.ts` (`server-only`, bukan Server Action); daftar kandidat tetap hanya lewat action `listAttendanceCorrectionApprovers` yang dijaga `requireExplicitCapability("absensi:manage")`, plus tes regresi penolakan tanpa izin. `F3.1-REV-02`: validator memakai `outAt < inAt` (jam sama diizinkan) dan uji kesetaraan instant dengan offset zona waktu berbeda. 440/440 Vitest (50 file, +1 tes regresi), typecheck lulus, ESLint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex. |
 
 ### Handoff Perbaikan F2-REV-10 — Gemini ke Codex
 
@@ -513,4 +523,277 @@ Temuan tersisa, risiko, atau bagian yang tertahan:
   - D-01 (eksekusi SQL + ledger di Neon staging), D-03 (cadence scheduler `GET /api/cron/push-deliveries`, `vercel.json`, VAPID & `WEB_PUSH_ALLOWED_ORIGINS` staging), D-08 (cohort pilot & retensi), serta uji fisik N-03/N-05/N-06/N-08 tertahan menunggu persetujuan & environment staging.
   - `package.json`: `@types/web-push` tercatat pada `dependencies` (sejajar dengan `@types/leaflet` yang sudah ada di baseline); dapat dipindah ke `devDependencies` saat review lockfile jika dikehendaki.
 Reviewer, hasil review, dan tanggal: Menunggu review Codex
+```
+
+### Handoff F3.1 — Gemini/DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 3 — F3.1 (Attendance Correction: schema, migrasi aditif, kontrak status, validator input, capability, konfigurasi approver versi grup)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa eksekusi DDL/seed/deployment
+Keputusan yang sudah disetujui:
+  - Persetujuan Fase 0 (2026-12-09), D-04 (2026-12-09), D-05 paket 7 butir (2026-12-09).
+  - D-06 disetujui pemilik ARKA (2026-12-09 WIB): satu approver aktif berizin per versi grup, satu tingkat tanpa banding, larangan self-approve (F3.2), reassign oleh `absensi:manage` dengan alasan tercatat (F3.2), jendela 30 hari & hanya work date berstatus kerja pada snapshot (F3.2).
+  - D-01 (eksekusi SQL staging/production) masih Terbuka.
+Base SHA dan commit/diff: Base `c12cb99` (`feature/attendance-notification`); perubahan F3.1 di working tree (belum commit). Perubahan lokal `PROGRESS.md` yang mencatat persetujuan D-06 dan pembukaan F3.1 dipertahankan.
+File berubah:
+  - `drizzle/migrations/0086_attendance_correction.sql` (baru; aditif, belum dijalankan)
+  - `src/server/db/schema.ts` (enum + 3 tabel koreksi + tipe; import `check`)
+  - `src/lib/validators/attendance-correction.schema.ts` (baru)
+  - `src/lib/rbac/capabilities.ts` (2 capability; tidak masuk default role)
+  - `src/server/actions/auth.ts` (helper `userHasExplicitCapability`, `listActiveUsersWithExplicitCapability`; tanpa bypass `admin`)
+  - `src/server/actions/attendance-management.ts` (validasi approver simpan/publish tx-safe; `listAttendanceCorrectionApprovers`)
+  - `src/components/absensi/AttendanceManagement.tsx` (pemilih approver + ringkasan versi)
+  - `src/app/(dashboard)/absensi/kelola/page.tsx` (sumber kandidat approver)
+  - `src/__tests__/fixtures/attendance-phase3.fixtures.ts`, `src/__tests__/server/phase3-correction-validator.test.ts`, `src/__tests__/server/phase3-approver-config.test.ts` (baru)
+Kontrak yang dipenuhi:
+  - Nomor migrasi `0086` setelah rekonsiliasi `main` (`0083`) + `0084`/`0085`; enum dibuat sebelum tabel; `notification_type`/`notification_preferences` sengaja ditunda ke migration pendahulu F3.2 (menghindari perubahan map ekshaustif F1/F3.2 pada unit ini).
+  - Approver kosong (`null`) tetap kompatibel; approver terisi wajib akun aktif + grant eksplisit `absensi:correction_approve` (Super Admin diizinkan), divalidasi saat simpan dan publish.
+  - Validator F3.1 hanya bentuk/format (satu/dua sisi, reason 3–500, ISO instant, out > in, ID klien). Jendela 30 hari, waktu server, status kerja snapshot/working override, penugasan approver pada request, idempotensi, dan overlay efektif berada di F3.2.
+Verifikasi (perintah, exit code):
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (50 file, 439/439 test)
+  - `git diff --check` -> 0
+Bukti migrasi/EXPLAIN: `0086_attendance_correction.sql` dibuat, BELUM dieksekusi; tidak ada EXPLAIN/uji Postgres pada unit ini.
+Temuan tersisa, risiko, atau bagian yang tertahan:
+  - `notification_type` (`absensi_correction_requested`/`absensi_correction_status`) + kolom preferensi + map notifikasi ditunda ke migration pendahulu F3.2 sebelum engine dipakai.
+  - C-02/C-03 perilaku runtime, C-04 stale/atomic, C-05, C-06, C-07 UI; serta uji Postgres nyata dan penerimaan F1/F2 tetap terbuka.
+  - `listAttendanceCorrectionApprovers` menambah query per user aktif (halaman admin berfrekuensi rendah); perlu catatan performa bila kandidat besar.
+Reviewer, hasil review, dan tanggal: Menunggu review Codex
+```
+
+| 2026-12-09 | F3.2 (submit/list/detail/decide/cancel/reassign, overlay, notifikasi) | Siap review | Implementasi lokal F3.2 selesai tanpa eksekusi DDL/seed/deployment. Menambah `attendance-correction.ts` action + lib aturan domain, overlay koreksi pada resolver efektif, migration pendahulu `0087` (nilai `notification_type` + kolom preferensi), wiring Notification Engine/ikon/preferensi, serta tes C-01/C-02/C-04/C-05/C-06 lokal. 462/462 Vitest (52 file, +22 tes), typecheck lulus, lint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review Codex sebelum F3.3. |
+
+| 2026-12-09 | Perbaikan Review F3.2 (F3.2-REV-01–F3.2-REV-04) | Siap review | `REV-01`: submit memakai `resolveAttendanceSchedule` read-only untuk validasi usulan + approver, snapshot baru dibuat setelah semua lolos (penolakan = nol perubahan). `REV-02`: advisory lock per (user, clientRequestId) + cek idempotensi sebelum window, sehingga replay identik (termasuk lewat 30 hari) mengembalikan request sama dan payload beda → `CLIENT_REQUEST_CONFLICT`. `REV-03`: validator memakai pasangan akhir (usulan pada sisi dikoreksi, efektif pada sisi lain; masuk ≤ pulang). `REV-04`: scope `manage` hanya pengajuan `diajukan` + informasi minimum; detail terminal ditolak. 470/470 Vitest (52 file, +8 tes), typecheck lulus, lint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex. |
+
+### Handoff Perbaikan F3.1-REV-01–F3.1-REV-02 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 3 — F3.1 perbaikan review (akses kandidat approver + batas urutan jam)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa DDL/seed/deployment
+Base SHA dan commit/diff: Base `c12cb99`; perubahan di working tree (belum commit)
+Perbaikan:
+  - F3.1-REV-01: helper `userHasExplicitCapability` & `listActiveUsersWithExplicitCapability`
+    dipindah dari `src/server/actions/auth.ts` (modul `"use server"`) ke
+    `src/server/lib/user-capabilities.ts` (`import "server-only"`, bukan Server Action).
+    Daftar kandidat tetap hanya diekspos lewat action `listAttendanceCorrectionApprovers`
+    yang memanggil `requireExplicitCapability("absensi:manage")` sebelum helper.
+    Validasi approver simpan/publish memakai helper internal dengan executor transaksi.
+  - F3.1-REV-02: validator memakai `outAt < inAt` sehingga jam masuk = jam pulang
+    diizinkan; pesan menjadi "Waktu pulang tidak boleh sebelum waktu masuk."
+File berubah:
+  - Baru: `src/server/lib/user-capabilities.ts`
+  - `src/server/actions/auth.ts` (helper dipindah keluar)
+  - `src/server/actions/attendance-management.ts` (impor helper internal)
+  - `src/lib/validators/attendance-correction.schema.ts` (batas urutan)
+  - `src/__tests__/server/phase3-approver-config.test.ts` (+ tes regresi akses tanpa izin)
+  - `src/__tests__/server/phase3-correction-validator.test.ts` (jam sama lintas offset)
+Verifikasi (perintah, exit code):
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (50 file, 440/440)
+  - `git diff --check` -> 0
+Temuan tersisa: sama seperti handoff F3.1 sebelumnya (F3.2/F3.3, Postgres staging, D-01, nilai enum notifikasi F3 ditunda ke migration pendahulu F3.2).
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+### Handoff F3.2 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 3 — F3.2 (Attendance Correction: submit, read/list scoped, decide, cancel, reassign, overlay efektif, audit, Notification Engine)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa eksekusi DDL/seed/deployment
+Keputusan yang dipakai: D-06 (satu approver aktif berizin per versi grup, tanpa banding, larangan self-approve, reassign oleh `absensi:manage` beralasan, jendela 30 hari inklusif WIB, hanya work date berstatus kerja termasuk working_override, pengelola hanya informasi minimum untuk reassign), D-04/D-05. D-01 tetap Terbuka.
+Base SHA dan commit/diff: Base `c12cb99`; perubahan F3.1+F3.2 di working tree (belum commit).
+File berubah (F3.2):
+  - Baru: `src/server/actions/attendance-correction.ts`, `src/server/lib/attendance-correction.ts`,
+    `src/__tests__/server/phase3-correction-lib.test.ts`, `src/__tests__/server/phase3-correction-actions.test.ts`,
+    `drizzle/migrations/0087_attendance_correction_notification.sql`
+  - Diubah: `src/server/db/schema.ts` (nilai enum notifikasi + kolom preferensi), `src/server/lib/attendance-effective.ts`
+    (overlay per sisi, sumber `correction`), `src/server/actions/absensi.ts` (DTO source `correction`),
+    `src/lib/notifications.ts` (tipe/meta/target URL), `src/server/lib/notification-preferences.ts`,
+    `src/server/actions/notificationPreferences.ts`, `src/components/notifications/NotificationIcon.tsx`,
+    `src/components/pengaturan/NotifikasiPreferencesCard.tsx`,
+    `src/__tests__/lib/notifications.test.ts`, `src/__tests__/server/notification-engine.test.ts` (15 tipe)
+Kontrak/perilaku yang dipenuhi (lokal):
+  - Submit: guard `absensi:correction_request`, idempotensi `client_request_id`+hash, satu pending per user/work date,
+    30 hari inklusif, hanya `scheduled` (working_override diterima), validasi window/urutan/masa depan,
+    approver dibekukan dari versi grup, audit + notifikasi `absensi_correction_requested`.
+  - Decide: guard `absensi:correction_approve`, hanya approver yang ditetapkan, tolak self-approval, `STALE_BASE`
+    bila nilai efektif berubah, approve menulis overlay + event + audit + notifikasi dalam satu transaksi; reject/cancel tidak menulis overlay.
+  - Cancel: hanya pemohon; Reassign: `absensi:manage` + alasan + approver eligible + notifikasi pemohon/approver baru.
+  - Detail: pemohon/approver menerima detail; pengelola tanpa peran hanya informasi minimum.
+  - Overlay koreksi approved memiliki prioritas di atas ARKA/manual pada resolver efektif (single & batch).
+Verifikasi (perintah, exit code):
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (52 file, 462/462)
+  - `git diff --check` -> 0
+Bukti migrasi/EXPLAIN: `0086` dan `0087` dibuat, BELUM dieksekusi; tidak ada uji PostgreSQL/EXPLAIN pada unit ini.
+Temuan tersisa, risiko, bagian yang tertahan:
+  - C-03/C-04 konkurensi nyata dan C-05 stale/race pada Postgres staging; C-07 UI/route F3.3; uji perangkat/browser.
+  - Eksekusi `0086`+`0087` dan verifikasi ledger tetap menunggu D-01.
+  - Notification push untuk tipe baru mengikuti opt-in F1; email belum tersedia.
+Reviewer, hasil review, dan tanggal: Menunggu review Codex
+```
+
+| 2026-12-09 | Perbaikan Lanjutan F3.2-REV-01 (konsistensi jadwal–approver–snapshot) | Siap review | Submit kini memakai satu objek `ResolvedAttendanceSchedule` untuk validasi usulan, penetapan approver, dan pembuatan snapshot: `ensureAttendanceDaySnapshot` menerima opsi `{ resolved }` dan tidak meresolusi ulang; bila snapshot konflik saat `resolved` dipasok, transaksi dibatalkan (tidak ada snapshot baru). Tes regresi: resolusi ganda disimulasikan dan snapshot memakai jadwal validasi. 473/473 Vitest (53 file, +3 tes), typecheck lulus, lint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex. |
+
+### Handoff Perbaikan F3.2-REV-01–F3.2-REV-04 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 3 — F3.2 perbaikan review (snapshot rollback, idempotensi lintas tanggal, urutan pasangan akhir, scope pengelola)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa DDL/seed/deployment
+Base SHA dan commit/diff: Base `c12cb99`; perubahan F3.1+F3.2 di working tree (belum commit)
+Perbaikan:
+  - F3.2-REV-01: `submitAttendanceCorrection` memakai `resolveAttendanceSchedule` read-only untuk
+    validasi usulan + approver sebelum `ensureAttendanceDaySnapshot`; snapshot immutable baru dibuat
+    setelah seluruh validasi lolos sehingga penolakan meninggalkan nol perubahan.
+  - F3.2-REV-02: advisory lock per (user, clientRequestId) + pengecekan idempotensi dilakukan sebelum
+    validasi work date/window. Replay identik (termasuk setelah 30 hari) mengembalikan request yang sama;
+    payload berbeda → `CLIENT_REQUEST_CONFLICT`; lock harian tetap dipakai untuk pending/snapshot.
+  - F3.2-REV-03: `validateCorrectionAgainstSchedule` memakai pasangan akhir (usulan pada sisi yang
+    dikoreksi, nilai efektif pada sisi lain) dan menjaga aturan masuk ≤ pulang.
+  - F3.2-REV-04: scope `manage` pada daftar hanya mengembalikan pengajuan `diajukan` + informasi minimum;
+    detail manager-only untuk pengajuan terminal ditolak.
+File berubah: `src/server/actions/attendance-correction.ts`, `src/server/lib/attendance-correction.ts`,
+  `src/__tests__/server/phase3-correction-actions.test.ts`, `src/__tests__/server/phase3-correction-lib.test.ts`.
+Verifikasi (perintah, exit code):
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (52 file, 470/470)
+  - `git diff --check` -> 0
+Temuan tersisa: C-03/C-04 konkurensi nyata + C-05 race pada Postgres staging; C-07 UI/route F3.3;
+  eksekusi `0086`/`0087` dan verifikasi ledger menunggu D-01.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+| 2026-12-09 | F3.3 (form, daftar, detail/timeline, tautan absensi) | Siap review | Implementasi lokal UI koreksi selesai: route `/absensi/koreksi`, `/absensi/koreksi/baru`, `/absensi/koreksi/[requestId]`; komponen form/daftar/detail; tab pemohon/approver/pengalihan; aksi setujui/tolak/batal/alihkan; tautan dari halaman `/absensi`. Typecheck lulus, lint 0 error/12 warning existing, 473/473 Vitest (53 file), `git diff --check` lulus. C-07 manual UI menunggu staging. |
+
+### Handoff Perbaikan Lanjutan F3.2-REV-01 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 3 — F3.2 perbaikan lanjutan REV-01 (konsistensi jadwal validasi, versi grup approver, dan snapshot)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa DDL/seed/deployment
+Base SHA dan commit/diff: Base `c12cb99`; perubahan F3.1+F3.2 di working tree (belum commit)
+Perbaikan:
+  - `submitAttendanceCorrection` meresolusi jadwal sekali (read-only, di bawah day lock), memvalidasi
+    usulan dan menetapkan approver dari objek `ResolvedAttendanceSchedule` tersebut.
+  - `ensureAttendanceDaySnapshot` menerima opsi `{ resolved }`; jika dipasok, snapshot disimpan dari objek
+    yang sama tanpa memanggil `resolveAttendanceSchedule` lagi. Bila terjadi konflik insert saat `resolved`
+    dipasok, fungsi melempar error agar transaksi rollback (tidak ada snapshot baru, request tidak tersimpan).
+  - Caller lama (clock/decide/reminder) tidak berubah: tanpa `resolved`, perilaku resolusi/persistensi tetap.
+File berubah:
+  - `src/server/actions/attendance-correction.ts` (pass `{ resolved: previewSchedule }`)
+  - `src/server/lib/attendance-schedule.ts` (opsi `resolved` + rollback konflik)
+  - `src/__tests__/server/phase3-correction-actions.test.ts` (+ tes satu pembacaan & objek sama)
+  - `src/__tests__/server/phase3-snapshot-consistency.test.ts` (baru: persist objek resolved + rollback konflik)
+Verifikasi (perintah, exit code):
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (53 file, 473/473)
+  - `git diff --check` -> 0
+Temuan tersisa: C-03/C-04 konkurensi nyata + C-05 race pada Postgres staging; C-07 UI/route F3.3;
+  eksekusi `0086`/`0087` dan verifikasi ledger menunggu D-01.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+| 2026-12-09 | Perbaikan Review F3.3 (F3.3-REV-01–F3.3-REV-04) | Siap review | `REV-01`: prefill form di-reset per work date (sisi kosong dikosongkan), respons usang diabaikan via latest-request guard, submit diblokir selama memuat; unit test prefill biasa/tanpa pulang/shift malam + guard. `REV-02`: CTA Ajukan Koreksi per baris rekap `mine` menuju `?date=YYYY-MM-DD`. `REV-03`: detail menampilkan nilai sebelum/usulan/efektif dan body timeline per event (submit/approve/reject/cancel/reassign) dengan nama approver reassign; pengelola tetap minimal. `REV-04`: pagination "Muat lagi" 25/halaman + guard tab usang. 479/479 Vitest (55 file, +6 tes), typecheck lulus, lint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex; C-07 manual UI menunggu staging. |
+
+| 2026-12-10 | Perbaikan F3.3-REV-05 (tanggal awal vs batas atas) | Siap review | Route form memakai `resolveCorrectionDateBounds`: nilai awal = tanggal CTA (bila valid dan ≤ hari ini WIB), `max` = hari ini WIB (bukan tanggal awal). Tanggal sah yang lebih baru dapat dipilih; CTA tanggal masa depan di-clamp ke hari ini; server tetap menolak work date masa depan. 483/483 Vitest (56 file, +4 tes), typecheck lulus, lint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex. |
+
+### Handoff F3.3 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 3 — F3.3 (form pengajuan, daftar pemohon/approver, detail + timeline, tautan absensi/notifikasi)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa DDL/seed/deployment
+Base SHA dan commit/diff: Base `c12cb99`; perubahan F3.1–F3.3 di working tree (belum commit)
+File baru:
+  - `src/app/(dashboard)/absensi/koreksi/page.tsx`
+  - `src/app/(dashboard)/absensi/koreksi/baru/page.tsx`
+  - `src/app/(dashboard)/absensi/koreksi/[requestId]/page.tsx`
+  - `src/components/absensi/AttendanceCorrectionForm.tsx`
+  - `src/components/absensi/AttendanceCorrectionList.tsx`
+  - `src/components/absensi/AttendanceCorrectionDetail.tsx`
+File diubah:
+  - `src/app/(dashboard)/absensi/page.tsx` (flag akses koreksi)
+  - `src/components/absensi/AbsensiManager.tsx` (tombol Ajukan/Koreksi Absensi)
+Perilaku UI:
+  - Form: pilih work date, tampilkan status jadwal + jam efektif saat ini, pilih sisi masuk/pulang,
+    tanggal+jam WIB (tanggal pulang eksplisit untuk shift malam), alasan, ringkasan, submit idempoten.
+  - Daftar: tab Pengajuan Saya / Perlu Persetujuan / Pengalihan (hanya jika berizin); pengelola melihat
+    pengajuan terbuka + aksi Alihkan dengan approver berizin dan alasan.
+  - Detail: status, nilai usulan, riwayat timeline; approver dapat Setujui/Tolak (alasan wajib); pemohon
+    dapat Batalkan; `STALE_BASE` menampilkan pesan muat ulang; pengelola-only minimal + Alihkan.
+  - Tautan: tombol dari `/absensi`; notifikasi `attendance_correction` sudah menuju `/absensi/koreksi/<id>`.
+Verifikasi (perintah, exit code):
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (53 file, 473/473)
+  - `git diff --check` -> 0
+Temuan tersisa: C-07 manual UI/browser/a11y dan tautan email/push nyata menunggu staging; eksekusi `0086`/`0087`
+  dan konkurensi PostgreSQL menunggu D-01.
+Reviewer, hasil review, dan tanggal: Menunggu review Codex
+```
+
+### Handoff Perbaikan F3.3-REV-01–F3.3-REV-04 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 3 — F3.3 perbaikan review (form race/reset, CTA per tanggal, detail/timeline per event, pagination)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa DDL/seed/deployment
+Base SHA dan commit/diff: Base `c12cb99`; perubahan F3.1–F3.3 di working tree (belum commit)
+Perbaikan:
+  - F3.3-REV-01: `AttendanceCorrectionForm` mereset field tiap sisi saat work date berubah, memakai
+    `buildCorrectionPrefill` (sisi tanpa jam dikosongkan), memakai `createLatestRequestTracker` untuk
+    mengabaikan respons usang, dan memblokir submit selama tanggal aktif masih dimuat.
+  - F3.3-REV-02: baris rekap efektif milik sendiri (mobile card + desktop table) memiliki CTA
+    `Ajukan Koreksi` menuju `/absensi/koreksi/baru?date=<workDate>`.
+  - F3.3-REV-03: detail menampilkan nilai Sebelum (base), Usulan, dan Efektif (event approve); timeline
+    dirender per jenis event (submit → usulan, approve → sebelum/efektif, reassign → approver lama/baru,
+    reject/cancel → catatan). Payload detail menambah `baseValues` + `approverNames` untuk pengguna berwenang;
+    pengelola-only tetap minimum tanpa timeline.
+  - F3.3-REV-04: daftar memakai pagination server (`page`/`pageSize=25`) dengan tombol `Muat lagi`, serta
+    guard sequence agar respons tab/halaman lama tidak menimpa tab aktif.
+File berubah:
+  - `src/components/absensi/AttendanceCorrectionForm.tsx`
+  - `src/components/absensi/AttendanceCorrectionDetail.tsx`
+  - `src/components/absensi/AttendanceCorrectionList.tsx`
+  - `src/components/absensi/AbsensiManager.tsx`
+  - `src/server/actions/attendance-correction.ts` (baseValues + approverNames)
+  - Baru: `src/lib/attendance-correction-prefill.ts`, `src/lib/latest-request.ts`,
+    `src/__tests__/lib/attendance-correction-prefill.test.ts`, `src/__tests__/lib/latest-request.test.ts`
+Verifikasi (perintah, exit code):
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (55 file, 479/479)
+  - `git diff --check` -> 0
+Temuan tersisa: C-07 manual UI/browser/a11y dan tautan email/push nyata menunggu staging; eksekusi `0086`/`0087`
+  dan konkurensi PostgreSQL menunggu D-01.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+### Handoff Perbaikan F3.3-REV-05 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 3 — F3.3 perbaikan review REV-05 (tanggal awal CTA vs batas atas)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa DDL/seed/deployment
+Base SHA dan commit/diff: Base `c12cb99`; perubahan F3.1–F3.3 di working tree (belum commit)
+Perbaikan:
+  - `src/app/(dashboard)/absensi/koreksi/baru/page.tsx` memakai `resolveCorrectionDateBounds(sp.date, todayIso)`:
+    `initialDate` = tanggal CTA bila valid dan ≤ hari ini WIB, `maxDate` = hari ini WIB.
+  - `AttendanceCorrectionForm` menerima `maxDate` terpisah dan memakai `max={maxDate}`; nilai awal tetap
+    tanggal CTA. Tanggal sah yang lebih baru dapat dipilih; tanggal masa depan tetap ditolak (input max +
+    validasi server).
+  - CTA bertanggal masa depan di-clamp ke hari ini; CTA invalid jatuh ke hari ini.
+File berubah:
+  - `src/app/(dashboard)/absensi/koreksi/baru/page.tsx`
+  - `src/components/absensi/AttendanceCorrectionForm.tsx`
+  - Baru: `src/lib/attendance-correction-date.ts`, `src/__tests__/lib/attendance-correction-date.test.ts`
+Verifikasi (perintah, exit code):
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (56 file, 483/483)
+  - `git diff --check` -> 0
+Temuan tersisa: C-07 manual UI/browser/a11y menunggu staging; eksekusi `0086`/`0087` dan konkurensi PostgreSQL
+  menunggu D-01.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
 ```
