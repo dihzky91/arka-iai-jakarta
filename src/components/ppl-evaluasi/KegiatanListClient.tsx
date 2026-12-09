@@ -7,6 +7,7 @@ import { format } from "date-fns";
 import { id as localeId } from "date-fns/locale";
 import { Search, CalendarDays } from "lucide-react";
 import { DataTable } from "@/components/ui/data-table";
+import { MobileStatusBadge } from "@/components/ui/mobile-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -233,6 +234,17 @@ export function KegiatanListClient({ initialData }: KegiatanListClientProps) {
               columns={columns}
               data={data.data}
               emptyMessage="Belum ada kegiatan PPL. Klik 'Tambah Kegiatan' untuk memulai."
+              renderMobileCard={(item) => (
+                <div className="space-y-3 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <button type="button" onClick={() => router.push(`/ppl-evaluasi/${item.id}`)} className="min-w-0 break-words text-left text-sm font-semibold hover:underline">{item.namaKegiatan}</button>
+                    <MobileStatusBadge tone={item.statusEvent === "aktif" ? "success" : "draft"}>{item.statusEvent === "aktif" ? "Aktif" : "Diarsipkan"}</MobileStatusBadge>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"><Badge variant="secondary">{item.kategoriPpl}</Badge><span>{item.skp} SKP</span></div>
+                  <p className="text-xs text-muted-foreground">{item.tanggalMulai}{item.tanggalMulai !== item.tanggalSelesai ? ` – ${item.tanggalSelesai}` : ""}</p>
+                  <Button variant="outline" className="w-full" onClick={() => router.push(`/ppl-evaluasi/${item.id}`)}>Detail Kegiatan</Button>
+                </div>
+              )}
               pageSize={data.pageSize}
             />
           </div>
