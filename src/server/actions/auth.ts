@@ -217,6 +217,7 @@ const PERMISSION_TO_CAPABILITY: Record<
   },
   absensi: {
     view: "absensi:view",
+    viewAll: "absensi:report_all",
     sync: "absensi:sync",
     manage: "absensi:manage",
   },
@@ -367,6 +368,7 @@ type AccessRow = {
   role: Role | null;
   roleId: number | null;
   isSuperAdmin: boolean;
+  isActive: boolean;
 };
 
 const getUserAccess = cache(
@@ -376,6 +378,7 @@ const getUserAccess = cache(
         role: users.role,
         roleId: users.roleId,
         isSuperAdmin: users.isSuperAdmin,
+        isActive: users.isActive,
       })
       .from(users)
       .where(eq(users.id, userId))
@@ -386,6 +389,7 @@ const getUserAccess = cache(
           role: row.role as Role | null,
           roleId: row.roleId ?? null,
           isSuperAdmin: row.isSuperAdmin === true,
+          isActive: row.isActive !== false,
         }
       : null;
   },
@@ -466,6 +470,88 @@ export async function requireCapability(
   }
 
   return session;
+}
+
+/**
+ * Guard khusus tanpa bypass otomatis untuk role `admin` biasa (keputusan D-05):
+ * - Akun nonaktif (`isActive === false`) selalu ditolak.
+ * - Super Admin tetap memiliki akses penuh.
+ * - Pengguna lain (termasuk role `admin` biasa) wajib memiliki grant eksplisit
+ *   capability terkait dari role dinamis atau user override.
+ */
+export async function requireExplicitCapability(
+  capability: Capability,
+): Promise<AuthSession> {
+  const session = await requireSession();
+  const access = await getUserAccess(session.user.id);
+
+  if (!access || !access.isActive) {
+    throw new Error("Forbidden");
+  }
+
+  if (access.isSuperAdmin) {
+    return session;
+  }
+
+  const effective = await getEffectiveUserCapabilities(session.user.id, access);
+  if (effective.has(capability)) {
+    return session;
+  }
+
+  throw new Error("Forbidden");
+}
+
+export async function getAttendanceAccess(): Promise<{
+  userId: string;
+  isActive: boolean;
+  isSuperAdmin: boolean;
+  canViewAbsensi: boolean;
+  canManageAttendanceGroups: boolean;
+  canViewAllAttendanceReport: boolean;
+  canManageLegacyAbsensiConfig: boolean;
+} | null> {
+  const session = await getSession();
+  if (!session) return null;
+
+  const access = await getUserAccess(session.user.id);
+  if (!access || !access.isActive) {
+    return {
+      userId: session.user.id,
+      isActive: false,
+      isSuperAdmin: false,
+      canViewAbsensi: false,
+      canManageAttendanceGroups: false,
+      canViewAllAttendanceReport: false,
+      canManageLegacyAbsensiConfig: false,
+    };
+  }
+
+  if (access.isSuperAdmin) {
+    return {
+      userId: session.user.id,
+      isActive: true,
+      isSuperAdmin: true,
+      canViewAbsensi: true,
+      canManageAttendanceGroups: true,
+      canViewAllAttendanceReport: true,
+      canManageLegacyAbsensiConfig: true,
+    };
+  }
+
+  const explicit = await getEffectiveUserCapabilities(session.user.id, access);
+  return {
+    userId: session.user.id,
+    isActive: true,
+    isSuperAdmin: false,
+    canViewAbsensi: access.role === "admin" || explicit.has("absensi:view"),
+    // D-05: admin biasa wajib memiliki grant eksplisit untuk kelola grup baru & rekap efektif semua pegawai
+    canManageAttendanceGroups: explicit.has("absensi:manage"),
+    canViewAllAttendanceReport: explicit.has("absensi:report_all"),
+    canManageLegacyAbsensiConfig:
+      access.role === "admin" ||
+      explicit.has("absensi:manage") ||
+      explicit.has("absensi:sync"),
+  };
 }
 
 export async function requireAnyCapability(

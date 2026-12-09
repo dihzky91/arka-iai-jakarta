@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | 0 Audit | F0-01–F0-03 | Diterima pemilik | [Audit](AUDIT.md), [rencana](IMPLEMENTATION.md) dan baseline lint/typecheck/Vitest. |
 | 1 Global Notification | F1.1–F1.4 | Tertahan pada validasi staging | Review kode selesai. `F1-REV-07`–`F1-REV-09` ditutup berdasarkan pemeriksaan source dan pengujian lokal. Penerimaan fase masih menunggu D-01, D-02, D-03, D-08, build pada Node yang didukung, serta uji staging dan perangkat. |
-| 2 Attendance Management | F2.1–F2.4 | Menunggu persetujuan | D-01, D-05, dan kontrak F1. Bukti A-01–A-09. |
+| 2 Attendance Management | F2.1–F2.4 | Tertahan pada validasi staging | Review kode selesai dan `F2-REV-10` ditutup. Verifikasi lokal Codex lulus (423/423 Vitest, typecheck, lint 0 error/12 warning existing). DDL `0085` sudah diterapkan di Development melalui D-01. Uji database staging (`A-08` dan konkurensi nyata), uji UI manual (`A-09`), dan build pada Node yang didukung tetap terbuka. |
 | 3 Attendance Correction | F3.1–F3.3 | Menunggu persetujuan | F1/F2, D-05/D-06, lalu bukti C-01–C-07. |
 | 4 Attendance Reminder | F4.1–F4.3 | Menunggu persetujuan | F1–F3, D-03/D-07, lalu bukti M-01–M-08. |
 | 5 Review dan rollout | F5.1–F5.3 | Menunggu persetujuan | F1–F4 diterima, staging burn-in dan persetujuan operation production. Bukti G-01–G-05. |
@@ -21,11 +21,11 @@ Keputusan berstatus **Terbuka** kecuali jika konfirmasi dicatat pada barisnya. J
 
 | ID | Keputusan yang dibutuhkan | Rekomendasi dan input yang masih diperlukan | Penanggung jawab persetujuan |
 | --- | --- | --- | --- |
-| D-01 | Baseline production dan kebijakan eksekusi SQL | Operator sediakan schema/ledger read-only dan branch staging yang diizinkan. Adopsi SQL aditif reviewed dengan checksum/ledger terpisah. Tentukan siapa menjalankan DDL tiap environment dan rekonsiliasi Drizzle. Blokir DDL jika ada drift yang belum dijelaskan. | Pemilik ARKA, operator database, Codex |
+| D-01 | Baseline dan eksekusi SQL per lingkungan | Pemilik menyetujui rekonsiliasi nomor dan, setelah mengonfirmasi endpoint, memberi izin eksplisit menjalankan `0084` Global Notification dan `0085` Attendance Management hanya pada Neon `arka-development` / `manajemen_surat_dev`. Kedua migrasi berhasil dengan metadata ledger dan hasil verifikasi setelah commit. `0083` Cuti dari `main` sudah ada pada target. Eksekusi staging dan production mengikuti persetujuan lingkungan masing-masing. | Pemilik ARKA, operator database, Codex |
 | D-02 | Kanal, privacy, dedup, dan perilaku kegagalan | Pertahankan cara email existing. Push master opt-in dan per tipe default on setelah consent, teks generik, binding per session, push-only independen. Terapkan toggle in-app ke producer langsung setelah persetujuan. Disposisi deadline tetap target existing maksimal sekali per disposisi/batas/hari Jakarta. Hasil pengiriman ambigu terminal `unknown`, tanpa retry. Konfirmasi izin akses lock screen, pola reconnect dan masa rotasi VAPID. | Pemilik ARKA dan Codex |
 | D-03 | Scheduler dan provider push | Konfirmasi Vercel plan, cadence/existing caller `/api/cron`, owner monitor, secret per environment, allowlist endpoint staging dan VAPID. Usul worker baru per menit via Vercel bila mendukung, atau pilih scheduler eksternal dengan cadence sama. Jangan gunakan jadwal harian untuk SLA reminder menit. | Pemilik ARKA dan operator platform |
 | D-04 | Status DingTalk | **Dikonfirmasi pemilik ARKA.** Integrasi telah dihentikan dan ARKA beroperasi mandiri. Rencana mempertahankan kompatibilitas rekap historis jika masih ada data. | Pemilik ARKA |
-| D-05 | Aturan group, off day dan akses laporan | Usul satu shift/work date, group version immutable, roster missing tidak fallback, geo policy sesuai group, windows masuk -4 jam sampai akhir dan pulang sampai +8 jam, libur/shared precedence dan override, rangkaian effective date mendatang. Kelola group baru dengan `absensi:manage` (legacy `absensi:sync` tetap hanya untuk konfigurasi lama). `absensi:view` cukup untuk `mine` dan gunakan `absensi:report_all` untuk effective `all`. Grant eksplisit untuk pengguna yang disetujui, tanpa perubahan akses API raw lama. Konfirmasi group seed, anggota awal, coverage GPS, status izin yang diakui, dan apakah cohort existing boleh memakai clock pada off day. | Pemilik ARKA/HR dan Codex |
+| D-05 | Aturan group, off day dan akses laporan | **Disetujui pemilik ARKA sebagai satu paket (2026-12-09)** mengikuti rekomendasi 7 butir Codex: satu shift/work date WIB & versi immutable, roster kosong = `unresolved_roster`, perubahan berlaku minimal besok WIB sebelum window terbuka; clock window masuk `[shiftStart - 4 jam, shiftEnd)` & pulang `[jamMasuk, shiftEnd + 8 jam]`, managed cohort hanya clock pada hari terjadwal, legacy tetap berjalan + dapat menutup clock terbuka saat cutover; kalender libur shared + override grup + cutoff pembekuan as-of; kebijakan GPS WFO per grup; seed 1 grup kompatibilitas tanpa auto-enroll pegawai; precedence per sisi ARKA > manual lokal & DingTalk terbatas rekap raw (D-04); serta RBAC `absensi:manage` (grup baru), `absensi:sync` (config legacy), `absensi:view` (`mine`), dan `absensi:report_all` (grant eksplisit tanpa bypass role `admin` biasa, Super Admin dipertahankan) tanpa mengubah API raw lama. Lokasi/site aktif & daftar pegawai pilot dikonfirmasi menjelang seed/aktivasi staging. | Pemilik ARKA/HR dan Codex |
 | D-06 | Otoritas koreksi dan jendela kebijakan | Usul satu approver aktif per group version, dilarang self-approve, reassign dengan alasan oleh `absensi:manage`, grant terpisah `absensi:correction_request`/`absensi:correction_approve`, 30 hari termasuk work date dan hanya managed post-cutover, tanpa lampiran, overlay per sisi serta history. Konfirmasi approver pilot, hak baca manager, aturan koreksi untuk hari libur, dan apakah ada kebutuhan banding atau multi-level di scope saat ini. | Pemilik ARKA/HR dan Codex |
 | D-07 | Reminder dan eksklusi jadwal | Offset sesuai ruang lingkup. Usulan tahap pre-in expire saat jam masuk, lainnya 10 menit setelah due, tanpa pengulangan terminal. Full-day cuti approved, izin/sakit valid dan hari libur menjadi eksklusi. Lembur dan penugasan tidak menggeser reminder. Tentukan penanganan bila izin hanya sebagian hari, dan terima batas setelah eval akhir atau sebelum integrasi menerima clock aktual. | Pemilik ARKA/HR, operator schedulers, Codex |
 | D-08 | Pilot, retensi, performa, dan rollback | Set cohort, telemetry/alert owner, sample volume dan p95, masa observasi, retention data dan recovery point. Usul mode `off/pilot/on`, minimal satu siklus kerja uji normal dan malam/libur, zero event duplicate, jaga audit dan event key selama horizon replay. Retensi delivery terminal 90 hari dan maksimum replay 7 hari sebagai awal review. Penyerahan ke operator memerlukan sign-off environment. | Pemilik ARKA, operator platform/database, Codex |
@@ -69,6 +69,291 @@ Reviewer, hasil review, dan tanggal:
 | 2026-12-09 | Review ulang Codex Fase 1 | Tertahan | 396/396 Vitest pada 42 file, typecheck lulus, lint 0 error/12 warning existing, `git diff --check` lulus. Checksum SQL `0083` cocok dengan handoff terbaru. Temuan `F1-REV-07`–`F1-REV-09` memerlukan perbaikan dan verifikasi ulang. |
 | 2026-12-09 | Perbaikan Review F1-REV-07–F1-REV-09 | Siap review | Seluruh 3 temuan P1 diperbaiki: teruskan `tx` ke `getEffectivePengawasInfoMap` & pre-resolve penerima capability honorarium sebelum transaksi (`F1-REV-07`), lock row `FOR UPDATE` + bandingkan state terkunci + `auditLog.id` di `updateJadwalAdminJaga`/`deleteJadwalAdminJaga`/`setWeekendBriefingPic` (`F1-REV-08`), serta `normalizeSafeInternalPath` dengan URL parsing same-origin & fallback query berulang (`F1-REV-09`). Lint 0 error/12 warning, typecheck lulus, 398/398 Vitest (43 file, +2 test baru + perluasan test F1-REV-09). Menunggu review ulang Codex. |
 | 2026-12-09 | Verifikasi perbaikan Codex F1-REV-07–F1-REV-09 | Review kode selesai | Kedua lookup `updateUjian` memakai transaksi yang sama. Seluruh call site transaksional honorarium yang ada meneruskan daftar penerima yang dihitung sebelumnya. Update Admin Jaga memakai state terkunci dan ID audit yang persisten. Login, dashboard, dan resolver klik menggunakan path hasil normalisasi. Uji simulator pool, konkurensi Admin Jaga, dan integrasi login lokal lulus. |
+| 2026-12-09 | Persiapan Fase 2 (F2.1–F2.4) | Siap review | Pemetaan file F2.1–F2.4 terhadap source aktual, fixture sintetis (`attendance-phase2.fixtures.ts`), matriks skenario A-01–A-09 & R-04 (`phase2-fixtures.test.ts`), serta penandaan gate D-05 untuk konfirmasi pemilik sebelum coding. Belum ada perubahan kode produksi atau DDL. |
+| 2026-12-09 | Review Codex persiapan Fase 2 | Persiapan diterima | Vitest fixture 4/4 dan lint kedua file fixture/test lulus. Branch lokal `main` di `0b69920` dan branch fitur sama-sama memakai prefix SQL `0083` untuk file berbeda. D-05 tetap terbuka. |
+| 2026-12-09 | Persetujuan D-05 (paket 7 butir) | Disetujui pemilik | Pemilik ARKA menyetujui paket rekomendasi D-05 Codex secara penuh untuk membuka implementasi lokal Fase 2 (`F2.1–F2.4`). Eksekusi DDL/seed staging tetap menunggu D-01 dan konfirmasi lokasi/pilot menjelang aktivasi. |
+| 2026-12-09 | Fase 2 (F2.1–F2.4) | Siap review | Implementasi lokal Attendance Management (`F2.1–F2.4`) selesai tanpa menyentuh Fase 3–5, `Header.tsx`/`navigation.ts`, atau eksekusi DDL/deployment. Lint 0 error/12 warning existing, typecheck lulus, 413/413 Vitest (47 file, +15 test baru termasuk real RBAC D-05 tanpa bypass `admin` & real schedule resolver), `git diff --check` lulus. Menunggu review Codex, rekonsiliasi nomor/eksekusi DDL staging (D-01, A-08), dan uji UI manual desktop/mobile (A-09). |
+| 2026-12-09 | Review Codex Fase 2 | Tertahan | 413/413 Vitest pada 47 file, typecheck lulus, lint 0 error/12 warning existing, `git diff --check` lulus dan checksum `0084` cocok. Temuan kode F2 tercatat di bawah. |
+| 2026-12-09 | Perbaikan Review Fase 2 (F2-REV-01–F2-REV-06) | Siap review | Seluruh 5 temuan P1 dan 1 temuan P2 diperbaiki: hapus `options.now` dari seluruh ekspor `"use server"` Fase 2 (`F2-REV-01`), lock `users FOR UPDATE` + larang perpanjang `effectiveTo` + invariant overlap pada `endAttendanceGroupMembership` & `seedAttendanceManagement` (`F2-REV-02`), cutoff window shift `00:00` sebelum/sesudah perubahan + `acquireAttendanceDayLock` anti-race snapshot (`F2-REV-03`), isolasi jalur clock legacy murni & batasi penutupan row kemarin pada cutover terverifikasi (`F2-REV-04`), persetujuan pemilik retensi immutable snapshot + guard `deletePegawai` (`F2-REV-05`), serta pra-filter kandidat user + chunk early-exit `includeStats: false` & `getEffectiveAttendanceStats` terpisah (`F2-REV-06`). 419/419 Vitest (48 file, +6 tes review baru), typecheck lulus, ESLint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex. |
+| 2026-12-09 | Perbaikan Review Lanjutan Fase 2 (F2-REV-07–F2-REV-09) | Siap review | Ketiga temuan diperbaiki: evaluasi window shift managed besok (`00:00` dibuka `20:00` WIB) sebelum fallback legacy saat tidak ada row legacy terbuka hari ini (`F2-REV-07`), validasi ulang cutoff memakai `new Date()` server SETELAH seluruh lock diperoleh pada seluruh 7 mutasi jadwal (`F2-REV-08`), serta urutan global eksplisit `workDate DESC, namaLengkap ASC, id ASC` yang identik pada kedua jalur `includeStats` dengan iterasi tanggal terbaru -> terlama untuk early-exit (`F2-REV-09`). 422/422 Vitest (48 file, +3 tes baru), typecheck lulus, ESLint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex. |
+| 2026-12-09 | Perbaikan F2-REV-10 (Atomicity batch `saveAttendanceRosterDraft`) | Siap review | Memisahkan validasi cutoff seluruh entri dari loop penulisan draft pada `saveAttendanceRosterDraft` sehingga kegagalan satu entri membatalkan seluruh batch dengan 0 perubahan draft & 0 audit, dan batch valid tersimpan lengkap dengan 1 audit. 423/423 Vitest (48 file, +1 tes baru `F2-REV-10`), typecheck lulus, ESLint 0 error/12 warning existing, `git diff --check` lulus. Menunggu review ulang Codex. |
+| 2026-12-09 | Review ulang Codex `F2-REV-10` | Review kode selesai | Review jalur `saveAttendanceRosterDraft` mengonfirmasi seluruh cutoff diperiksa sebelum insert/update. Tes regresi menjalankan action dengan mock DB: batch campuran menghasilkan 0 penulisan dan 0 audit, sedangkan batch valid menghasilkan 2 draft dan 1 audit. Vitest 423/423 pada 48 file dengan `DATABASE_URL` loopback, typecheck lulus, ESLint 0 error/12 warning existing, `git diff --check` lulus, dan SHA-256 `0085` cocok dengan ledger Development. |
+
+### Handoff Perbaikan F2-REV-10 — Gemini ke Codex
+
+```text
+ID fase/tugas: Fase 2 — Perbaikan F2-REV-10 (`saveAttendanceRosterDraft` all-or-nothing batch validation)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa eksekusi DDL atau deployment staging/production
+Keputusan yang sudah disetujui (D-ID, pemberi persetujuan, tanggal):
+  - Persetujuan Fase 0 (2026-12-09), D-04 (2026-12-09), D-05 paket 7 butir (2026-12-09), dan kebijakan retensi immutable snapshot `F2-REV-05` (2026-12-09) oleh Pemilik ARKA.
+  - D-01 masih Terbuka.
+Base SHA dan commit/diff: Base `c1ed1d5` (`feature/attendance-notification`), perbaikan `F2-REV-10` di working tree
+File berubah dan kontrak yang dipenuhi:
+  - `src/server/actions/attendance-management.ts`: pada `saveAttendanceRosterDraft`, seluruh entri batch kini divalidasi cutoff-nya (`validateShiftWindowNotOpen` terhadap `postLockNow`) pada loop pertama sebelum loop penulisan (`insert`/`update` draft) dijalankan, sehingga jika satu entri gagal validasi cutoff, fungsi langsung mengembalikan `{ ok: false, error }` dengan 0 perubahan draft dan 0 catatan audit.
+  - `src/__tests__/server/phase2-review-fixes.test.ts`: menambahkan tes `F2-REV-10` dengan batch campuran (entri pertama valid `2026-12-12 09:00`, entri kedua melewati cutoff `2026-12-11 00:00` pada pukul `20:05 WIB`) yang memastikan respons `ok: false`, 0 draft tersimpan, dan 0 audit, dilanjutkan retry batch valid yang menyimpan seluruh 2 draft dengan tepat 1 audit `ATTENDANCE_ROSTER_DRAFT_SAVED` (`entryCount: 2`).
+Acceptance yang dipenuhi dan ID test:
+  - `F2-REV-10` lulus lokal.
+Verifikasi (perintah, exit code, versi runtime/browser, tautan bukti):
+  - Runtime: Node `v22.12.0`, npm `11.12.0`
+  - `npx tsc --noEmit --incremental false` -> exit code `0`
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> exit code `0` (48/48 file, 423/423 test lulus)
+  - `npm run lint -- --no-cache` -> exit code `0` (0 error, 12 warning existing; 0 warning baru)
+  - `git diff --check` -> exit code `0`
+Bukti migrasi/EXPLAIN atau screenshot bila relevan:
+  - `drizzle/migrations/0085_attendance_management.sql` tidak diubah pada putaran ini; SHA-256 terverifikasi `4fa0942991a4eeca8196f1849acc6a716c898b384a36689489cb567cf2ea1e75`.
+Temuan tersisa, risiko, atau bagian yang tertahan:
+  - D-01, uji Postgres Neon staging (`A-08`), uji UI manual desktop/mobile (`A-09`), dan `next build` pada Node >= 22.13.0 tetap terbuka.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+### Verifikasi Codex atas perbaikan lanjutan Fase 2
+
+`F2-REV-07`–`F2-REV-09` ditutup pada review kode dan pengujian lokal. Resolver memakai work date besok pada window shift managed pertama bila tidak ada clock legacy terbuka. Pemeriksaan cutoff memakai waktu server setelah memperoleh lock. Kedua jalur laporan memakai urutan global work date terbaru, kemudian peringkat nama dan ID pegawai. Vitest lulus 422/422 pada 48 file dengan `DATABASE_URL` loopback. ESLint mencatat 0 error dan 12 warning existing, `git diff --check` lulus, dan checksum SQL `0084` sesuai handoff. Validasi konkurensi dan performa PostgreSQL nyata tetap berada pada A-08.
+
+| ID | Prioritas | Temuan dan verifikasi ulang |
+| --- | --- | --- |
+| F2-REV-10 | P2 | `saveAttendanceRosterDraft` di `src/server/actions/attendance-management.ts:1571` mengecek cutoff dan menulis tiap entri dalam loop yang sama. Jika entri awal valid tetapi entri berikutnya sudah melewati cutoff, callback transaksi mengembalikan `ok:false` secara normal di `:1584`. PostgreSQL meng-commit draft yang sudah ditulis dan aksi melewati audit di `:1633` serta revalidasi UI. Validasi seluruh entri sebelum menulis atau pastikan kegagalan membatalkan transaksi. Tambahkan uji batch campuran dengan entri pertama valid dan entri kedua sudah beku. Harus ada nol perubahan draft dan nol audit pada respons gagal, lalu satu audit yang sesuai untuk retry batch valid. |
+
+### Handoff Perbaikan Review Lanjutan Fase 2 (F2-REV-07–F2-REV-09) — Gemini ke Codex
+
+```text
+ID fase/tugas: Fase 2 — Perbaikan Review Lanjutan Codex F2-REV-07 s.d. F2-REV-09 (Attendance Management F2.1–F2.4)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa eksekusi DDL atau deployment staging/production
+Keputusan yang sudah disetujui (D-ID, pemberi persetujuan, tanggal):
+  - Persetujuan Fase 0 (2026-12-09), D-04 (2026-12-09), D-05 paket 7 butir (2026-12-09), dan kebijakan retensi immutable snapshot `F2-REV-05` (2026-12-09) oleh Pemilik ARKA.
+  - D-01 masih Terbuka.
+Base SHA dan commit/diff: Base `c1ed1d5` (`feature/attendance-notification`), perbaikan di working tree
+File berubah dan kontrak yang dipenuhi:
+  - F2-REV-07 (Evaluasi window shift managed pertama besok sebelum fallback legacy):
+    - `src/server/actions/absensi-clock.ts`: pada `resolveActiveClockContext`, ketika `todaySchedule.state === "legacy"`, sistem memeriksa `todayLegacyArka` terlebih dahulu: bila ada baris legacy terbuka hari ini (belum clock-out), penutupan legacy diprioritaskan; jika tidak ada baris legacy terbuka hari ini dan `tomorrowSchedule` adalah shift managed `scheduled` yang window clock-in-nya sudah terbuka (`[startsAt - 4 jam, endsAt)`, mis. shift `00:00` WIB besok pada pukul `20:00` WIB malam ini), resolver langsung mengembalikan `tomorrowWib` (managed) sehingga clock-in tercatat pada workDate yang benar. Pegawai di luar pilot / rollout `off` tetap jatuh ke jalur legacy `todayWib`.
+  - F2-REV-08 (Validasi ulang cutoff dengan waktu server SETELAH lock diperoleh):
+    - `src/server/actions/attendance-management.ts`: seluruh 7 mutasi jadwal (`publishAttendanceGroupVersion`, `assignAttendanceGroupMembership`, `endAttendanceGroupMembership`, `saveAttendanceRosterDraft`, `publishAttendanceRoster`, `upsertAttendanceGroupHoliday`, `deleteAttendanceGroupHoliday`) kini memperoleh seluruh row lock (`FOR UPDATE`) dan day lock (`acquireAttendanceDayLock`) terlebih dahulu, lalu memanggil `const postLockNow = new Date();` dan memvalidasi ulang `validateShiftWindowNotOpen(..., postLockNow, ...)` sesaat sebelum write (serta memakai `postLockNow` untuk timestamp write).
+  - F2-REV-09 (Urutan global eksplisit & konsisten lintas batch untuk `includeStats: true` & `false`):
+    - `src/server/actions/absensi.ts`: menetapkan satu komparator global deterministik `workDate DESC, namaLengkap ASC, id ASC` di kedua jalur `listEffectiveAttendance`. Pada jalur `includeStats: false`, iterasi bergerak dari tanggal terbaru (`to`) ke terlama (`from`) dengan chunk user terurut `(namaLengkap ASC, id ASC)` per tanggal sehingga berhenti lebih awal tanpa memindai tanggal lama/seluruh organisasi, namun menghasilkan urutan & isi halaman yang 100% identik dengan jalur `includeStats: true`.
+  - Pengujian baru:
+    - `src/__tests__/server/phase2-review-fixes.test.ts`: menambahkan 3 tes eksplisit untuk `F2-REV-07` (shift managed pertama `00:00` WIB besok pada pukul `20:00` WIB malam sebelumnya, termasuk penutupan row legacy hari ini yang masih terbuka sebelum beralih ke `tomorrowWib`), `F2-REV-08` (waktu maju 2 detik dari `19:59:59` ke `20:00:01` WIB saat menunggu `acquireAttendanceDayLock` pada `assign`, `end`, `upsertHoliday`, dan `publishGroupVersion` -> seluruhnya ditolak dengan 0 write), dan `F2-REV-09` (25 user > 1 chunk × 2 tanggal pada halaman 1 & 2 -> hasil & tie-break 100% identik antara `includeStats: true` dan `false`, tanpa memindai tanggal lama di halaman 1 saat `includeStats: false`).
+Acceptance yang dipenuhi dan ID test:
+  - `F2-REV-07` (`A-05`/`R-04`), `F2-REV-08` (`A-02`/`A-03`), dan `F2-REV-09` (`A-07`/`A-08` lokal) lulus lokal.
+  - Gate staging (`D-01`, `A-08` DDL/seed/EXPLAIN Neon, `A-09` UI manual, `next build` pada Node >= 22.13.0) tetap terbuka.
+Verifikasi (perintah, exit code, versi runtime/browser, tautan bukti):
+  - Runtime: Node `v22.12.0`, npm `11.12.0`
+  - `npx tsc --noEmit --incremental false` -> exit code `0`
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> exit code `0` (48/48 file, 422/422 test lulus)
+  - `npm run lint -- --no-cache` -> exit code `0` (0 error, 12 warning existing; 0 warning baru)
+  - `git diff --check` -> exit code `0`
+Bukti migrasi/EXPLAIN atau screenshot bila relevan:
+  - `drizzle/migrations/0085_attendance_management.sql` tidak diubah pada putaran ini; SHA-256 terverifikasi `4fa0942991a4eeca8196f1849acc6a716c898b384a36689489cb567cf2ea1e75`.
+Temuan tersisa, risiko, atau bagian yang tertahan:
+  - D-01, uji Postgres Neon staging (`EXPLAIN`/konkurensi/DDL/seed), build pada Node >= 22.13.0, dan uji UI manual desktop/mobile masih terbuka.
+  - Fase 3–5 belum dikerjakan; menunggu review ulang Codex atas Fase 2.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+### Review ulang Codex Fase 2
+
+Verifikasi ulang pada Node `v22.12.0` menghasilkan 419/419 tes lulus pada 48 file, typecheck lulus, ESLint 0 error dengan 12 warning existing, `git diff --check` lulus, dan checksum SQL `0084` sesuai handoff. Vitest memakai `DATABASE_URL` loopback. Review kode mengonfirmasi perbaikan waktu server (`F2-REV-01`), pemeriksaan overlap membership (`F2-REV-02`), dan guard retensi snapshot (`F2-REV-05`) pada jalur yang diperiksa. Pemisahan query ringkasan dan halaman pada `F2-REV-06` mengurangi kerja pada halaman awal. Bukti performa tetap menunggu data staging.
+
+| ID | Prioritas | Temuan dan verifikasi ulang |
+| --- | --- | --- |
+| F2-REV-07 | P1 | Pada `src/server/actions/absensi-clock.ts:456`, `resolveActiveClockContext` mengembalikan jalur legacy segera ketika hari kalender ini legacy, sebelum mengevaluasi kandidat shift besok di `:538`. Untuk hari pertama managed yang mulai `00:00` WIB, window D-05 sudah dibuka sejak `20:00` WIB hari sebelumnya. Saat periode ini diabaikan, clock-in bisa tersimpan di tanggal legacy dan tidak menjadi check-in untuk shift managed. Evaluasi kandidat managed yang window-nya sudah terbuka sebelum fallback legacy, sambil mempertahankan prioritas clock-out shift terbuka dan perilaku di luar pilot. Tambahkan kasus efektif pertama pukul `00:00`, clock-in pukul `20:00` malam sebelumnya, serta penutupan legacy asli saat cutover. A-05/R-04. |
+| F2-REV-08 | P1 | Cutoff shift masih dibandingkan dengan `now` yang diambil saat action mulai, termasuk assign (`src/server/actions/attendance-management.ts:1164`, `:1249`) dan edit libur grup (`:2018`, `:2080`). Publish group (`:1076`, `:1097`) bahkan menghitung cutoff sebelum mengambil day lock. Jika transaksi mulai sebelum cutoff dan mendapat lock setelah cutoff, mutasi masih bisa lolos untuk jadwal yang window-nya sudah terbuka ketika belum ada snapshot. Ambil waktu server setelah lock dan validasi ulang cutoff sesaat sebelum write. Uji waktu maju melewati cutoff saat menunggu lock untuk mutasi yang menyentuh tanggal efektif. A-02/A-03. |
+| F2-REV-09 | P2 | `resolveEffectiveAttendanceBatch` mengurutkan work date terbaru di dalam masing-masing batch (`src/server/lib/attendance-effective.ts:525`). `listEffectiveAttendance` menggabungkan batch 20 pegawai secara berurutan dan dapat berhenti lebih awal (`src/server/actions/absensi.ts:541`, `:588`). Akibatnya, tanggal lebih lama dari batch pertama dapat mendahului tanggal terbaru dari batch berikutnya. Gunakan satu urutan global yang eksplisit dan sama di kedua jalur `includeStats`. Jika memilih urutan terbaru sesuai komentar resolver, ambil halaman dengan strategi yang mempertahankan urutan itu tanpa menghitung seluruh organisasi per halaman. Uji lebih dari 20 pengguna dengan dua tanggal, tie-break stabil, dan hasil yang sama dengan maupun tanpa stats. A-07/A-08. |
+
+### Handoff Perbaikan Review Fase 2 (F2-REV-01–F2-REV-06) — Gemini ke Codex
+
+```text
+ID fase/tugas: Fase 2 — Perbaikan Review Codex F2-REV-01 s.d. F2-REV-06 (Attendance Management F2.1–F2.4)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa eksekusi DDL atau deployment staging/production
+Keputusan yang sudah disetujui (D-ID, pemberi persetujuan, tanggal):
+  - Persetujuan Fase 0 oleh Pemilik ARKA (2026-12-09)
+  - D-04 (Status DingTalk mandiri; historis hanya di rekap raw) oleh Pemilik ARKA (2026-12-09)
+  - D-05 (Paket 7 butir kebijakan Attendance Management) oleh Pemilik ARKA (2026-12-09)
+  - Kebijakan retensi snapshot absensi (`F2-REV-05`): **Disetujui Pemilik ARKA (2026-12-09)** — blokir hapus permanen pegawai yang memiliki riwayat `attendance_day_snapshots` (selaras dengan Disposisi/Surat Keluar) dan arahkan ke Nonaktifkan Pegawai; hapus permanen tetap diizinkan untuk pegawai tanpa snapshot dengan pembersihan membership & roster otomatis.
+  - D-01 (Baseline production, rekonsiliasi nomor migrasi `0083` vs `main`, izin eksekusi DDL/seed staging) masih Terbuka.
+Base SHA dan commit/diff: Base `c1ed1d5` (`feature/attendance-notification`), perbaikan review Fase 2 di working tree
+File berubah dan kontrak yang dipenuhi:
+  - F2-REV-01 (Hapus `options.now` dari seluruh kontrak `"use server"` publik Fase 2 agar 100% memakai waktu server):
+    - `src/server/actions/absensi-clock.ts`: menghapus parameter `options?: { now?: Date }` dari `getTodayClockStatus`, `clockIn`, dan `clockOut` — seluruhnya selalu memanggil `new Date()` server.
+    - `src/server/actions/absensi.ts`: menghapus `options?: { now?: Date }` dari `listEffectiveAttendance` (dan `getEffectiveAttendanceStats` baru).
+    - `src/server/actions/attendance-management.ts`: menghapus `options?: { now?: Date }` dari seluruh 7 ekspor mutasi jadwal (`publishAttendanceGroupVersion`, `assignAttendanceGroupMembership`, `endAttendanceGroupMembership`, `saveAttendanceRosterDraft`, `publishAttendanceRoster`, `upsertAttendanceGroupHoliday`, `deleteAttendanceGroupHoliday`).
+  - F2-REV-02 (Invariant overlap keanggotaan grup & serialisasi `users FOR UPDATE` pada `end`, `assign`, dan `seed`):
+    - `src/lib/absensi-utils.ts` & `src/server/lib/attendance-schedule.ts`: menambahkan helper pure bersama `doMembershipRangesOverlap` & `findOverlappingMembership` (tanpa `"server-only"` agar dapat dipakai langsung oleh CLI seed).
+    - `src/server/actions/attendance-management.ts`: `endAttendanceGroupMembership` kini mengunci row `users FOR UPDATE` (urutan lock identik dengan `assignAttendanceGroupMembership` sehingga bebas race/deadlock), melarang perpanjangan `effectiveTo` pada rentang yang sudah ditutup, dan memvalidasi bebas overlap terhadap seluruh keanggotaan lain user.
+    - `scripts/seed-attendance-management.ts`: enrollment `pilotUserIds` kini mengunci row `users FOR UPDATE` secara terurut, mengecek `findOverlappingMembership` terhadap keanggotaan existing, dan melewati user yang sudah memiliki grup bertumpuk (`skippedOverlapUserIds`) tanpa pernah membuat dua grup aktif bertumpuk.
+  - F2-REV-03 (Cutoff pembekuan jadwal sebelum & sesudah perubahan untuk shift `00:00` + proteksi race snapshot):
+    - `src/server/lib/attendance-schedule.ts`: menambahkan `validateShiftWindowNotOpen` dan `getGroupShiftStartTimesForDateInTx` (mendukung pola `fixed` dan `roster` terbit).
+    - `src/server/actions/attendance-management.ts`: menerapkan `acquireAttendanceDayLock` (urutan `userId` menaik) + pengecekan `attendance_day_snapshots` + `validateShiftWindowNotOpen` terhadap jadwal SEBELUM dan SESUDAH perubahan pada `publishAttendanceGroupVersion`, `assignAttendanceGroupMembership`, `endAttendanceGroupMembership`, `saveAttendanceRosterDraft`, `publishAttendanceRoster`, `upsertAttendanceGroupHoliday`, dan `deleteAttendanceGroupHoliday`.
+  - F2-REV-04 (Isolasi jalur clock legacy murni & pembatasan penutupan baris kemarin khusus cutover terverifikasi):
+    - `src/server/actions/absensi-clock.ts`: saat `todaySchedule.state === "legacy"` (rollout `off`, di luar allowlist pilot, atau belum punya membership aktif), `resolveActiveClockContext`, `getTodayClockStatus`, `clockIn`, dan `clockOut` mempertahankan jalur legacy existing pada `todayWib` dengan membaca/menulis khusus `sumber = 'arka'` (tidak pernah mengambil baris kemarin dan tidak terpengaruh baris `manual`). Penutupan row legacy kemarin (`< 24 jam`, `attendanceSnapshotId IS NULL`) hanya aktif saat cutover terverifikasi (`yesterdaySchedule.state === "legacy"` dan `todaySchedule.state !== "legacy"` tanpa ARKA check-in hari ini).
+  - F2-REV-05 (Penanganan eksplisit retensi immutable snapshot pada `deletePegawai`):
+    - `src/server/actions/pegawai.ts`: menambahkan guard eksplisit pra-transaksi & re-verifikasi di dalam transaksi setelah lock `users FOR UPDATE` untuk menolak hapus permanen jika pegawai memiliki `attendance_day_snapshots` atau baris `absensi_karyawan` yang merujuk `attendance_snapshot_id` (mengarahkan ke Nonaktifkan Pegawai); untuk pegawai tanpa snapshot, membersihkan `attendance_roster_days` dan `attendance_group_memberships` secara eksplisit sebelum `DELETE users`.
+    - `drizzle/migrations/0084_attendance_management.sql` & `src/server/db/schema.ts`: mempertahankan `ON DELETE RESTRICT` pada snapshot sesuai persetujuan pemilik.
+  - F2-REV-06 (Pra-filter kandidat & pemisahan agregat dari paginasi `listEffectiveAttendance`):
+    - `src/lib/validators/attendance-management.schema.ts`: menambahkan `includeStats` (default `true`) pada `listEffectiveAttendanceSchema` dan skema baru `effectiveAttendanceStatsSchema`.
+    - `src/server/actions/absensi.ts`: pra-filter kandidat user aktif pada `scope: "all"` lewat 4 tabel berindeks (`attendance_group_memberships`, `attendance_day_snapshots`, `absensi_karyawan` non-DingTalk, `pengajuan_cuti` status `disetujui`), resolusi bertahap per chunk 20 user dengan early-exit segera setelah `offset + pageSize + 1` tercapai saat `includeStats: false`, serta mengekspor `getEffectiveAttendanceStats` secara terpisah.
+    - `src/components/absensi/AbsensiManager.tsx`: mengirim `includeStats: page === 1` dan mempertahankan ringkasan agregat via `useRef` saat berpindah halaman (`page > 1`) tanpa mengulang komputasi penuh.
+  - Pengujian baru & diperbarui:
+    - `src/__tests__/server/phase2-review-fixes.test.ts` (baru, 6 tes): memverifikasi secara langsung seluruh kriteria uji ulang `F2-REV-01` (fake timers server clock & abaikan argumen `options.now` palsu), `F2-REV-02` (boundary A/B, `end` vs `assign` paralel, seed ulang pada user bergrup), `F2-REV-03` (sebelum/sesudah 20:00 WIB untuk shift `00:00` besok, dengan & tanpa snapshot, + day lock), `F2-REV-04` (rollout `off` + baris kemarin terbuka + baris manual hari ini vs cutover sungguhan), `F2-REV-05` (`deletePegawai` tanpa snapshot vs dengan snapshot + raw attendance merujuk snapshot), dan `F2-REV-06` (chunk early-exit `includeStats: false` & `getEffectiveAttendanceStats`).
+    - `src/__tests__/server/phase2-clock-effective-rbac.test.ts`: dimigrasi ke `vi.useFakeTimers()` tanpa argumen `options.now` dan disesuaikan dengan pra-filter kandidat user.
+    - `src/__tests__/server/phase1-lifecycle-auth-push.test.ts`: mock `tx.select` mendukung `.limit()`/`.for()` untuk re-verifikasi snapshot di `deletePegawai`.
+Acceptance yang dipenuhi dan ID test:
+  - Seluruh kriteria uji ulang lokal `F2-REV-01`, `F2-REV-02`, `F2-REV-03`, `F2-REV-04`, `F2-REV-05`, `F2-REV-06` (`A-02`, `A-03`, `A-05`, `A-08`, `R-04`) lulus lokal.
+  - Uji Postgres Neon staging (`EXPLAIN` & volume D-08 untuk `F2-REV-06`, konkurensi lock nyata, eksekusi DDL `0084` + seed `A-08`), `next build` pada Node >= 22.13.0, dan uji UI manual desktop/mobile (`A-09`) tetap terbuka menunggu D-01 & staging.
+Verifikasi (perintah, exit code, versi runtime/browser, tautan bukti):
+  - Runtime: Node `v22.12.0`, npm `11.12.0`
+  - `npx tsc --noEmit --incremental false` -> exit code `0`
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> exit code `0` (48/48 file, 419/419 test lulus)
+  - `npm run lint -- --no-cache` -> exit code `0` (0 error, 12 warning existing; 0 warning baru)
+  - `git diff --check` -> exit code `0`
+Bukti migrasi/EXPLAIN atau screenshot bila relevan:
+  - `drizzle/migrations/0084_attendance_management.sql` tidak berubah; SHA-256 terverifikasi tetap `197a427fe32fb9a2db81b3a252b5caba68fb77ea94106e4d99244bf48054ed6e` (belum dijalankan ke database mana pun menunggu D-01).
+Temuan tersisa, risiko, atau bagian yang tertahan:
+  - D-01 (rekonsiliasi nomor migrasi `0083`, eksekusi DDL `0084` & seed di Neon staging), pengukuran `EXPLAIN`/volume D-08 di Neon staging untuk `listEffectiveAttendance`, uji UI manual (`A-09`), dan build pada Node >= 22.13.0 masih terbuka.
+  - Fase 3–5 belum dikerjakan; menunggu review ulang Codex atas Fase 2.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+### Temuan review Codex Fase 2
+
+| ID | Prioritas | Temuan dan verifikasi ulang |
+| --- | --- | --- |
+| F2-REV-01 | P1 | `clockIn` dan `clockOut` adalah ekspor dalam modul `use server`. Keduanya menerima `options.now` dari pemanggil pada `src/server/actions/absensi-clock.ts:732` dan `:1086`, lalu memakainya untuk memilih work date, validasi window, dan menyimpan jam. D-05 menetapkan waktu server. Hapus waktu dari kontrak action publik dan gunakan fake clock atau helper internal untuk tes. Audit ekspor mutasi jadwal yang juga menerima `options.now`. Uji action publik dengan waktu server deterministik dan pastikan parameter tambahan tidak mengubah jam maupun effective date. |
+| F2-REV-02 | P1 | `endAttendanceGroupMembership` menerima `effectiveTo` yang dapat memperpanjang rentang yang sudah ditutup (`src/server/actions/attendance-management.ts:1279`–`:1313`). Action ini hanya mengunci row membership sendiri. Jika rentang A berakhir tepat saat rentang B mulai, tanggal akhir A yang digeser ke setelah awal B membuat dua grup efektif. Jalur seed juga menulis membership langsung tanpa memeriksa overlap. Batasi end menjadi pemendekan rentang atau validasi semua rentang dengan lock pengguna yang sama seperti assign. Perlakukan enrollment seed sebagai penulis invariant yang sama. Uji boundary A/B, end vs assign paralel, dan seed ulang dengan pegawai yang sudah punya grup. A-02/A-08. |
+| F2-REV-03 | P1 | Assign/end membership dan upsert/delete libur grup hanya memberi `workDate` dan `now` kepada `validateFutureEffectiveDate` (contoh `src/server/actions/attendance-management.ts:1152`, `:1290`, `:1883`, `:1952`). Helper hanya mengecek waktu pembukaan shift jika diberikan jam mulai. Work date besok dengan shift `00:00` sudah membuka window malam ini. Mutasi tersebut bisa mengubah jadwal setelah window terbuka, termasuk hari yang belum mempunyai snapshot. Terapkan cutoff terhadap jadwal terdampak sebelum dan sesudah perubahan dan proteksi race dengan pembentukan snapshot. Uji perubahan sebelum/sesudah pukul 20.00 WIB untuk shift mulai `00:00` besok, termasuk hari dengan dan tanpa snapshot. A-02/A-03/A-05. |
+| F2-REV-04 | P1 | `resolveActiveClockContext` pada `src/server/actions/absensi-clock.ts:427` memprioritaskan record ARKA legacy kemarin yang terbuka hingga 24 jam tanpa memastikan pengguna sedang cutover ke managed. Dengan rollout `off` atau pengguna tanpa membership, clock-in pagi dapat memilih kemarin dan ditolak karena sudah masuk. Guard sebelum cabang legacy juga memakai absensi efektif termasuk manual, berbeda dari clock lama yang menulis/memvalidasi ARKA pada tanggal Jakarta saat ini. Batasi opsi menutup legacy kemarin pada cutover yang terverifikasi dan pertahankan jalur tulis legacy existing ketika pengguna belum managed. Uji rollout `off`, pilot user di luar allowlist, manual lokal, dan cutover sungguhan. A-05/R-04. |
+| F2-REV-05 | P1 | `attendance_day_snapshots.user_id` menggunakan `ON DELETE RESTRICT` (`drizzle/migrations/0084_attendance_management.sql:182`). Jalur `deletePegawai` berakhir dengan `DELETE users` (`src/server/actions/pegawai.ts:690`) tanpa menangani snapshot. Akun yang memenuhi guard hapus bisa gagal dengan FK setelah mengikuti attendance managed. Sepakati lifecycle bersama pemilik sebelum mengubah retensi, lalu tangani secara eksplisit pada service atau model data. Uji pengguna tanpa snapshot dan pengguna dengan snapshot serta raw attendance yang masih merujuk snapshot. |
+| F2-REV-06 | P2 | `listEffectiveAttendance({scope:'all'})` membaca semua pegawai aktif, meresolusi semua kombinasi pegawai × hari, lalu menerapkan `slice` (`src/server/actions/absensi.ts:280`–`:336`). Batas page size 100 hanya membatasi respons, sedangkan setiap halaman mengulang kerja seluruh dataset. Ukur dengan volume yang disetujui D-08 dan batasi kerja permintaan atau tunjukkan strategi untuk memisahkan agregat dari pengambilan halaman yang memenuhi target. A-08. |
+
+Verifikasi Codex memakai Node `v22.12.0` dan DATABASE_URL loopback untuk Vitest. Checksum SHA-256 `0084` cocok dengan handoff (`197a427fe32fb9a2db81b3a252b5caba68fb77ea94106e4d99244bf48054ed6e`). Uji konkurensi dan `EXPLAIN` di Neon, eksekusi DDL/seed, build pada Node yang didukung, dan verifikasi UI desktop/mobile masih terbuka. Fase 3 tetap menunggu penerimaan dependensi dan keputusan D-06.
+
+### Handoff Fase 2 (F2.1–F2.4) — Gemini ke Codex
+
+```text
+ID fase/tugas: Fase 2 — F2.1, F2.2, F2.3, F2.4 (Attendance Management: Schema/Seed/Holiday Ledger, Master/Group Versioning/Roster/RBAC, Effective Resolver/Atomic Clock/Scoped Reports, UI `/absensi/kelola` & `/absensi`)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa eksekusi DDL atau deployment staging/production
+Keputusan yang sudah disetujui (D-ID, pemberi persetujuan, tanggal):
+  - Persetujuan Fase 0 oleh Pemilik ARKA (2026-12-09)
+  - D-04 (Status DingTalk mandiri; historis hanya di rekap raw) oleh Pemilik ARKA (2026-12-09)
+  - D-05 (Paket 7 butir kebijakan Attendance Management) oleh Pemilik ARKA (2026-12-09)
+  - D-01 (Baseline production, rekonsiliasi nomor migrasi `0083` vs `main`, dan izin eksekusi DDL staging) masih Terbuka — file SQL `0084_attendance_management.sql` dan `scripts/seed-attendance-management.ts` disiapkan lokal dan BELUM dijalankan ke database mana pun.
+Base SHA dan commit/diff: Base `c1ed1d5` (`feature/attendance-notification`), perubahan Fase 2 di working tree untuk review Codex
+File berubah dan kontrak yang dipenuhi:
+  - F2.1 — Schema, Migrasi Aditif, Ledger Libur, & Seed Idempoten:
+    - `src/server/db/schema.ts`: menambahkan kolom `absensiKaryawan.attendanceSnapshotId` (FK `ON DELETE RESTRICT`) serta 10 tabel Fase 2 (`attendanceShifts`, `attendanceShiftVersions`, `attendanceGroups`, `attendanceGroupVersions`, `attendanceGroupMemberships`, `attendanceGroupLocations`, `attendanceFixedWeekdays`, `attendanceRosterDays`, `attendanceGroupHolidays`, `attendanceHolidaySourceHistory`, `attendanceDaySnapshots`) beserta tipe ekspornya.
+    - `drizzle/migrations/0084_attendance_management.sql` (baru): DDL aditif penuh dengan CHECK constraints (termasuk `0 < duration < 24h` untuk shift, batas toleransi `0..120`, koordinat/radius valid), partial unique indexes, index lookup, dan catatan rekonsiliasi D-01 terhadap konflik nomor `0083` pada `main`. Tidak menyentuh `drizzle/migrations/meta/_journal.json` maupun `0083_global_notification_system.sql`.
+    - `src/server/lib/attendance-holidays.ts` (baru): ledger & resolver libur shared as-of cutoff (`recordHolidaySourceHistory`, `resolveSharedHolidayForDate`, `loadSharedHolidayMapForDates`, `evaluateSharedHolidayFromLoaded`).
+    - `src/server/actions/jadwal-otomatis/holidays.ts`: membungkus `createGlobalHoliday`, `deleteGlobalHoliday`, `importGlobalHolidaysFromExistingClasses` dalam `db.transaction` agar penulisan `attendance_holiday_source_history` dan audit log atomik.
+    - `src/server/actions/saldoCuti.ts`: membungkus `createCutiBersama`, `deleteCutiBersama`, dan `toggleMemotongSaldo` dalam `db.transaction` untuk mencatat `attendance_holiday_source_history` + update saldo + audit log atomik serta tetap merevalidasi `/cuti`, `/cuti/kelola`, `/absensi`, dan `/absensi/kelola`.
+    - `scripts/seed-attendance-management.ts` (baru): seed idempoten (`seedAttendanceManagement`) dengan ID/kode deterministik (`LEGACY_WEEKDAY`, `LEGACY_WEEKEND`, `LEGACY_COMPAT_GROUP`), mematerialisasi kantor utama & site aktif existing ke `absensi_locations` dan `attendance_group_locations`, mengisi awal `attendance_holiday_source_history`, dan TIDAK meng-enroll pegawai otomatis (kecuali `pilotUserIds` eksplisit).
+  - F2.2 — RBAC D-05, Utilitas Waktu WIB, Validator, Resolver Jadwal, & Server Actions Manajemen:
+    - `src/lib/rbac/capabilities.ts`: menambahkan `"absensi:report_all"` pada `CAPABILITIES`, `CAPABILITY_GROUPS` (`Kepegawaian`), dan `CAPABILITY_LABELS`, tanpa menambahkannya ke `DEFAULT_ROLE_CAPABILITIES`.
+    - `src/server/actions/auth.ts`: menambahkan `isActive` pada `AccessRow`/`getUserAccess`, menambahkan `requireExplicitCapability(capability)` (Super Admin aktif diizinkan, akun nonaktif ditolak, role `admin` biasa TIDAK bypass tanpa grant eksplisit), dan menambahkan `getAttendanceAccess()` (`canViewAbsensi`, `canManageAttendanceGroups`, `canViewAllAttendanceReport`, `canManageLegacyAbsensiConfig`).
+    - `src/lib/absensi-utils.ts`: utilitas pure WIB (`isValidIsoDate`, `isValidHHmm`, `normalizeTimeToHHmm`, `getIsoWeekdayForJakartaDate`, `calculateShiftDurationMinutes`, `validateShiftDefinition`, `computeShiftInstants`, `doShiftIntervalsOverlap`, `calculateLateMinutesFromInstant`, `evaluateGeofencePoints` dengan batas inklusif `distance <= radiusMeter`).
+    - `src/lib/validators/attendance-management.schema.ts` (baru): skema Zod lengkap untuk shift, versi shift, lokasi, grup, versi grup, membership, roster draft/publish, libur grup, dan query efektif.
+    - `src/server/lib/attendance-schedule.ts` (baru): `acquireAttendanceDayLock`, `acquireAttendanceDaysLock` (urutan tanggal menaik), `validateFutureEffectiveDate` (min besok WIB & sebelum window dibuka), `validateFixedWeekdaysNoOverlap`, `resolveAttendanceSchedule`, `ensureAttendanceDaySnapshot` (snapshot immutable), dan `resolveAttendanceScheduleBatch` (set-based, tanpa N+1).
+    - `src/server/actions/attendance-management.ts` (baru): seluruh action CRUD/versioning/publish/membership/roster/holiday yang dijaga `requireExplicitCapability("absensi:manage")`, berjalan atomik dalam `db.transaction` dengan `tx` (0 query `db` global di dalam transaksi), lock `FOR UPDATE` pada transisi membership/version, deteksi konflik roster sebelum publish, `writeAuditLog(..., tx)`, serta `revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian)`.
+  - F2.3 — Resolver Efektif, Clock In/Out Atomik, & Laporan Berscope:
+    - `src/server/lib/attendance-effective.ts` (baru): `resolveEffectiveAttendanceForDay`, `resolveEffectiveAttendance`, dan `resolveEffectiveAttendanceBatch` (set-based) dengan eksklusi ketat `sumber === "dingtalk"`, precedence per sisi `arka > manual`, pencocokan window shift malam lintas hari, deteksi konflik (`CHECKOUT_BEFORE_CHECKIN`, `OUTSIDE_SHIFT_WINDOW`, `AMBIGUOUS_WORK_DATE`), preservasi status lokal (`cuti`/`sakit`/`izin`/`alpha`) & `pengajuan_cuti` approved, dan tidak pernah mensintesis `alpha`.
+    - `src/server/actions/absensi-clock.ts`: memperbarui `getTodayClockStatus`, `clockIn`, dan `clockOut` untuk cohort managed (prioritas clock-out shift malam terbuka +8 jam & penutupan row legacy cutover, 1 timestamp server `now`, `acquireAttendanceDayLock`, `ensureAttendanceDaySnapshot`, evaluasi geofence & mode dari snapshot, audit atomik via `tx`, revalidasi dashboard tag, dan eksklusi DingTalk) sembari menjaga kompatibilitas penuh pegawai legacy & `DashboardPage`.
+    - `src/server/actions/absensi.ts`: mempertahankan kontrak raw `listAbsensiKaryawan` & `getAbsensiStats` (termasuk baris historis DingTalk linked/unlinked) serta menambahkan `listEffectiveAttendance({ scope: "mine" | "all", ... })` dengan penegakan RBAC D-05 (tolak nonaktif, tolak `userId` asing pada `mine`, wajib Super Admin atau grant eksplisit `absensi:report_all` pada `all`, batas rentang <= 31 hari & `pageSize` <= 100).
+  - F2.4 — UI `/absensi/kelola`, `/absensi`, & `ClockInOutCard`:
+    - `src/app/(dashboard)/absensi/kelola/loading.tsx` (baru) & `src/app/(dashboard)/absensi/kelola/page.tsx` (baru): rute terproteksi `getAttendanceAccess()?.canManageAttendanceGroups` menggunakan `PageWrapper` (`backHref="/absensi"`) dan `RouteLoadingSkeleton`.
+    - `src/components/absensi/AttendanceManagement.tsx` (baru): 5 tab (`Shift`, `Lokasi`, `Grup`, `Roster`, `Kalender Libur`) memakai komponen existing `src/components/ui`, `OfficeLocationMapPicker` (`next/dynamic` `ssr: false`), dialog konfirmasi arsip, pratinjau konflik sebelum publish, serta layout responsif kartu mobile + tabel desktop.
+    - `src/components/absensi/ClockInOutCard.tsx`: menampilkan grup/shift/workDate/`+1 hari`/libur/`Off`/`Roster belum diterbitkan`, asal bukti per sisi (`ARKA`/`Manual`), peringatan konflik, filter mode kerja & evaluasi GPS sesuai snapshot, serta menonaktifkan aksi yang diblokir dengan alasan jelas.
+    - `src/app/(dashboard)/absensi/page.tsx` & `src/components/absensi/AbsensiManager.tsx`: memakai `getAttendanceAccess()`, tombol `Kelola Absensi` khusus `canManageAttendanceGroups`, mempertahankan `AbsensiConfigDialog` bagi `canManageConfig`, dan menambahkan tab `Rekap Efektif` berscope (`Absensi Saya` / `Semua Pegawai`) berdampingan dengan `Rekap Raw`, `Kalender`, dan `Statistik` tanpa mengubah `Header.tsx` maupun `navigation.ts`.
+  - Pengujian baru & diperbarui:
+    - `src/__tests__/fixtures/attendance-phase2.fixtures.ts` & `src/__tests__/server/phase2-fixtures.test.ts`: menambahkan titik GPS tepat batas radius (`exactBoundaryMain`, jarak = `150m` === `radiusMeter`) serta `satisfies` untuk type-safety ketat.
+    - `src/__tests__/server/phase2-schedule-and-seed.test.ts` (baru): menguji `A-01` (parser WIB, shift malam lintas tahun, tengah malam `00:00`, toleransi 0/120, 6 kasus invalid), `A-02` (effective date min besok & sebelum window buka, overlap shift berdekatan), `A-03` (resolusi libur shared as-of cutoff), dan `A-08` (idempotensi `seedAttendanceManagement`, preservasi legacy, tanpa auto-enroll).
+    - `src/__tests__/server/phase2-clock-effective-rbac.test.ts` (baru): menguji `A-04` (batas tepat radius `=== radiusMeter`, luar radius, nearest site, eksklusi lokasi arsip/grup lain), `A-05` (clock atomik managed, penolakan off/holiday/unresolved_roster/mode/GPS, overnight clock-out), `A-06` & `R-04` (precedence per sisi ARKA > manual, split side, deteksi konflik, cuti approved, eksklusi DingTalk pada effective vs preservasi DingTalk linked/unlinked pada raw), dan `A-07` (scope `mine`/`all` pada `listEffectiveAttendance` & proteksi `createAttendanceShift`).
+    - `src/__tests__/server/phase2-rbac-and-schedule-resolver.test.ts` (baru): menguji langsung fungsi asli `getAttendanceAccess` & `requireExplicitCapability` (termasuk pembuktian `role="admin"` tanpa grant ditolak, `absensi:sync` hanya config legacy, explicit grant, revoke override, Super Admin, dan akun nonaktif) serta fungsi asli `resolveAttendanceSchedule` (rollout `off`/`pilot`/`on`, fixed/off, roster draft/missing `unresolved_roster`, libur nasional, `working_override` pada hari kerja vs hari off, dan prioritas snapshot immutable).
+Acceptance yang dipenuhi dan ID test:
+  - Terverifikasi lokal (unit/integrasi mock DB): `A-01`, `A-02`, `A-03`, `A-04`, `A-05`, `A-06`, `A-07`, `A-08` (idempotensi fungsi seed), `R-04`.
+  - Terbuka menunggu D-01 / staging DB / manual UI: `A-08` (eksekusi DDL `0084` + seed + EXPLAIN di Neon staging), `A-05` (konkurensi Postgres nyata `pg_advisory_xact_lock`), `A-09` (uji manual UI desktop & mobile `/absensi` & `/absensi/kelola` + `next build` pada Node >= 22.13.0).
+Verifikasi (perintah, exit code, versi runtime/browser, tautan bukti):
+  - Runtime: Node `v22.12.0`, npm `11.12.0`
+  - `npx tsc --noEmit --incremental false` -> exit code `0`
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> exit code `0` (47/47 file, 413/413 test lulus)
+  - `npm run lint -- --no-cache` -> exit code `0` (0 error, 12 warning existing; 0 warning baru)
+  - `git diff --check` -> exit code `0`
+  - Audit transaksi (`Select-String` atas `\bdb\.` & `^\s*db\s*$`) pada seluruh file server Fase 2: 0 panggilan `db` global di dalam `db.transaction`.
+Bukti migrasi/EXPLAIN atau screenshot bila relevan:
+  - `drizzle/migrations/0084_attendance_management.sql` SHA-256: `197a427fe32fb9a2db81b3a252b5caba68fb77ea94106e4d99244bf48054ed6e` (belum dijalankan ke database mana pun menunggu D-01).
+  - `drizzle/migrations/0083_global_notification_system.sql` tidak diubah.
+Temuan tersisa, risiko, atau bagian yang tertahan:
+  - Eksekusi DDL & seed di Neon staging, rekonsiliasi nomor migrasi `0083` (`main` vs branch fitur), dan `EXPLAIN` query batch masih menunggu D-01.
+  - Verifikasi lokasi kantor/site aktif dan daftar pegawai pilot dikonfirmasi pemilik/HR menjelang seed/aktivasi staging.
+  - Uji manual UI desktop/mobile (`A-09`) dan `next build` pada Node >= 22.13.0 belum dijalankan.
+  - Fase 3–5 belum dikerjakan; menunggu review Codex atas Fase 2.
+Reviewer, hasil review, dan tanggal: Menunggu review Codex
+```
+
+### Persiapan Fase 2 (F2.1–F2.4) — Pemetaan File, Fixture, Skenario Uji, dan Gate D-05
+
+#### A. Pemetaan file Fase 2 terhadap source aktual (`feature/attendance-notification`)
+
+| Unit | File existing yang dimodifikasi / dirujuk | File baru yang direncanakan | Bergantung D-05? |
+| --- | --- | --- | --- |
+| **F2.1** Schema, seed & ledger libur | `src/server/db/schema.ts` (`absensiKaryawan`, `absensiConfig`, `absensiLocations`, `nationalHolidays`, `cutiBersama`), `src/server/actions/jadwal-otomatis/holidays.ts` (`createGlobalHoliday`, `deleteGlobalHoliday`, `importGlobalHolidaysFromExistingClasses`), `src/server/actions/saldoCuti.ts` (`createCutiBersama`, `toggleMemotongSaldo`, `deleteCutiBersama`) | `drizzle/migrations/0084_attendance_management.sql` *(baru — alokasi nomor final mengikuti rekonsiliasi `0083` pada `main` & F1 sesuai D-01)*, `scripts/seed-attendance-management.ts` (baru), `src/server/lib/attendance-holidays.ts` (baru) | **Disetujui (D-05 2026-12-09)** — eksekusi DDL/seed staging tetap menunggu **D-01** & konfirmasi lokasi/pilot menjelang aktivasi. |
+| **F2.2** Master, group versioning, roster & RBAC | `src/lib/rbac/capabilities.ts` (tambah `absensi:report_all`; jaga `absensi:manage` vs legacy `absensi:sync`), `src/server/actions/auth.ts` (guard server), `src/server/lib/audit.ts` (`writeAuditLog` dengan `tx`) | `src/server/actions/attendance-management.ts` (baru), `src/server/lib/attendance-schedule.ts` (baru), `src/lib/validators/attendance-management.schema.ts` (baru) | **Ya (penuh)** — 1 shift/work date, immutability group version, `unresolved_roster` tanpa fallback, effective date mendatang, dan pemisahan capability `absensi:manage` vs `absensi:sync` bergantung **D-05**. |
+| **F2.3** Resolver efektif, clock atomik & API/statistik | `src/server/actions/absensi-clock.ts`, `src/server/actions/absensi.ts`, `src/lib/absensi-utils.ts`, `src/lib/utils.ts`, `src/app/api/absensi/route.ts`, `src/app/api/absensi/stats/route.ts` *(pertahankan kontrak raw lama)*, `src/server/actions/statistics.ts`, `src/lib/dashboard-cache-tags.ts` | `src/server/lib/attendance-effective.ts` (baru) | **Ya (penuh)** — window masuk `-4 jam` s.d. akhir & pulang `+8 jam`, geo policy per group, izin clock pada off day, precedence sumber/izin, serta scope `mine` (`absensi:view`) vs `all` (`absensi:report_all`) bergantung **D-05**. |
+| **F2.4** UI `/absensi/kelola`, `/absensi` & Dashboard | `src/app/(dashboard)/absensi/page.tsx`, `src/components/absensi/{AbsensiManager,ClockInOutCard,AbsensiCalendar,AbsensiConfigDialog,AbsensiStats,OfficeLocationMapPicker}.tsx`, `src/app/(dashboard)/dashboard/page.tsx`, `src/components/dashboard/DashboardContent.tsx`, `src/components/layout/navigation.ts` | `src/app/(dashboard)/absensi/kelola/page.tsx` (baru), `src/app/(dashboard)/absensi/kelola/loading.tsx` (baru), `src/components/absensi/AttendanceManagement.tsx` (baru) | **Ya (penuh)** — label status jadwal, pembatasan scope tampilan `Absensi Saya` vs `Semua Pegawai`, dan gating tombol `Kelola Absensi` mengikuti **D-05**. |
+
+> **Penomoran D-01:** `0083_cuti_locked_step2_approver.sql` tetap di `main` (`0b69920`). File fitur kini bernama `0084_global_notification_system.sql` dan `0085_attendance_management.sql`. Nama lama di handoff sebelumnya dicatat sebagai riwayat. Konfirmasi ulang melalui Neon Console menunjukkan bahwa koneksi aplikasi memang memakai branch `arka-development`, database `manajemen_surat_dev`. Setelah pemilik memberi izin eksplisit, Codex menerapkan `0084` dan `0085` secara berurutan dalam satu transaksi bersama ledger. Setelah commit, kedua checksum cocok. Query smoke terhadap `notifications.event_id` dan `attendance_day_snapshots` lulus. Empat rollout masih berstatus `off`. Persetujuan ini mencakup DDL fitur di Development. Seed, pengujian staging, dan produksi memiliki cakupan terpisah.
+
+#### B. Daftar pekerjaan yang bergantung pada D-05 (perlu konfirmasi pemilik sebelum coding)
+
+| Poin D-05 yang perlu dikonfirmasi | Dampak ke unit & test | Status |
+| --- | --- | --- |
+| 1. Aturan jadwal: 1 shift/work date, group version immutable, roster missing = `unresolved_roster` (tanpa fallback), dan effective date perubahan minimal besok WIB | F2.2, F2.3, A-02, A-09 | **Disetujui pemilik (2026-12-09)** |
+| 2. Window clock: masuk `[shiftStart - 4 jam, shiftEnd)` & pulang `[jamMasuk efektif, shiftEnd + 8 jam]`, serta apakah cohort existing/managed boleh clock pada `off day` | F2.3, A-05 | **Disetujui pemilik (2026-12-09)** |
+| 3. Kalender libur & override: precedence `national_holidays`/`cuti_bersama` + custom group `off`/`working_override` + cutoff pembekuan as-of | F2.1, F2.2, F2.3, A-03 | **Disetujui pemilik (2026-12-09)** |
+| 4. Geo policy & coverage GPS: kebijakan WFO wajib/opsional GPS per group, lokasi kantor utama & daftar site aktif untuk seed | F2.1, F2.2, F2.3, A-04, A-08 | **Disetujui pemilik (2026-12-09)** *(verifikasi lokasi/site menjelang seed staging)* |
+| 5. Data seed & cohort awal: nama/struktur group seed kompatibilitas dan daftar anggota cohort pilot awal | F2.1, A-08 | **Disetujui pemilik (2026-12-09)** *(daftar pilot dikonfirmasi menjelang aktivasi)* |
+| 6. Status izin yang diakui pada resolver efektif & precedence sumber (ARKA vs manual lokal; DingTalk historis hanya di rekap raw) | F2.3, A-06 | **Disetujui pemilik (2026-12-09)** *(selaras D-04)* |
+| 7. Otorisasi & scope laporan: `absensi:manage` untuk kelola group baru (legacy `absensi:sync` tetap hanya konfigurasi lama), `absensi:view` cukup untuk `mine`, dan capability baru `absensi:report_all` (grant eksplisit) untuk `all` tanpa mengubah API raw lama | F2.2, F2.3, F2.4, A-07 | **Disetujui pemilik (2026-12-09)** |
+
+*Pekerjaan independen yang sudah dapat disiapkan tanpa mengubah kontrak D-05:* penyusunan fixture sintetis & matriks skenario uji (`A-01`–`A-09`, `R-04`), serta utilitas pure parser tanggal/HH:mm/durasi WIB (`A-01`) jika disetujui untuk dicicil terpisah.
+
+#### Review Codex atas persiapan dan usulan keputusan D-05
+
+Empat tes saat ini memvalidasi integritas fixture dan jarak Haversine. Acceptance perilaku A-01–A-09/R-04 perlu diuji saat resolver, mutasi, akses dan UI tersedia. Pada F2.1, action penulis cuti bersama yang benar adalah `toggleMemotongSaldo` di `src/server/actions/saldoCuti.ts`, bersama `createCutiBersama` dan `deleteCutiBersama`. Pada F2.3, tambahkan kasus dengan jarak tepat sama dengan radius. Fixture sekarang memeriksa pusat, titik dekat batas sebelah dalam, dan titik di luar.
+
+1. **Jadwal.** Gunakan satu shift per work date WIB, versi terbit immutable, roster belum terbit = `unresolved_roster`, dan perubahan berlaku paling cepat besok WIB serta sebelum window hari tersebut dibuka.
+2. **Clock dan off day.** Gunakan window masuk `[shiftStart - 4 jam, shiftEnd)` dan window pulang `[jamMasuk efektif, shiftEnd + 8 jam]`. Managed cohort clock hanya pada hari kerja terjadwal. Clock legacy tetap mengikuti aturan existing dan pegawai dapat menutup clock legacy yang sudah terbuka saat cutover.
+3. **Libur.** Gunakan libur nasional dan cuti bersama sesuai kebijakan group yang berlaku. Group `off` menutup hari kerja. `working_override` membuka tanggal libur jika tersedia shift terbit dan jadwal dasarnya mengizinkan kerja. Bekukan keputusan berdasarkan snapshot/cutoff di desain. Saldo cuti mengikuti aturan existing.
+4. **GPS.** Terapkan kebijakan WFO per group dengan geofence yang sudah ada. Usulkan default group kompatibilitas dari konfigurasi absensi existing. Pemilik/HR memverifikasi kantor utama dan site aktif sebelum dipakai oleh cohort.
+5. **Seed dan pilot.** Siapkan satu group kompatibilitas berdasarkan jam weekday/weekend serta kebijakan lokasi lama, tanpa mengaktifkan anggota otomatis. Pemilik/HR menentukan anggota pilot.
+6. **Izin dan sumber.** Gunakan waktu ARKA lebih dulu, kemudian manual lokal terverifikasi per sisi. `izin`, `sakit`, dan `cuti` pada catatan lokal yang sah serta cuti approved dapat mengecualikan pegawai sesuai kebijakan. Data DingTalk yang masih ada mengikuti D-04 dan terbatas pada rekap raw historis.
+7. **RBAC.** `absensi:manage` untuk group baru, `absensi:sync` untuk config legacy, `absensi:view` untuk rekap sendiri, dan `absensi:report_all` dengan grant eksplisit untuk rekap efektif semua pegawai. Rekomendasi Codex mempertahankan akses Super Admin dan menerapkan grant eksplisit bagi admin biasa pada akses baru. Guard `requireCapability` saat ini memberi bypass kepada role `admin` sehingga perlu guard khusus pada scope baru jika rekomendasi disetujui. Uji admin legacy yang hanya punya `absensi:sync` serta Super Admin secara eksplisit. API raw mempertahankan kontrak akses existing.
+
+Butir 1–7 berstatus usulan untuk persetujuan pemilik. Lokasi/site aktif dan anggota pilot dapat dikonfirmasi menjelang seed/aktivasi pada lingkungan yang disetujui. Verifikasi ledger dan alokasikan nama migrasi F1/F2 setelah baseline branch tujuan direkonsiliasi sesuai D-01.
+
+#### C. Handoff Persiapan Fase 2 — Gemini ke Codex
+
+```text
+ID fase/tugas: Persiapan Fase 2 — Pemetaan file, fixture sintetis, skenario uji (A-01–A-09, R-04), dan penandaan gate D-05
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa perubahan kode produksi atau eksekusi DDL
+Keputusan yang sudah disetujui (D-ID, pemberi persetujuan, tanggal):
+  - Persetujuan Fase 0 oleh Pemilik ARKA (2026-12-09)
+  - D-04 (Status DingTalk mandiri) oleh Pemilik ARKA (2026-12-09)
+  - D-05 (Aturan group, off day, geo policy, seed, dan akses laporan) masih Terbuka — seluruh pekerjaan coding F2.1–F2.4 ditahan menunggu konfirmasi pemilik dan review Codex.
+Base SHA dan commit/diff: Base `c1ed1d5` (`feature/attendance-notification`), perubahan persiapan di working tree
+File berubah dan kontrak yang dipenuhi:
+  - `src/__tests__/fixtures/attendance-phase2.fixtures.ts` (baru): fixture sintetis tanpa PII/koordinat pegawai asli mencakup shift (reguler v1/v2, akhir pekan, malam `22:00-06:00 +1`, tengah malam `00:00`, arsip, dan 6 kasus invalid), lokasi & titik GPS boundary (tepat pusat, dalam batas <=150m, luar batas >150m, nearest site berbeda, lokasi arsip, lokasi grup lain), matriks user/role (fixed, roster, legacy, manager `absensi:report_all`, admin `absensi:sync` saja, inactive, super admin), fixed 7 weekday, roster (published work/off, draft, missing), holiday (national, cuti bersama, custom off, working override), baris raw campuran (ARKA, manual, split masuk/pulang, konflik urutan, DingTalk historis linked & unlinked), serta matriks 10 skenario (`A-01`–`A-09`, `R-04`) dengan penandaan dependensi D-05.
+  - `src/__tests__/server/phase2-fixtures.test.ts` (baru): verifikasi integritas fixture sintetis (cakupan lengkap A-01..A-09 & R-04, jarak GPS boundary via `haversineDistanceMeters`, kelengkapan skenario shift/roster/libur/DingTalk/role).
+  - `docs/planned/attendance-notifications/PROGRESS.md`: mencatat pemetaan file F2.1–F2.4, catatan penomoran migrasi SQL terhadap `main` (`0083`), daftar 7 poin gate D-05 untuk konfirmasi pemilik, dan log kerja.
+Acceptance yang dipenuhi dan ID test:
+  - Kesiapan fixture dan spesifikasi skenario untuk `A-01` s.d. `A-09` serta `R-04` terverifikasi lokal; belum ada implementasi produksi Fase 2 sebelum konfirmasi D-05.
+Verifikasi (perintah, exit code, versi runtime/browser, tautan bukti):
+  - Runtime: Node `v22.12.0`
+  - `npx vitest run src/__tests__/server/phase2-fixtures.test.ts` -> exit code `0` (1/1 file, 4/4 test lulus)
+  - `npx eslint --no-cache src/__tests__/fixtures/attendance-phase2.fixtures.ts src/__tests__/server/phase2-fixtures.test.ts` -> exit code `0` (0 error, 0 warning)
+Bukti migrasi/EXPLAIN atau screenshot bila relevan: Belum ada DDL Fase 2 yang dibuat/dijalankan (menunggu D-01 & D-05).
+Temuan tersisa, risiko, atau bagian yang tertahan:
+  - Seluruh coding produksi F2.1–F2.4 tertahan menunggu konfirmasi 7 poin D-05 oleh Pemilik ARKA/HR dan review Codex.
+  - Penomoran file migrasi SQL (`0083` bentrok antara `main` dan F1) perlu direkonsiliasi sebelum apply/merge sesuai D-01.
+Reviewer, hasil review, dan tanggal: Menunggu review Codex & konfirmasi D-05 pemilik
+```
 
 ### Review ulang Codex Fase 1
 

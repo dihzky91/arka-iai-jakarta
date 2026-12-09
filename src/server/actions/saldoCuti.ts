@@ -15,6 +15,7 @@ import {
 import { getKonfigurasiCutiInternal } from "@/server/lib/saldo-cuti";
 import { requireAnyCapability, requirePermission, requireSession } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
+import { recordHolidaySourceHistory } from "@/server/lib/attendance-holidays";
 import {
   konfigurasiCutiSchema,
   generateSaldoSchema,
@@ -638,107 +639,164 @@ export async function createCutiBersama(input: unknown) {
 
   const { tahun, tanggal, keterangan } = parsed.data;
 
-  // Cek duplikat tanggal
-  const [existing] = await db
-    .select({ id: cutiBersama.id })
-    .from(cutiBersama)
-    .where(eq(cutiBersama.tanggal, tanggal))
-    .limit(1);
-
-  if (existing) {
-    return { ok: false as const, error: `Tanggal ${tanggal} sudah terdaftar sebagai cuti bersama.` };
-  }
-
-  // Cek batas maksimal pemotongan
+  // Cek batas maksimal pemotongan di luar tx (konfigurasi statis per tahun)
   const config = await getKonfigurasiCutiInternal(tahun);
-  const [countPotong] = await db
-    .select({ total: sql<number>`count(*)::int` })
-    .from(cutiBersama)
-    .where(and(eq(cutiBersama.tahun, tahun), eq(cutiBersama.memotongSaldo, true)));
 
-  const sudahPotong = countPotong?.total ?? 0;
-  const bisaPotong = sudahPotong < config.maksimalPotongCutiBersama;
+  const txResult = await db.transaction(async (tx) => {
+    // Cek duplikat tanggal di dalam transaksi
+    const [existing] = await tx
+      .select({ id: cutiBersama.id })
+      .from(cutiBersama)
+      .where(eq(cutiBersama.tanggal, tanggal))
+      .limit(1);
 
-  // Insert cuti bersama
-  const [inserted] = await db
-    .insert(cutiBersama)
-    .values({
-      tahun,
-      tanggal,
-      keterangan,
-      memotongSaldo: bisaPotong,
-      createdBy: session.user.id,
-    })
-    .returning({ id: cutiBersama.id, memotongSaldo: cutiBersama.memotongSaldo });
+    if (existing) {
+      return {
+        ok: false as const,
+        error: `Tanggal ${tanggal} sudah terdaftar sebagai cuti bersama.`,
+      };
+    }
 
-  // Jika memotong saldo, update seluruh karyawan
-  if (bisaPotong) {
-    await db
-      .update(saldoCutiTahunan)
-      .set({
-        cutiBersamaTerpakai: sql`${saldoCutiTahunan.cutiBersamaTerpakai} + 1`,
-        sisaCuti: sql`GREATEST(0, ${saldoCutiTahunan.sisaCuti} - 1)`,
-        updatedAt: new Date(),
+    const [countPotong] = await tx
+      .select({ total: sql<number>`count(*)::int` })
+      .from(cutiBersama)
+      .where(and(eq(cutiBersama.tahun, tahun), eq(cutiBersama.memotongSaldo, true)));
+
+    const sudahPotong = countPotong?.total ?? 0;
+    const bisaPotong = sudahPotong < config.maksimalPotongCutiBersama;
+
+    const [inserted] = await tx
+      .insert(cutiBersama)
+      .values({
+        tahun,
+        tanggal,
+        keterangan,
+        memotongSaldo: bisaPotong,
+        createdBy: session.user.id,
       })
-      .where(eq(saldoCutiTahunan.tahun, tahun));
-  }
+      .returning({ id: cutiBersama.id, memotongSaldo: cutiBersama.memotongSaldo });
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "CUTI_BERSAMA_CREATED",
-    entitasType: "cuti_bersama",
-    entitasId: String(inserted?.id),
-    detail: { tahun, tanggal, keterangan, memotongSaldo: bisaPotong },
+    if (bisaPotong) {
+      await tx
+        .update(saldoCutiTahunan)
+        .set({
+          cutiBersamaTerpakai: sql`${saldoCutiTahunan.cutiBersamaTerpakai} + 1`,
+          sisaCuti: sql`GREATEST(0, ${saldoCutiTahunan.sisaCuti} - 1)`,
+          updatedAt: new Date(),
+        })
+        .where(eq(saldoCutiTahunan.tahun, tahun));
+    }
+
+    await recordHolidaySourceHistory(
+      [
+        {
+          source: "cuti_bersama",
+          workDate: tanggal,
+          operation: "upsert",
+          label: keterangan,
+          changedBy: session.user.id,
+        },
+      ],
+      tx,
+    );
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "CUTI_BERSAMA_CREATED",
+        entitasType: "cuti_bersama",
+        entitasId: String(inserted?.id),
+        detail: { tahun, tanggal, keterangan, memotongSaldo: bisaPotong },
+      },
+      tx,
+    );
+
+    return {
+      ok: true as const,
+      data: {
+        id: inserted?.id,
+        memotongSaldo: bisaPotong,
+        pesan: bisaPotong
+          ? "Cuti bersama ditambahkan dan memotong saldo seluruh karyawan."
+          : "Cuti bersama ditambahkan sebagai libur (tidak memotong saldo — batas maksimal tercapai).",
+      },
+    };
   });
 
-  return {
-    ok: true as const,
-    data: {
-      id: inserted?.id,
-      memotongSaldo: bisaPotong,
-      pesan: bisaPotong
-        ? "Cuti bersama ditambahkan dan memotong saldo seluruh karyawan."
-        : "Cuti bersama ditambahkan sebagai libur (tidak memotong saldo — batas maksimal tercapai).",
-    },
-  };
+  if (txResult.ok) {
+    revalidatePath("/cuti/kelola");
+    revalidatePath("/cuti");
+    revalidatePath("/absensi");
+    revalidatePath("/absensi/kelola");
+  }
+  return txResult;
 }
 
 export async function deleteCutiBersama(id: number) {
   const session = await requirePermission("saldoCuti", "manage");
 
-  const [record] = await db
-    .select()
-    .from(cutiBersama)
-    .where(eq(cutiBersama.id, id))
-    .limit(1);
+  const txResult = await db.transaction(async (tx) => {
+    const [record] = await tx
+      .select()
+      .from(cutiBersama)
+      .where(eq(cutiBersama.id, id))
+      .for("update");
 
-  if (!record) {
-    return { ok: false as const, error: "Data cuti bersama tidak ditemukan." };
-  }
+    if (!record) {
+      return { ok: false as const, error: "Data cuti bersama tidak ditemukan." };
+    }
 
-  // Jika memotong saldo, kembalikan saldo seluruh karyawan
-  if (record.memotongSaldo) {
-    await db
-      .update(saldoCutiTahunan)
-      .set({
-        cutiBersamaTerpakai: sql`GREATEST(0, ${saldoCutiTahunan.cutiBersamaTerpakai} - 1)`,
-        sisaCuti: sql`LEAST(${saldoCutiTahunan.kuotaAwal}, ${saldoCutiTahunan.sisaCuti} + 1)`,
-        updatedAt: new Date(),
-      })
-      .where(eq(saldoCutiTahunan.tahun, record.tahun));
-  }
+    if (record.memotongSaldo) {
+      await tx
+        .update(saldoCutiTahunan)
+        .set({
+          cutiBersamaTerpakai: sql`GREATEST(0, ${saldoCutiTahunan.cutiBersamaTerpakai} - 1)`,
+          sisaCuti: sql`LEAST(${saldoCutiTahunan.kuotaAwal}, ${saldoCutiTahunan.sisaCuti} + 1)`,
+          updatedAt: new Date(),
+        })
+        .where(eq(saldoCutiTahunan.tahun, record.tahun));
+    }
 
-  await db.delete(cutiBersama).where(eq(cutiBersama.id, id));
+    await tx.delete(cutiBersama).where(eq(cutiBersama.id, id));
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "CUTI_BERSAMA_DELETED",
-    entitasType: "cuti_bersama",
-    entitasId: String(id),
-    detail: { tanggal: record.tanggal, keterangan: record.keterangan, memotongSaldo: record.memotongSaldo },
+    await recordHolidaySourceHistory(
+      [
+        {
+          source: "cuti_bersama",
+          workDate: record.tanggal,
+          operation: "delete",
+          label: record.keterangan,
+          changedBy: session.user.id,
+        },
+      ],
+      tx,
+    );
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "CUTI_BERSAMA_DELETED",
+        entitasType: "cuti_bersama",
+        entitasId: String(id),
+        detail: {
+          tanggal: record.tanggal,
+          keterangan: record.keterangan,
+          memotongSaldo: record.memotongSaldo,
+        },
+      },
+      tx,
+    );
+
+    return { ok: true as const };
   });
 
-  return { ok: true as const };
+  if (txResult.ok) {
+    revalidatePath("/cuti/kelola");
+    revalidatePath("/cuti");
+    revalidatePath("/absensi");
+    revalidatePath("/absensi/kelola");
+  }
+  return txResult;
 }
 
 export async function toggleMemotongSaldo(input: unknown) {
@@ -751,68 +809,104 @@ export async function toggleMemotongSaldo(input: unknown) {
 
   const { id, memotongSaldo } = parsed.data;
 
-  const [record] = await db
-    .select()
+  const [initialRecord] = await db
+    .select({ tahun: cutiBersama.tahun })
     .from(cutiBersama)
     .where(eq(cutiBersama.id, id))
     .limit(1);
 
-  if (!record) {
+  if (!initialRecord) {
     return { ok: false as const, error: "Data cuti bersama tidak ditemukan." };
   }
 
-  if (record.memotongSaldo === memotongSaldo) {
-    return { ok: true as const }; // Tidak ada perubahan
-  }
+  const config = memotongSaldo
+    ? await getKonfigurasiCutiInternal(initialRecord.tahun)
+    : null;
 
-  // Jika mengaktifkan pemotongan, cek batas maksimal
-  if (memotongSaldo) {
-    const config = await getKonfigurasiCutiInternal(record.tahun);
-    const [countPotong] = await db
-      .select({ total: sql<number>`count(*)::int` })
+  const txResult = await db.transaction(async (tx) => {
+    const [record] = await tx
+      .select()
       .from(cutiBersama)
-      .where(and(eq(cutiBersama.tahun, record.tahun), eq(cutiBersama.memotongSaldo, true)));
+      .where(eq(cutiBersama.id, id))
+      .for("update");
 
-    if ((countPotong?.total ?? 0) >= config.maksimalPotongCutiBersama) {
-      return {
-        ok: false as const,
-        error: `Batas maksimal pemotongan cuti bersama (${config.maksimalPotongCutiBersama} hari) sudah tercapai.`,
-      };
+    if (!record) {
+      return { ok: false as const, error: "Data cuti bersama tidak ditemukan." };
     }
 
-    // Potong saldo seluruh karyawan
-    await db
-      .update(saldoCutiTahunan)
-      .set({
-        cutiBersamaTerpakai: sql`${saldoCutiTahunan.cutiBersamaTerpakai} + 1`,
-        sisaCuti: sql`GREATEST(0, ${saldoCutiTahunan.sisaCuti} - 1)`,
-        updatedAt: new Date(),
-      })
-      .where(eq(saldoCutiTahunan.tahun, record.tahun));
-  } else {
-    // Kembalikan saldo seluruh karyawan
-    await db
-      .update(saldoCutiTahunan)
-      .set({
-        cutiBersamaTerpakai: sql`GREATEST(0, ${saldoCutiTahunan.cutiBersamaTerpakai} - 1)`,
-        sisaCuti: sql`LEAST(${saldoCutiTahunan.kuotaAwal}, ${saldoCutiTahunan.sisaCuti} + 1)`,
-        updatedAt: new Date(),
-      })
-      .where(eq(saldoCutiTahunan.tahun, record.tahun));
-  }
+    if (record.memotongSaldo === memotongSaldo) {
+      return { ok: true as const }; // Tidak ada perubahan
+    }
 
-  await db
-    .update(cutiBersama)
-    .set({ memotongSaldo })
-    .where(eq(cutiBersama.id, id));
+    if (memotongSaldo && config) {
+      const [countPotong] = await tx
+        .select({ total: sql<number>`count(*)::int` })
+        .from(cutiBersama)
+        .where(and(eq(cutiBersama.tahun, record.tahun), eq(cutiBersama.memotongSaldo, true)));
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "CUTI_BERSAMA_TOGGLE_POTONG",
-    entitasType: "cuti_bersama",
-    entitasId: String(id),
-    detail: { tanggal: record.tanggal, memotongSaldo },
+      if ((countPotong?.total ?? 0) >= config.maksimalPotongCutiBersama) {
+        return {
+          ok: false as const,
+          error: `Batas maksimal pemotongan cuti bersama (${config.maksimalPotongCutiBersama} hari) sudah tercapai.`,
+        };
+      }
+
+      await tx
+        .update(saldoCutiTahunan)
+        .set({
+          cutiBersamaTerpakai: sql`${saldoCutiTahunan.cutiBersamaTerpakai} + 1`,
+          sisaCuti: sql`GREATEST(0, ${saldoCutiTahunan.sisaCuti} - 1)`,
+          updatedAt: new Date(),
+        })
+        .where(eq(saldoCutiTahunan.tahun, record.tahun));
+    } else {
+      await tx
+        .update(saldoCutiTahunan)
+        .set({
+          cutiBersamaTerpakai: sql`GREATEST(0, ${saldoCutiTahunan.cutiBersamaTerpakai} - 1)`,
+          sisaCuti: sql`LEAST(${saldoCutiTahunan.kuotaAwal}, ${saldoCutiTahunan.sisaCuti} + 1)`,
+          updatedAt: new Date(),
+        })
+        .where(eq(saldoCutiTahunan.tahun, record.tahun));
+    }
+
+    await tx
+      .update(cutiBersama)
+      .set({ memotongSaldo })
+      .where(eq(cutiBersama.id, id));
+
+    await recordHolidaySourceHistory(
+      [
+        {
+          source: "cuti_bersama",
+          workDate: record.tanggal,
+          operation: "upsert",
+          label: record.keterangan,
+          changedBy: session.user.id,
+        },
+      ],
+      tx,
+    );
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "CUTI_BERSAMA_TOGGLE_POTONG",
+        entitasType: "cuti_bersama",
+        entitasId: String(id),
+        detail: { tanggal: record.tanggal, memotongSaldo },
+      },
+      tx,
+    );
+
+    return { ok: true as const };
   });
 
-  return { ok: true as const };
+  if (txResult.ok) {
+    revalidatePath("/cuti/kelola");
+    revalidatePath("/cuti");
+    revalidatePath("/absensi");
+    revalidatePath("/absensi/kelola");
+  }
+  return txResult;
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { AbsensiManager } from "@/components/absensi/AbsensiManager";
-import { getCurrentUserAccess, requireSession } from "@/server/actions/auth";
+import { getAttendanceAccess, requireSession } from "@/server/actions/auth";
 import { getTodayClockStatus } from "@/server/actions/absensi-clock";
 
 export const metadata: Metadata = {
@@ -11,15 +11,9 @@ export const metadata: Metadata = {
 export default async function Page() {
   const [session, access, clockStatus] = await Promise.all([
     requireSession(),
-    getCurrentUserAccess(),
+    getAttendanceAccess(),
     getTodayClockStatus(),
   ]);
-
-  const canManageConfig = Boolean(
-    access?.isSuperAdmin ||
-      access?.capabilities.includes("absensi:manage") ||
-      access?.capabilities.includes("absensi:sync"),
-  );
 
   return (
     <PageWrapper
@@ -29,7 +23,9 @@ export default async function Page() {
       <AbsensiManager
         currentUserId={session.user.id}
         initialClockStatus={clockStatus}
-        canManageConfig={canManageConfig}
+        canManageConfig={Boolean(access?.canManageLegacyAbsensiConfig)}
+        canManageAttendanceGroups={Boolean(access?.canManageAttendanceGroups)}
+        canViewAllReport={Boolean(access?.canViewAllAttendanceReport)}
       />
     </PageWrapper>
   );

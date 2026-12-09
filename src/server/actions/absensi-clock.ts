@@ -3,19 +3,42 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { db } from "@/server/db";
-import { absensiConfig, absensiKaryawan, absensiLocations } from "@/server/db/schema";
+import { db, type DB, type DBTransaction } from "@/server/db";
+import {
+  absensiConfig,
+  absensiKaryawan,
+  absensiLocations,
+  users,
+  type AttendanceMode,
+  type AttendanceScheduleState,
+  type AttendanceSnapshotLocation,
+} from "@/server/db/schema";
 import {
   getCurrentUserAccess,
   requireSession,
 } from "@/server/actions/auth";
+import { revalidateDashboardTag } from "@/server/actions/statistics";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { writeAuditLog } from "@/server/lib/audit";
-import { getTodayIsoInJakarta } from "@/lib/utils";
+import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
 import {
   calculateLateMinutes,
+  calculateLateMinutesFromInstant,
+  evaluateGeofencePoints,
   getShiftForJakartaDate,
-  haversineDistanceMeters,
 } from "@/lib/absensi-utils";
+import {
+  acquireAttendanceDayLock,
+  ensureAttendanceDaySnapshot,
+  resolveAttendanceSchedule,
+  type ResolvedAttendanceSchedule,
+} from "@/server/lib/attendance-schedule";
+import {
+  resolveEffectiveAttendance,
+  type AttendanceConflictReason,
+  type AttendanceEvidenceSource,
+  type EffectiveAttendanceDay,
+} from "@/server/lib/attendance-effective";
 
 export type AbsensiLocationItem = {
   id: number;
@@ -84,10 +107,12 @@ const clockOutSchema = z.object({
   catatan: z.string().trim().max(300).optional(),
 });
 
-export async function getAbsensiConfig(): Promise<AbsensiConfigData> {
+export async function getAbsensiConfig(
+  executor: DB | DBTransaction = db,
+): Promise<AbsensiConfigData> {
   const [[row], locationRows] = await Promise.all([
-    db.select().from(absensiConfig).limit(1),
-    db.select().from(absensiLocations).orderBy(asc(absensiLocations.id)),
+    executor.select().from(absensiConfig).limit(1),
+    executor.select().from(absensiLocations).orderBy(asc(absensiLocations.id)),
   ]);
 
   const locations: AbsensiLocationItem[] = locationRows.map((loc) => ({
@@ -207,12 +232,12 @@ export async function deleteAbsensiLocation(id: number) {
   return { ok: true as const };
 }
 
-function evaluateAbsensiLocations(
+function evaluateLegacyLocations(
   latitude: number,
   longitude: number,
   config: AbsensiConfigData,
 ) {
-  const allPoints = [
+  const points = [
     {
       namaLokasi: config.namaLokasi,
       lat: config.officeLat,
@@ -228,16 +253,25 @@ function evaluateAbsensiLocations(
         radiusMeter: loc.radiusMeter,
       })),
   ];
+  return evaluateGeofencePoints(latitude, longitude, points);
+}
 
-  const evaluated = allPoints.map((pt) => {
-    const distance = haversineDistanceMeters(latitude, longitude, pt.lat, pt.lng);
-    return { ...pt, distance, withinRadius: distance <= pt.radiusMeter };
-  });
-
-  evaluated.sort((a, b) => a.distance - b.distance);
-  const matched = evaluated.find((e) => e.withinRadius) ?? null;
-  const nearest = evaluated[0]!;
-  return { matched, nearest };
+function evaluateSnapshotLocations(
+  latitude: number,
+  longitude: number,
+  locations: readonly AttendanceSnapshotLocation[],
+) {
+  return evaluateGeofencePoints(
+    latitude,
+    longitude,
+    locations.map((loc) => ({
+      locationId: loc.locationId,
+      namaLokasi: loc.label,
+      lat: loc.lat,
+      lng: loc.lng,
+      radiusMeter: loc.radiusMeter,
+    })),
+  );
 }
 
 export async function updateAbsensiConfig(
@@ -296,6 +330,26 @@ export async function updateAbsensiConfig(
   return { ok: true as const };
 }
 
+export type ManagedClockMeta = {
+  isManaged: boolean;
+  workDate: string;
+  calendarDate: string;
+  scheduleState: AttendanceScheduleState;
+  groupName: string | null;
+  shiftName: string | null;
+  endDayOffset: 0 | 1;
+  allowedModes: AttendanceMode[];
+  requireWfoGps: boolean;
+  locations: AttendanceSnapshotLocation[];
+  holidayLabel: string | null;
+  checkInSource: AttendanceEvidenceSource | null;
+  checkOutSource: AttendanceEvidenceSource | null;
+  conflictReason: AttendanceConflictReason | null;
+  canClockIn: boolean;
+  canClockOut: boolean;
+  blockReason: string | null;
+};
+
 export type TodayClockStatus = {
   tanggal: string;
   shift: {
@@ -316,46 +370,485 @@ export type TodayClockStatus = {
     jarakPulangMeter: number | null;
     catatan: string | null;
   } | null;
+  managed?: ManagedClockMeta;
 };
+
+type LegacyArkaRow = typeof absensiKaryawan.$inferSelect;
+
+interface ActiveClockResolution {
+  workDate: string;
+  calendarDate: string;
+  schedule: ResolvedAttendanceSchedule;
+  effective: EffectiveAttendanceDay | null;
+  legacyArkaRow: LegacyArkaRow | null;
+  isClosingOpenLegacyCutover: boolean;
+}
+
+async function getLegacyArkaRow(
+  userId: string,
+  workDate: string,
+  executor: DB | DBTransaction,
+): Promise<LegacyArkaRow | null> {
+  const [row] = await executor
+    .select()
+    .from(absensiKaryawan)
+    .where(
+      and(
+        eq(absensiKaryawan.userId, userId),
+        eq(absensiKaryawan.tanggal, workDate),
+        eq(absensiKaryawan.sumber, "arka"),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+/**
+ * Memilih work date aktif untuk clock-in / clock-out sesuai kontrak ARCHITECTURE.md & D-05:
+ * 1. Prioritaskan clock-out untuk shift malam managed sebelumnya yang masih terbuka dalam window `+8 jam`.
+ * 2. Jika pengguna belum managed hari ini (`todaySchedule.state === "legacy"`, termasuk rollout `off`
+ *    atau di luar allowlist pilot), gunakan jalur legacy existing pada tanggal Jakarta hari ini
+ *    (hanya memeriksa record `sumber = 'arka'`, tanpa memprioritaskan baris kemarin maupun catatan manual).
+ * 3. Jika pengguna sudah masuk cohort managed hari ini (`todaySchedule.state !== "legacy"`),
+ *    izinkan penutupan row ARKA legacy tanpa snapshot yang masih terbuka saat cutover
+ *    (baik dari kemarin < 24 jam maupun dari hari ini sebelum cutover).
+ * 4. Bila beberapa window clock-in managed cocok (`[start-4j, end)`), pilih `startsAt` terbaru yang
+ *    sudah mulai; jika belum ada yang mulai, pilih `startsAt` terdekat.
+ * 5. Default ke tanggal kalender Jakarta hari ini.
+ */
+async function resolveActiveClockContext(
+  userId: string,
+  now: Date,
+  executor: DB | DBTransaction,
+): Promise<ActiveClockResolution> {
+  const todayWib = getTodayIsoInJakarta(now);
+  const yesterdayWib = addDaysToIsoDate(todayWib, -1);
+  const tomorrowWib = addDaysToIsoDate(todayWib, 1);
+
+  const [yesterdaySchedule, todaySchedule, tomorrowSchedule] =
+    await Promise.all([
+      resolveAttendanceSchedule(userId, yesterdayWib, { now, executor }),
+      resolveAttendanceSchedule(userId, todayWib, { now, executor }),
+      resolveAttendanceSchedule(userId, tomorrowWib, { now, executor }),
+    ]);
+
+  // 1. Shift malam managed kemarin yang masih terbuka dalam window +8 jam
+  if (
+    yesterdaySchedule.state === "scheduled" &&
+    yesterdaySchedule.clockOutWindowEnd &&
+    now.getTime() <= yesterdaySchedule.clockOutWindowEnd.getTime()
+  ) {
+    const yesterdayEffective = await resolveEffectiveAttendance(
+      userId,
+      yesterdayWib,
+      { now, executor, schedule: yesterdaySchedule },
+    );
+    if (yesterdayEffective.checkIn.at && !yesterdayEffective.checkOut.at) {
+      return {
+        workDate: yesterdayWib,
+        calendarDate: todayWib,
+        schedule: yesterdaySchedule,
+        effective: yesterdayEffective,
+        legacyArkaRow: null,
+        isClosingOpenLegacyCutover: false,
+      };
+    }
+  }
+
+  // 2. Pengguna BELUM managed hari kalender ini (`todaySchedule.state === "legacy"`):
+  //    - Prioritaskan penutupan baris ARKA legacy hari ini jika masih terbuka (belum clock-out).
+  //    - F2-REV-07: Jika tidak ada baris legacy hari ini yang terbuka DAN besok adalah shift managed
+  //      pertama yang window clock-in-nya sudah terbuka malam ini (mis. shift 00:00 WIB besok dibuka
+  //      sejak 20:00 WIB malam ini), pilih `tomorrowWib` (managed) agar clock-in masuk ke workDate yang benar!
+  //    - Selain itu pertahankan jalur legacy existing penuh pada `todayWib`.
+  if (todaySchedule.state === "legacy") {
+    const legacyArkaRow = await getLegacyArkaRow(userId, todayWib, executor);
+    const hasOpenTodayLegacy = Boolean(
+      legacyArkaRow &&
+        !legacyArkaRow.attendanceSnapshotId &&
+        legacyArkaRow.jamMasuk &&
+        !legacyArkaRow.jamPulang,
+    );
+
+    if (
+      !hasOpenTodayLegacy &&
+      tomorrowSchedule.state === "scheduled" &&
+      tomorrowSchedule.clockInWindowStart &&
+      tomorrowSchedule.clockInWindowEnd &&
+      now.getTime() >= tomorrowSchedule.clockInWindowStart.getTime() &&
+      now.getTime() < tomorrowSchedule.clockInWindowEnd.getTime()
+    ) {
+      const tomorrowEffective = await resolveEffectiveAttendance(
+        userId,
+        tomorrowWib,
+        { now, executor, schedule: tomorrowSchedule },
+      );
+      return {
+        workDate: tomorrowWib,
+        calendarDate: todayWib,
+        schedule: tomorrowSchedule,
+        effective: tomorrowEffective,
+        legacyArkaRow: null,
+        isClosingOpenLegacyCutover: false,
+      };
+    }
+
+    return {
+      workDate: todayWib,
+      calendarDate: todayWib,
+      schedule: todaySchedule,
+      effective: null,
+      legacyArkaRow,
+      isClosingOpenLegacyCutover: false,
+    };
+  }
+
+  // 3. Pengguna SUDAH managed hari ini -> cek cutover row ARKA legacy terbuka tanpa snapshot
+  const todayArka = await getLegacyArkaRow(userId, todayWib, executor);
+
+  if (yesterdaySchedule.state === "legacy" && !todayArka?.jamMasuk) {
+    const yesterdayLegacyArka = await getLegacyArkaRow(
+      userId,
+      yesterdayWib,
+      executor,
+    );
+    if (
+      yesterdayLegacyArka &&
+      !yesterdayLegacyArka.attendanceSnapshotId &&
+      yesterdayLegacyArka.jamMasuk &&
+      !yesterdayLegacyArka.jamPulang &&
+      now.getTime() - yesterdayLegacyArka.jamMasuk.getTime() <=
+        24 * 60 * 60 * 1000
+    ) {
+      return {
+        workDate: yesterdayWib,
+        calendarDate: todayWib,
+        schedule: yesterdaySchedule,
+        effective: null,
+        legacyArkaRow: yesterdayLegacyArka,
+        isClosingOpenLegacyCutover: true,
+      };
+    }
+  }
+
+  if (
+    todayArka &&
+    !todayArka.attendanceSnapshotId &&
+    todayArka.jamMasuk &&
+    !todayArka.jamPulang
+  ) {
+    return {
+      workDate: todayWib,
+      calendarDate: todayWib,
+      schedule: todaySchedule,
+      effective: null,
+      legacyArkaRow: todayArka,
+      isClosingOpenLegacyCutover: true,
+    };
+  }
+
+  // 4. Evaluasi efektif hari ini untuk cohort managed
+  const todayEffective = await resolveEffectiveAttendance(userId, todayWib, {
+    now,
+    executor,
+    schedule: todaySchedule,
+  });
+
+  if (
+    todayEffective.checkIn.at &&
+    !todayEffective.checkOut.at &&
+    todaySchedule.state === "scheduled"
+  ) {
+    return {
+      workDate: todayWib,
+      calendarDate: todayWib,
+      schedule: todaySchedule,
+      effective: todayEffective,
+      legacyArkaRow: null,
+      isClosingOpenLegacyCutover: false,
+    };
+  }
+
+  // 5. Evaluasi kandidat window clock-in `[shiftStart - 4 jam, shiftEnd)` pada yesterday/today/tomorrow
+  const candidates = [yesterdaySchedule, todaySchedule, tomorrowSchedule].filter(
+    (s) =>
+      s.state === "scheduled" &&
+      s.startsAt !== null &&
+      s.clockInWindowStart !== null &&
+      s.clockInWindowEnd !== null &&
+      now.getTime() >= s.clockInWindowStart.getTime() &&
+      now.getTime() < s.clockInWindowEnd.getTime(),
+  );
+
+  if (candidates.length > 0) {
+    const started = candidates
+      .filter((c) => c.startsAt!.getTime() <= now.getTime())
+      .sort((a, b) => b.startsAt!.getTime() - a.startsAt!.getTime());
+    const chosen =
+      started[0] ??
+      candidates.sort((a, b) => a.startsAt!.getTime() - b.startsAt!.getTime())[0]!;
+
+    const chosenEffective =
+      chosen.workDate === todayWib
+        ? todayEffective
+        : await resolveEffectiveAttendance(userId, chosen.workDate, {
+            now,
+            executor,
+            schedule: chosen,
+          });
+
+    return {
+      workDate: chosen.workDate,
+      calendarDate: todayWib,
+      schedule: chosen,
+      effective: chosenEffective,
+      legacyArkaRow: null,
+      isClosingOpenLegacyCutover: false,
+    };
+  }
+
+  return {
+    workDate: todayWib,
+    calendarDate: todayWib,
+    schedule: todaySchedule,
+    effective: todayEffective,
+    legacyArkaRow: null,
+    isClosingOpenLegacyCutover: false,
+  };
+}
+
+function getManagedBlockReason(
+  schedule: ResolvedAttendanceSchedule,
+  effective: EffectiveAttendanceDay | null,
+  legacyArkaRow: LegacyArkaRow | null,
+  now: Date,
+  isClosingOpenLegacyCutover: boolean,
+): { canClockIn: boolean; canClockOut: boolean; blockReason: string | null } {
+  if (isClosingOpenLegacyCutover) {
+    return { canClockIn: false, canClockOut: true, blockReason: null };
+  }
+
+  if (schedule.state === "legacy") {
+    return {
+      canClockIn: !legacyArkaRow?.jamMasuk,
+      canClockOut: Boolean(legacyArkaRow?.jamMasuk && !legacyArkaRow?.jamPulang),
+      blockReason: null,
+    };
+  }
+
+  const hasCheckIn = Boolean(effective?.checkIn.at);
+  const hasCheckOut = Boolean(effective?.checkOut.at);
+
+  if (schedule.state === "off") {
+    return {
+      canClockIn: false,
+      canClockOut: false,
+      blockReason: "Hari ini tidak dijadwalkan bekerja (Off).",
+    };
+  }
+  if (schedule.state === "holiday") {
+    return {
+      canClockIn: false,
+      canClockOut: false,
+      blockReason: schedule.holidayLabel
+        ? `Hari libur: ${schedule.holidayLabel}.`
+        : "Hari ini merupakan hari libur.",
+    };
+  }
+  if (schedule.state === "unresolved_roster") {
+    return {
+      canClockIn: false,
+      canClockOut: false,
+      blockReason:
+        "Roster belum diterbitkan untuk tanggal ini. Hubungi pengelola absensi.",
+    };
+  }
+
+  // state === "scheduled"
+  if (hasCheckIn && hasCheckOut) {
+    return { canClockIn: false, canClockOut: false, blockReason: null };
+  }
+
+  if (!hasCheckIn) {
+    if (
+      schedule.clockInWindowStart &&
+      now.getTime() < schedule.clockInWindowStart.getTime()
+    ) {
+      return {
+        canClockIn: false,
+        canClockOut: false,
+        blockReason: `Window Clock In dibuka 4 jam sebelum shift (${schedule.startTime} WIB).`,
+      };
+    }
+    if (
+      schedule.clockInWindowEnd &&
+      now.getTime() >= schedule.clockInWindowEnd.getTime()
+    ) {
+      return {
+        canClockIn: false,
+        canClockOut: false,
+        blockReason: "Window Clock In untuk shift hari ini telah berakhir.",
+      };
+    }
+    return { canClockIn: true, canClockOut: false, blockReason: null };
+  }
+
+  // Sudah check-in, belum check-out
+  if (
+    schedule.clockOutWindowEnd &&
+    now.getTime() > schedule.clockOutWindowEnd.getTime()
+  ) {
+    return {
+      canClockIn: false,
+      canClockOut: false,
+      blockReason:
+        "Window Clock Out (+8 jam setelah akhir shift) telah berakhir.",
+    };
+  }
+
+  return { canClockIn: false, canClockOut: true, blockReason: null };
+}
 
 export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
   const session = await requireSession();
-  const today = getTodayIsoInJakarta();
-  const [config, rows] = await Promise.all([
+  const now = new Date();
+
+  const [config, ctx] = await Promise.all([
     getAbsensiConfig(),
-    db
-      .select()
-      .from(absensiKaryawan)
-      .where(
-        and(
-          eq(absensiKaryawan.userId, session.user.id),
-          eq(absensiKaryawan.tanggal, today),
-          inArray(absensiKaryawan.sumber, ["arka", "manual", "dingtalk"]),
-        ),
-      )
-      .limit(1),
+    resolveActiveClockContext(session.user.id, now, db),
   ]);
 
-  const shift = getShiftForJakartaDate(today, config);
-  const rec = rows[0] ?? null;
+  const {
+    schedule,
+    effective,
+    legacyArkaRow,
+    workDate,
+    calendarDate,
+    isClosingOpenLegacyCutover,
+  } = ctx;
+  const isManaged = schedule.state !== "legacy";
+  const legacyShift = getShiftForJakartaDate(workDate, config);
+
+  const shift =
+    isManaged &&
+    !isClosingOpenLegacyCutover &&
+    schedule.state === "scheduled" &&
+    schedule.startTime &&
+    schedule.endTime
+      ? {
+          isWeekend: legacyShift.isWeekend,
+          label: schedule.shiftName ?? "Terjadwal",
+          jamMasuk: schedule.startTime,
+          jamPulang: schedule.endTime,
+        }
+      : isManaged && !isClosingOpenLegacyCutover
+        ? {
+            isWeekend: legacyShift.isWeekend,
+            label:
+              schedule.state === "holiday"
+                ? "Libur"
+                : schedule.state === "unresolved_roster"
+                  ? "Roster belum diterbitkan"
+                  : "Tidak dijadwalkan",
+            jamMasuk: "—",
+            jamPulang: "—",
+          }
+        : legacyShift;
+
+  const guard = getManagedBlockReason(
+    schedule,
+    effective,
+    legacyArkaRow,
+    now,
+    isClosingOpenLegacyCutover,
+  );
+
+  let record: TodayClockStatus["record"] = null;
+  if (schedule.state === "legacy" || isClosingOpenLegacyCutover) {
+    if (legacyArkaRow) {
+      record = {
+        id: legacyArkaRow.id,
+        jamMasuk: legacyArkaRow.jamMasuk
+          ? legacyArkaRow.jamMasuk.toISOString()
+          : null,
+        jamPulang: legacyArkaRow.jamPulang
+          ? legacyArkaRow.jamPulang.toISOString()
+          : null,
+        status: legacyArkaRow.status,
+        modeKerja: legacyArkaRow.modeKerja,
+        keterlambatanMenit: legacyArkaRow.keterlambatanMenit ?? 0,
+        jarakMasukMeter: legacyArkaRow.jarakMasukMeter,
+        jarakPulangMeter: legacyArkaRow.jarakPulangMeter,
+        catatan: legacyArkaRow.catatan,
+      };
+    }
+  } else if (
+    effective &&
+    (effective.checkIn.at || effective.checkOut.at || effective.arkaRecordId)
+  ) {
+    record = {
+      id:
+        effective.arkaRecordId ??
+        effective.checkIn.evidenceId ??
+        effective.checkOut.evidenceId ??
+        "effective",
+      jamMasuk: effective.checkIn.at ? effective.checkIn.at.toISOString() : null,
+      jamPulang: effective.checkOut.at
+        ? effective.checkOut.at.toISOString()
+        : null,
+      status: effective.status ?? "hadir",
+      modeKerja: effective.modeKerja,
+      keterlambatanMenit: effective.lateMinutes,
+      jarakMasukMeter: effective.jarakMasukMeter,
+      jarakPulangMeter: effective.jarakPulangMeter,
+      catatan: effective.catatan,
+    };
+  }
 
   return {
-    tanggal: today,
+    tanggal: workDate,
     shift,
     config,
-    record: rec
-      ? {
-          id: rec.id,
-          jamMasuk: rec.jamMasuk ? rec.jamMasuk.toISOString() : null,
-          jamPulang: rec.jamPulang ? rec.jamPulang.toISOString() : null,
-          status: rec.status,
-          modeKerja: rec.modeKerja,
-          keterlambatanMenit: rec.keterlambatanMenit ?? 0,
-          jarakMasukMeter: rec.jarakMasukMeter ?? null,
-          jarakPulangMeter: rec.jarakPulangMeter ?? null,
-          catatan: rec.catatan ?? null,
-        }
-      : null,
+    record,
+    managed: {
+      isManaged,
+      workDate,
+      calendarDate,
+      scheduleState: schedule.state,
+      groupName: schedule.groupName,
+      shiftName: schedule.shiftName,
+      endDayOffset: schedule.endDayOffset ?? 0,
+      allowedModes:
+        isManaged && !isClosingOpenLegacyCutover
+          ? schedule.allowedModes
+          : ["wfo", "wfh", "dinas_luar"],
+      requireWfoGps:
+        isManaged && !isClosingOpenLegacyCutover
+          ? schedule.requireWfoGps
+          : config.wajibGpsWfo,
+      locations:
+        isManaged && !isClosingOpenLegacyCutover ? schedule.locations : [],
+      holidayLabel: schedule.holidayLabel,
+      checkInSource:
+        schedule.state === "legacy" || isClosingOpenLegacyCutover
+          ? legacyArkaRow?.jamMasuk
+            ? "arka"
+            : null
+          : (effective?.checkIn.source ?? null),
+      checkOutSource:
+        schedule.state === "legacy" || isClosingOpenLegacyCutover
+          ? legacyArkaRow?.jamPulang
+            ? "arka"
+            : null
+          : (effective?.checkOut.source ?? null),
+      conflictReason:
+        schedule.state === "legacy" || isClosingOpenLegacyCutover
+          ? null
+          : (effective?.conflictReason ?? null),
+      canClockIn: guard.canClockIn,
+      canClockOut: guard.canClockOut,
+      blockReason: guard.blockReason,
+    },
   };
 }
 
@@ -370,140 +863,352 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
   }
 
   const { modeKerja, latitude, longitude, catatan } = parsed.data;
-  const today = getTodayIsoInJakarta();
-  const config = await getAbsensiConfig();
-
-  // Cek apakah sudah clock-in hari ini
-  const [existing] = await db
-    .select()
-    .from(absensiKaryawan)
-    .where(
-      and(
-        eq(absensiKaryawan.userId, session.user.id),
-        eq(absensiKaryawan.tanggal, today),
-        eq(absensiKaryawan.sumber, "arka"),
-      ),
-    )
-    .limit(1);
-
-  if (existing?.jamMasuk) {
-    return {
-      ok: false as const,
-      error: "Anda sudah melakukan Clock In hari ini.",
-    };
-  }
-
-  // Validasi catatan untuk WFH / Dinas Luar
-  if ((modeKerja === "wfh" || modeKerja === "dinas_luar") && (!catatan || catatan.length < 3)) {
-    return {
-      ok: false as const,
-      error: `Catatan wajib diisi untuk mode ${modeKerja === "wfh" ? "WFH" : "Dinas Luar"}.`,
-    };
-  }
-
-  // Hitung jarak GPS terhadap semua titik lokasi aktif (kantor utama + lokasi tambahan)
+  const now = new Date();
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
-  const locationEval = hasCoords
-    ? evaluateAbsensiLocations(latitude, longitude, config)
-    : null;
-  const jarakMeter = locationEval
-    ? (locationEval.matched?.distance ?? locationEval.nearest.distance)
-    : null;
 
-  // Validasi GPS radius untuk WFO
-  if (modeKerja === "wfo" && config.wajibGpsWfo) {
-    if (!hasCoords || !locationEval) {
+  const txResult = await db.transaction(async (tx) => {
+    const [userRow] = await tx
+      .select({ id: users.id, isActive: users.isActive })
+      .from(users)
+      .where(eq(users.id, session.user.id))
+      .limit(1);
+
+    if (!userRow || !userRow.isActive) {
+      return {
+        ok: false as const,
+        error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock In.",
+      };
+    }
+
+    const ctx = await resolveActiveClockContext(session.user.id, now, tx);
+    if (ctx.isClosingOpenLegacyCutover) {
       return {
         ok: false as const,
         error:
-          "Lokasi GPS wajib diaktifkan untuk Clock In WFO. Izinkan akses lokasi di browser Anda.",
+          "Anda masih memiliki Clock In legacy yang terbuka. Lakukan Clock Out terlebih dahulu.",
       };
     }
-    if (!locationEval.matched) {
+
+    const targetWorkDate = ctx.workDate;
+
+    // Lock hari kerja sebelum cek dedup, snapshot, dan write atomik
+    await acquireAttendanceDayLock(tx, session.user.id, targetWorkDate);
+
+    // Re-evaluate jadwal di bawah lock
+    const schedule = await resolveAttendanceSchedule(
+      session.user.id,
+      targetWorkDate,
+      { now, executor: tx },
+    );
+
+    if (
+      (modeKerja === "wfh" || modeKerja === "dinas_luar") &&
+      (!catatan || catatan.length < 3)
+    ) {
       return {
         ok: false as const,
-        error: `Anda berada ${locationEval.nearest.distance} meter dari lokasi terdekat (${locationEval.nearest.namaLokasi}, maksimal ${locationEval.nearest.radiusMeter} meter). Gunakan mode WFH atau Dinas Luar jika sedang di luar kantor.`,
+        error: `Catatan wajib diisi untuk mode ${modeKerja === "wfh" ? "WFH" : "Dinas Luar"}.`,
       };
     }
-  }
 
-  const now = new Date();
-  const shift = getShiftForJakartaDate(today, config);
-  const keterlambatanMenit = calculateLateMinutes(
-    now,
-    today,
-    shift.jamMasuk,
-    config.toleransiTerlambatMenit,
-  );
+    // ── Cabang MANAGED COHORT ──────────────────────────────────────────────
+    if (schedule.state !== "legacy") {
+      const effective = await resolveEffectiveAttendance(
+        session.user.id,
+        targetWorkDate,
+        { now, executor: tx, schedule },
+      );
 
-  const status =
-    modeKerja === "dinas_luar"
-      ? "dinas_luar"
-      : keterlambatanMenit > 0
-        ? "terlambat"
-        : "hadir";
+      if (effective.checkIn.at) {
+        return {
+          ok: false as const,
+          error: "Anda sudah melakukan Clock In untuk hari kerja ini.",
+        };
+      }
+      if (schedule.state !== "scheduled") {
+        const msg =
+          schedule.state === "holiday"
+            ? schedule.holidayLabel
+              ? `Tidak dapat Clock In karena hari libur (${schedule.holidayLabel}).`
+              : "Tidak dapat Clock In pada hari libur."
+            : schedule.state === "unresolved_roster"
+              ? "Roster belum diterbitkan untuk tanggal ini. Hubungi pengelola absensi."
+              : "Hari ini tidak dijadwalkan bekerja (Off).";
+        return { ok: false as const, error: msg };
+      }
 
-  const id = existing?.id ?? crypto.randomUUID();
-  if (existing) {
-    await db
-      .update(absensiKaryawan)
-      .set({
+      if (
+        schedule.clockInWindowStart &&
+        now.getTime() < schedule.clockInWindowStart.getTime()
+      ) {
+        return {
+          ok: false as const,
+          error: `Belum memasuki window Clock In (dibuka 4 jam sebelum shift ${schedule.startTime} WIB).`,
+        };
+      }
+      if (
+        schedule.clockInWindowEnd &&
+        now.getTime() >= schedule.clockInWindowEnd.getTime()
+      ) {
+        return {
+          ok: false as const,
+          error: "Window Clock In untuk shift ini sudah berakhir.",
+        };
+      }
+
+      if (!schedule.allowedModes.includes(modeKerja)) {
+        return {
+          ok: false as const,
+          error: `Mode ${modeKerja.toUpperCase().replace("_", " ")} tidak diizinkan pada grup absensi Anda.`,
+        };
+      }
+
+      const locationEval = hasCoords
+        ? evaluateSnapshotLocations(latitude, longitude, schedule.locations)
+        : null;
+      const jarakMeter = locationEval
+        ? (locationEval.matched?.distance ?? locationEval.nearest?.distance ?? null)
+        : null;
+
+      if (modeKerja === "wfo" && schedule.requireWfoGps) {
+        if (!hasCoords || !locationEval || !locationEval.nearest) {
+          return {
+            ok: false as const,
+            error:
+              "Lokasi GPS wajib diaktifkan untuk Clock In WFO. Izinkan akses lokasi di browser Anda.",
+          };
+        }
+        if (!locationEval.matched) {
+          return {
+            ok: false as const,
+            error: `Anda berada ${locationEval.nearest.distance} meter dari lokasi terdekat (${locationEval.nearest.namaLokasi}, maksimal ${locationEval.nearest.radiusMeter} meter).`,
+          };
+        }
+      }
+
+      // Ambil/kunci snapshot immutable hari kerja di bawah lock
+      const { snapshotId, schedule: lockedSchedule } =
+        await ensureAttendanceDaySnapshot(
+          session.user.id,
+          targetWorkDate,
+          tx,
+          now,
+        );
+
+      const keterlambatanMenit = lockedSchedule.startsAt
+        ? calculateLateMinutesFromInstant(
+            now,
+            lockedSchedule.startsAt,
+            lockedSchedule.lateToleranceMinutes,
+          )
+        : 0;
+      const status =
+        modeKerja === "dinas_luar"
+          ? "dinas_luar"
+          : keterlambatanMenit > 0
+            ? "terlambat"
+            : "hadir";
+
+      const [existingArka] = await tx
+        .select()
+        .from(absensiKaryawan)
+        .where(
+          and(
+            eq(absensiKaryawan.userId, session.user.id),
+            eq(absensiKaryawan.tanggal, targetWorkDate),
+            eq(absensiKaryawan.sumber, "arka"),
+          ),
+        )
+        .limit(1);
+
+      const id = existingArka?.id ?? crypto.randomUUID();
+      if (existingArka) {
+        await tx
+          .update(absensiKaryawan)
+          .set({
+            jamMasuk: now,
+            status,
+            modeKerja,
+            keterlambatanMenit,
+            latMasuk: hasCoords ? latitude : null,
+            lngMasuk: hasCoords ? longitude : null,
+            jarakMasukMeter: jarakMeter,
+            catatan: catatan || existingArka.catatan,
+            attendanceSnapshotId: snapshotId,
+            updatedAt: now,
+          })
+          .where(eq(absensiKaryawan.id, existingArka.id));
+      } else {
+        await tx.insert(absensiKaryawan).values({
+          id,
+          userId: session.user.id,
+          tanggal: targetWorkDate,
+          jamMasuk: now,
+          status,
+          modeKerja,
+          keterlambatanMenit,
+          sumber: "arka",
+          latMasuk: hasCoords ? latitude : null,
+          lngMasuk: hasCoords ? longitude : null,
+          jarakMasukMeter: jarakMeter,
+          catatan: catatan || null,
+          attendanceSnapshotId: snapshotId,
+          updatedAt: now,
+        });
+      }
+
+      await writeAuditLog(
+        {
+          userId: session.user.id,
+          aksi: "ABSENSI_CLOCK_IN",
+          entitasType: "absensi_karyawan",
+          entitasId: id,
+          detail: {
+            workDate: targetWorkDate,
+            snapshotId,
+            modeKerja,
+            status,
+            keterlambatanMenit,
+            jarakMeter,
+          },
+        },
+        tx,
+      );
+
+      return {
+        ok: true as const,
+        data: {
+          id,
+          workDate: targetWorkDate,
+          jamMasuk: now.toISOString(),
+          status,
+          keterlambatanMenit,
+          jarakMeter,
+        },
+      };
+    }
+
+    // ── Cabang LEGACY ──────────────────────────────────────────────────────
+    const existing = await getLegacyArkaRow(
+      session.user.id,
+      targetWorkDate,
+      tx,
+    );
+    if (existing?.jamMasuk) {
+      return {
+        ok: false as const,
+        error: "Anda sudah melakukan Clock In hari ini.",
+      };
+    }
+
+    const config = await getAbsensiConfig(tx);
+    const locationEval = hasCoords
+      ? evaluateLegacyLocations(latitude, longitude, config)
+      : null;
+    const jarakMeter = locationEval
+      ? (locationEval.matched?.distance ?? locationEval.nearest?.distance ?? null)
+      : null;
+
+    if (modeKerja === "wfo" && config.wajibGpsWfo) {
+      if (!hasCoords || !locationEval || !locationEval.nearest) {
+        return {
+          ok: false as const,
+          error:
+            "Lokasi GPS wajib diaktifkan untuk Clock In WFO. Izinkan akses lokasi di browser Anda.",
+        };
+      }
+      if (!locationEval.matched) {
+        return {
+          ok: false as const,
+          error: `Anda berada ${locationEval.nearest.distance} meter dari lokasi terdekat (${locationEval.nearest.namaLokasi}, maksimal ${locationEval.nearest.radiusMeter} meter). Gunakan mode WFH atau Dinas Luar jika sedang di luar kantor.`,
+        };
+      }
+    }
+
+    const shift = getShiftForJakartaDate(targetWorkDate, config);
+    const keterlambatanMenit = calculateLateMinutes(
+      now,
+      targetWorkDate,
+      shift.jamMasuk,
+      config.toleransiTerlambatMenit,
+    );
+    const status =
+      modeKerja === "dinas_luar"
+        ? "dinas_luar"
+        : keterlambatanMenit > 0
+          ? "terlambat"
+          : "hadir";
+
+    const id = existing?.id ?? crypto.randomUUID();
+    if (existing) {
+      await tx
+        .update(absensiKaryawan)
+        .set({
+          jamMasuk: now,
+          status,
+          modeKerja,
+          keterlambatanMenit,
+          latMasuk: hasCoords ? latitude : null,
+          lngMasuk: hasCoords ? longitude : null,
+          jarakMasukMeter: jarakMeter,
+          catatan: catatan || existing.catatan,
+          updatedAt: now,
+        })
+        .where(eq(absensiKaryawan.id, existing.id));
+    } else {
+      await tx.insert(absensiKaryawan).values({
+        id,
+        userId: session.user.id,
+        tanggal: targetWorkDate,
         jamMasuk: now,
         status,
         modeKerja,
         keterlambatanMenit,
+        sumber: "arka",
         latMasuk: hasCoords ? latitude : null,
         lngMasuk: hasCoords ? longitude : null,
         jarakMasukMeter: jarakMeter,
-        catatan: catatan || existing.catatan,
+        catatan: catatan || null,
         updatedAt: now,
-      })
-      .where(eq(absensiKaryawan.id, existing.id));
-  } else {
-    await db.insert(absensiKaryawan).values({
-      id,
-      userId: session.user.id,
-      tanggal: today,
-      jamMasuk: now,
-      status,
-      modeKerja,
-      keterlambatanMenit,
-      sumber: "arka",
-      latMasuk: hasCoords ? latitude : null,
-      lngMasuk: hasCoords ? longitude : null,
-      jarakMasukMeter: jarakMeter,
-      catatan: catatan || null,
-      updatedAt: now,
-    });
-  }
+      });
+    }
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "ABSENSI_CLOCK_IN",
-    entitasType: "absensi_karyawan",
-    entitasId: id,
-    detail: {
-      tanggal: today,
-      modeKerja,
-      status,
-      keterlambatanMenit,
-      jarakMeter,
-    },
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "ABSENSI_CLOCK_IN",
+        entitasType: "absensi_karyawan",
+        entitasId: id,
+        detail: {
+          tanggal: targetWorkDate,
+          modeKerja,
+          status,
+          keterlambatanMenit,
+          jarakMeter,
+        },
+      },
+      tx,
+    );
+
+    return {
+      ok: true as const,
+      data: {
+        id,
+        workDate: targetWorkDate,
+        jamMasuk: now.toISOString(),
+        status,
+        keterlambatanMenit,
+        jarakMeter,
+      },
+    };
   });
+
+  if (!txResult.ok) return txResult;
 
   revalidatePath("/dashboard");
   revalidatePath("/absensi");
-
-  return {
-    ok: true as const,
-    data: {
-      id,
-      jamMasuk: now.toISOString(),
-      status,
-      keterlambatanMenit,
-      jarakMeter,
-    },
-  };
+  revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  return txResult;
 }
 
 export async function clockOut(input: z.infer<typeof clockOutSchema>) {
@@ -517,95 +1222,290 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
   }
 
   const { latitude, longitude, catatan } = parsed.data;
-  const today = getTodayIsoInJakarta();
-  const config = await getAbsensiConfig();
-
-  const [existing] = await db
-    .select()
-    .from(absensiKaryawan)
-    .where(
-      and(
-        eq(absensiKaryawan.userId, session.user.id),
-        eq(absensiKaryawan.tanggal, today),
-        eq(absensiKaryawan.sumber, "arka"),
-      ),
-    )
-    .limit(1);
-
-  if (!existing || !existing.jamMasuk) {
-    return {
-      ok: false as const,
-      error: "Anda belum melakukan Clock In hari ini.",
-    };
-  }
-
-  if (existing.jamPulang) {
-    return {
-      ok: false as const,
-      error: "Anda sudah melakukan Clock Out hari ini.",
-    };
-  }
-
-  const hasCoords = typeof latitude === "number" && typeof longitude === "number";
-  const locationEval = hasCoords
-    ? evaluateAbsensiLocations(latitude, longitude, config)
-    : null;
-  const jarakMeter = locationEval
-    ? (locationEval.matched?.distance ?? locationEval.nearest.distance)
-    : null;
-
-  // WFO may clock out at any active attendance location.
-  if (existing.modeKerja === "wfo" && config.wajibGpsWfo) {
-    if (!locationEval) {
-      return {
-        ok: false as const,
-        error: "Lokasi GPS wajib diaktifkan untuk Clock Out WFO.",
-      };
-    }
-    if (!locationEval.matched) {
-      return {
-        ok: false as const,
-        error: `Anda berada ${locationEval.nearest.distance} meter dari lokasi terdekat (${locationEval.nearest.namaLokasi}, maksimal ${locationEval.nearest.radiusMeter} meter).`,
-      };
-    }
-  }
-
   const now = new Date();
-  const mergedCatatan = catatan
-    ? existing.catatan
-      ? `${existing.catatan} | Pulang: ${catatan}`
-      : `Pulang: ${catatan}`
-    : existing.catatan;
+  const hasCoords = typeof latitude === "number" && typeof longitude === "number";
 
-  await db
-    .update(absensiKaryawan)
-    .set({
-      jamPulang: now,
-      latPulang: hasCoords ? latitude : null,
-      lngPulang: hasCoords ? longitude : null,
-      jarakPulangMeter: jarakMeter,
-      catatan: mergedCatatan,
-      updatedAt: now,
-    })
-    .where(eq(absensiKaryawan.id, existing.id));
+  const txResult = await db.transaction(async (tx) => {
+    const [userRow] = await tx
+      .select({ id: users.id, isActive: users.isActive })
+      .from(users)
+      .where(eq(users.id, session.user.id))
+      .limit(1);
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "ABSENSI_CLOCK_OUT",
-    entitasType: "absensi_karyawan",
-    entitasId: existing.id,
-    detail: { tanggal: today, jarakMeter },
+    if (!userRow || !userRow.isActive) {
+      return {
+        ok: false as const,
+        error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock Out.",
+      };
+    }
+
+    const ctx = await resolveActiveClockContext(session.user.id, now, tx);
+    const targetWorkDate = ctx.workDate;
+
+    await acquireAttendanceDayLock(tx, session.user.id, targetWorkDate);
+
+    const schedule = await resolveAttendanceSchedule(
+      session.user.id,
+      targetWorkDate,
+      { now, executor: tx },
+    );
+
+    // ── Cabang MANAGED COHORT (bukan penutupan row legacy cutover) ─────────
+    if (schedule.state !== "legacy" && !ctx.isClosingOpenLegacyCutover) {
+      const effective = await resolveEffectiveAttendance(
+        session.user.id,
+        targetWorkDate,
+        { now, executor: tx, schedule },
+      );
+
+      if (!effective.checkIn.at) {
+        return {
+          ok: false as const,
+          error: "Anda belum melakukan Clock In untuk hari kerja ini.",
+        };
+      }
+      if (effective.checkOut.at) {
+        return {
+          ok: false as const,
+          error: "Anda sudah melakukan Clock Out untuk hari kerja ini.",
+        };
+      }
+      if (now.getTime() < effective.checkIn.at.getTime()) {
+        return {
+          ok: false as const,
+          error: "Waktu Clock Out tidak boleh mendahului waktu Clock In.",
+        };
+      }
+
+      const effectiveMode: AttendanceMode = effective.modeKerja ?? "wfo";
+
+      if (schedule.state !== "scheduled") {
+        return {
+          ok: false as const,
+          error: "Jadwal kerja aktif tidak tersedia untuk Clock Out.",
+        };
+      }
+      if (
+        schedule.clockOutWindowEnd &&
+        now.getTime() > schedule.clockOutWindowEnd.getTime()
+      ) {
+        return {
+          ok: false as const,
+          error:
+            "Window Clock Out (+8 jam setelah akhir shift) telah berakhir.",
+        };
+      }
+
+      const locationEval = hasCoords
+        ? evaluateSnapshotLocations(latitude, longitude, schedule.locations)
+        : null;
+      const jarakMeter = locationEval
+        ? (locationEval.matched?.distance ?? locationEval.nearest?.distance ?? null)
+        : null;
+
+      if (effectiveMode === "wfo" && schedule.requireWfoGps) {
+        if (!hasCoords || !locationEval || !locationEval.nearest) {
+          return {
+            ok: false as const,
+            error: "Lokasi GPS wajib diaktifkan untuk Clock Out WFO.",
+          };
+        }
+        if (!locationEval.matched) {
+          return {
+            ok: false as const,
+            error: `Anda berada ${locationEval.nearest.distance} meter dari lokasi terdekat (${locationEval.nearest.namaLokasi}, maksimal ${locationEval.nearest.radiusMeter} meter).`,
+          };
+        }
+      }
+
+      const { snapshotId } = await ensureAttendanceDaySnapshot(
+        session.user.id,
+        targetWorkDate,
+        tx,
+        now,
+      );
+
+      const [existingArka] = await tx
+        .select()
+        .from(absensiKaryawan)
+        .where(
+          and(
+            eq(absensiKaryawan.userId, session.user.id),
+            eq(absensiKaryawan.tanggal, targetWorkDate),
+            eq(absensiKaryawan.sumber, "arka"),
+          ),
+        )
+        .limit(1);
+
+      let recordId: string;
+      if (existingArka) {
+        const mergedCatatan = catatan
+          ? existingArka.catatan
+            ? `${existingArka.catatan} | Pulang: ${catatan}`
+            : `Pulang: ${catatan}`
+          : existingArka.catatan;
+        await tx
+          .update(absensiKaryawan)
+          .set({
+            jamPulang: now,
+            latPulang: hasCoords ? latitude : null,
+            lngPulang: hasCoords ? longitude : null,
+            jarakPulangMeter: jarakMeter,
+            catatan: mergedCatatan,
+            attendanceSnapshotId: existingArka.attendanceSnapshotId ?? snapshotId,
+            updatedAt: now,
+          })
+          .where(eq(absensiKaryawan.id, existingArka.id));
+        recordId = existingArka.id;
+      } else {
+        // Clock-out setelah masuk manual lokal: buat baris `sumber='arka'` hanya berisi jamPulang,
+        // tanpa menyalin atau menimpa jamMasuk sumber manual.
+        recordId = crypto.randomUUID();
+        const status =
+          effectiveMode === "dinas_luar"
+            ? "dinas_luar"
+            : effective.lateMinutes > 0
+              ? "terlambat"
+              : "hadir";
+        await tx.insert(absensiKaryawan).values({
+          id: recordId,
+          userId: session.user.id,
+          tanggal: targetWorkDate,
+          jamMasuk: null,
+          jamPulang: now,
+          status,
+          modeKerja: effectiveMode,
+          keterlambatanMenit: effective.lateMinutes,
+          sumber: "arka",
+          latPulang: hasCoords ? latitude : null,
+          lngPulang: hasCoords ? longitude : null,
+          jarakPulangMeter: jarakMeter,
+          catatan: catatan ? `Pulang: ${catatan}` : null,
+          attendanceSnapshotId: snapshotId,
+          updatedAt: now,
+        });
+      }
+
+      await writeAuditLog(
+        {
+          userId: session.user.id,
+          aksi: "ABSENSI_CLOCK_OUT",
+          entitasType: "absensi_karyawan",
+          entitasId: recordId,
+          detail: {
+            workDate: targetWorkDate,
+            snapshotId,
+            jarakMeter,
+            checkInSource: effective.checkIn.source,
+          },
+        },
+        tx,
+      );
+
+      return {
+        ok: true as const,
+        data: {
+          id: recordId,
+          workDate: targetWorkDate,
+          jamPulang: now.toISOString(),
+          jarakMeter,
+        },
+      };
+    }
+
+    // ── Cabang LEGACY (termasuk menutup row legacy terbuka saat cutover) ───
+    const existingArka = await getLegacyArkaRow(
+      session.user.id,
+      targetWorkDate,
+      tx,
+    );
+    if (!existingArka || !existingArka.jamMasuk) {
+      return {
+        ok: false as const,
+        error: "Anda belum melakukan Clock In hari ini.",
+      };
+    }
+    if (existingArka.jamPulang) {
+      return {
+        ok: false as const,
+        error: "Anda sudah melakukan Clock Out hari ini.",
+      };
+    }
+    if (now.getTime() < existingArka.jamMasuk.getTime()) {
+      return {
+        ok: false as const,
+        error: "Waktu Clock Out tidak boleh mendahului waktu Clock In.",
+      };
+    }
+
+    const effectiveMode: AttendanceMode = existingArka.modeKerja ?? "wfo";
+    const config = await getAbsensiConfig(tx);
+    const locationEval = hasCoords
+      ? evaluateLegacyLocations(latitude, longitude, config)
+      : null;
+    const jarakMeter = locationEval
+      ? (locationEval.matched?.distance ?? locationEval.nearest?.distance ?? null)
+      : null;
+
+    if (effectiveMode === "wfo" && config.wajibGpsWfo) {
+      if (!hasCoords || !locationEval || !locationEval.nearest) {
+        return {
+          ok: false as const,
+          error: "Lokasi GPS wajib diaktifkan untuk Clock Out WFO.",
+        };
+      }
+      if (!locationEval.matched) {
+        return {
+          ok: false as const,
+          error: `Anda berada ${locationEval.nearest.distance} meter dari lokasi terdekat (${locationEval.nearest.namaLokasi}, maksimal ${locationEval.nearest.radiusMeter} meter).`,
+        };
+      }
+    }
+
+    const mergedCatatan = catatan
+      ? existingArka.catatan
+        ? `${existingArka.catatan} | Pulang: ${catatan}`
+        : `Pulang: ${catatan}`
+      : existingArka.catatan;
+    await tx
+      .update(absensiKaryawan)
+      .set({
+        jamPulang: now,
+        latPulang: hasCoords ? latitude : null,
+        lngPulang: hasCoords ? longitude : null,
+        jarakPulangMeter: jarakMeter,
+        catatan: mergedCatatan,
+        updatedAt: now,
+      })
+      .where(eq(absensiKaryawan.id, existingArka.id));
+    const recordId = existingArka.id;
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "ABSENSI_CLOCK_OUT",
+        entitasType: "absensi_karyawan",
+        entitasId: recordId,
+        detail: { tanggal: targetWorkDate, jarakMeter },
+      },
+      tx,
+    );
+
+    return {
+      ok: true as const,
+      data: {
+        id: recordId,
+        workDate: targetWorkDate,
+        jamPulang: now.toISOString(),
+        jarakMeter,
+      },
+    };
   });
+
+  if (!txResult.ok) return txResult;
 
   revalidatePath("/dashboard");
   revalidatePath("/absensi");
-
-  return {
-    ok: true as const,
-    data: {
-      id: existing.id,
-      jamPulang: now.toISOString(),
-      jarakMeter,
-    },
-  };
+  revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  return txResult;
 }

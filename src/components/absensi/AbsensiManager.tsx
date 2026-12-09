@@ -1,22 +1,422 @@
 "use client";
 
-import { useState } from "react";
-import { Calendar, Clock, BarChart3 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { format, startOfMonth, endOfMonth } from "date-fns";
+import { id as idLocale } from "date-fns/locale";
+import {
+  AlertTriangle,
+  BarChart3,
+  Calendar,
+  CalendarDays,
+  Clock,
+  SlidersHorizontal,
+  UserCheck,
+  Users,
+} from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { AbsensiCalendar } from "./AbsensiCalendar";
 import { AbsensiStats } from "./AbsensiStats";
 import { ClockInOutCard } from "./ClockInOutCard";
 import { AbsensiConfigDialog } from "./AbsensiConfigDialog";
 import type { TodayClockStatus } from "@/server/actions/absensi-clock";
+import {
+  listEffectiveAttendance,
+  type EffectiveAttendanceListResponse,
+} from "@/server/actions/absensi";
+
+const SCHEDULE_STATE_LABELS: Record<string, string> = {
+  scheduled: "Terjadwal",
+  off: "Tidak dijadwalkan",
+  holiday: "Libur",
+  unresolved_roster: "Roster belum diterbitkan",
+  legacy: "Jadwal lama",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  hadir: "Hadir",
+  terlambat: "Terlambat",
+  dinas_luar: "Dinas Luar",
+  cuti: "Cuti",
+  sakit: "Sakit",
+  izin: "Izin",
+  alpha: "Alpha",
+};
+
+function formatWibTime(iso: string | null): string {
+  if (!iso) return "—";
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(iso));
+}
+
+function EffectiveAttendancePanel({
+  canViewAllReport,
+  refreshKey,
+}: {
+  canViewAllReport: boolean;
+  refreshKey: number;
+}) {
+  const [scope, setScope] = useState<"mine" | "all">("mine");
+  const [month, setMonth] = useState(() => new Date());
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState<EffectiveAttendanceListResponse | null>(
+    null,
+  );
+  const cachedSummaryRef = useRef<{
+    stats: EffectiveAttendanceListResponse["stats"];
+    total: number;
+    totalPages: number;
+  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const effectiveScope = canViewAllReport ? scope : "mine";
+
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const from = format(startOfMonth(month), "yyyy-MM-dd");
+      const to = format(endOfMonth(month), "yyyy-MM-dd");
+      const shouldIncludeStats = page === 1;
+      const res = await listEffectiveAttendance({
+        scope: effectiveScope,
+        from,
+        to,
+        page,
+        pageSize: 31,
+        includeStats: shouldIncludeStats,
+      });
+      if (shouldIncludeStats) {
+        cachedSummaryRef.current = {
+          stats: res.stats,
+          total: res.total,
+          totalPages: res.totalPages,
+        };
+        setData(res);
+      } else {
+        const prev = cachedSummaryRef.current;
+        setData({
+          ...res,
+          stats: prev?.stats ?? res.stats,
+          total: prev?.total ?? res.total,
+          totalPages: prev?.totalPages ?? res.totalPages,
+        });
+      }
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Gagal memuat rekap absensi efektif.",
+      );
+      setData(null);
+    } finally {
+      setLoading(false);
+    }
+  }, [effectiveScope, month, page]);
+
+  useEffect(() => {
+    void loadData();
+  }, [loadData, refreshKey]);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setPage(1);
+              setMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1));
+            }}
+          >
+            &larr;
+          </Button>
+          <span className="text-sm font-semibold capitalize sm:text-base">
+            {format(month, "MMMM yyyy", { locale: idLocale })}
+          </span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setPage(1);
+              setMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1));
+            }}
+          >
+            &rarr;
+          </Button>
+        </div>
+
+        <div className="flex items-center gap-1.5">
+          <Button
+            size="sm"
+            variant={effectiveScope === "mine" ? "default" : "outline"}
+            onClick={() => {
+              setScope("mine");
+              setPage(1);
+            }}
+          >
+            <UserCheck className="mr-1.5 h-3.5 w-3.5" />
+            Absensi Saya
+          </Button>
+          {canViewAllReport && (
+            <Button
+              size="sm"
+              variant={effectiveScope === "all" ? "default" : "outline"}
+              onClick={() => {
+                setScope("all");
+                setPage(1);
+              }}
+            >
+              <Users className="mr-1.5 h-3.5 w-3.5" />
+              Semua Pegawai
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {loading ? (
+        <div className="space-y-3">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-56 w-full" />
+        </div>
+      ) : error ? (
+        <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">
+          <p>{error}</p>
+          <Button
+            size="sm"
+            variant="outline"
+            className="mt-2"
+            onClick={() => void loadData()}
+          >
+            Coba Lagi
+          </Button>
+        </div>
+      ) : !data || data.rows.length === 0 ? (
+        <div className="rounded-xl border border-border/60 bg-card p-6">
+          <EmptyState
+            icon={CalendarDays}
+            title="Belum ada data absensi efektif"
+            description="Rekap kehadiran efektif akan tampil sesuai jadwal kerja dan catatan lokal ARKA/Manual."
+          />
+        </div>
+      ) : (
+        <>
+          {data.stats && (
+            <div className="flex flex-wrap gap-2 text-xs">
+              <Badge variant="secondary">Hadir: {data.stats.hadir}</Badge>
+              <Badge variant="secondary">Terlambat: {data.stats.terlambat}</Badge>
+              <Badge variant="secondary">
+                Dinas Luar: {data.stats.dinasLuar}
+              </Badge>
+              <Badge variant="secondary">
+                Cuti/Sakit/Izin:{" "}
+                {data.stats.cuti + data.stats.sakit + data.stats.izin}
+              </Badge>
+              {data.stats.konflik > 0 && (
+                <Badge variant="destructive">
+                  Konflik: {data.stats.konflik}
+                </Badge>
+              )}
+            </div>
+          )}
+
+          {/* Mobile cards */}
+          <div className="space-y-2.5 md:hidden">
+            {data.rows.map((row) => (
+              <div
+                key={`${row.userId}-${row.workDate}`}
+                className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">{row.namaUser}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {row.workDate} ·{" "}
+                      {row.schedule.shiftName ??
+                        SCHEDULE_STATE_LABELS[row.schedule.state] ??
+                        row.schedule.state}
+                    </p>
+                  </div>
+                  <Badge variant={row.status ? "default" : "secondary"}>
+                    {row.status
+                      ? (STATUS_LABELS[row.status] ?? row.status)
+                      : (SCHEDULE_STATE_LABELS[row.schedule.state] ?? "—")}
+                  </Badge>
+                </div>
+                <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 px-2.5 py-2 text-xs">
+                  <div>
+                    <span className="block text-muted-foreground">
+                      Masuk{" "}
+                      {row.checkIn.source
+                        ? `(${row.checkIn.source === "arka" ? "ARKA" : "Manual"})`
+                        : ""}
+                    </span>
+                    <span className="font-semibold tabular-nums">
+                      {formatWibTime(row.checkIn.at)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-muted-foreground">
+                      Pulang{" "}
+                      {row.checkOut.source
+                        ? `(${row.checkOut.source === "arka" ? "ARKA" : "Manual"})`
+                        : ""}
+                    </span>
+                    <span className="font-semibold tabular-nums">
+                      {formatWibTime(row.checkOut.at)}
+                    </span>
+                  </div>
+                </div>
+                {row.conflictReason && (
+                  <p className="flex items-center gap-1 text-xs text-amber-600">
+                    <AlertTriangle className="h-3.5 w-3.5" />
+                    Konflik: {row.conflictReason}
+                  </p>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Desktop table */}
+          <div className="hidden overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm md:block">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Tanggal Kerja</TableHead>
+                  <TableHead>Nama</TableHead>
+                  <TableHead>Jadwal</TableHead>
+                  <TableHead>Masuk (WIB)</TableHead>
+                  <TableHead>Pulang (WIB)</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Keterangan</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {data.rows.map((row) => (
+                  <TableRow key={`${row.userId}-${row.workDate}`}>
+                    <TableCell className="whitespace-nowrap tabular-nums">
+                      {row.workDate}
+                    </TableCell>
+                    <TableCell className="font-medium">{row.namaUser}</TableCell>
+                    <TableCell>
+                      <div className="text-xs">
+                        <p className="font-medium">
+                          {row.schedule.shiftName ??
+                            SCHEDULE_STATE_LABELS[row.schedule.state] ??
+                            row.schedule.state}
+                        </p>
+                        {row.schedule.startTime && row.schedule.endTime && (
+                          <p className="text-muted-foreground tabular-nums">
+                            {row.schedule.startTime}–{row.schedule.endTime}
+                            {row.schedule.endDayOffset === 1 ? " (+1)" : ""}
+                          </p>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      <div>{formatWibTime(row.checkIn.at)}</div>
+                      {row.checkIn.source && (
+                        <span className="text-[10px] text-muted-foreground">
+                          {row.checkIn.source === "arka" ? "ARKA" : "Manual"}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell className="tabular-nums">
+                      <div>{formatWibTime(row.checkOut.at)}</div>
+                      {row.checkOut.source && (
+                        <span className="text-[10px] text-muted-foreground">
+                          {row.checkOut.source === "arka" ? "ARKA" : "Manual"}
+                        </span>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={row.status ? "default" : "secondary"}>
+                        {row.status
+                          ? (STATUS_LABELS[row.status] ?? row.status)
+                          : (SCHEDULE_STATE_LABELS[row.schedule.state] ?? "—")}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="text-xs text-muted-foreground">
+                      {row.conflictReason ? (
+                        <span className="inline-flex items-center gap-1 text-amber-600">
+                          <AlertTriangle className="h-3.5 w-3.5" />
+                          {row.conflictReason}
+                        </span>
+                      ) : row.schedule.holidayLabel ? (
+                        row.schedule.holidayLabel
+                      ) : (
+                        row.catatan ?? "—"
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {data.totalPages > 1 && (
+            <div className="flex items-center justify-between text-xs text-muted-foreground">
+              <span>
+                Halaman {data.page} dari {data.totalPages} ({data.total} baris)
+              </span>
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={data.page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Sebelumnya
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={data.page >= data.totalPages}
+                  onClick={() =>
+                    setPage((p) => Math.min(data.totalPages, p + 1))
+                  }
+                >
+                  Berikutnya
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
 
 export function AbsensiManager({
   currentUserId: _currentUserId,
   initialClockStatus,
   canManageConfig = false,
+  canManageAttendanceGroups = false,
+  canViewAllReport = false,
 }: {
   currentUserId: string;
   initialClockStatus: TodayClockStatus | null;
   canManageConfig?: boolean;
+  canManageAttendanceGroups?: boolean;
+  canViewAllReport?: boolean;
 }) {
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -27,20 +427,34 @@ export function AbsensiManager({
         onSuccess={() => setRefreshKey((key) => key + 1)}
       />
 
-      {canManageConfig && initialClockStatus && (
+      {(canManageAttendanceGroups || (canManageConfig && initialClockStatus)) && (
         <div className="flex flex-wrap items-center justify-end gap-2">
-          <AbsensiConfigDialog
-            config={initialClockStatus.config}
-            onSaved={() => setRefreshKey((key) => key + 1)}
-          />
+          {canManageAttendanceGroups && (
+            <Button asChild size="sm" variant="default" className="min-h-10 sm:min-h-9">
+              <Link href="/absensi/kelola">
+                <SlidersHorizontal className="mr-1.5 h-4 w-4" />
+                Kelola Absensi
+              </Link>
+            </Button>
+          )}
+          {canManageConfig && initialClockStatus && (
+            <AbsensiConfigDialog
+              config={initialClockStatus.config}
+              onSaved={() => setRefreshKey((key) => key + 1)}
+            />
+          )}
         </div>
       )}
 
-      <Tabs defaultValue="table">
-        <TabsList>
+      <Tabs defaultValue="effective">
+        <TabsList className="flex h-auto flex-wrap justify-start gap-1">
+          <TabsTrigger value="effective">
+            <UserCheck className="mr-2 h-4 w-4" />
+            Rekap Efektif
+          </TabsTrigger>
           <TabsTrigger value="table">
             <Clock className="mr-2 h-4 w-4" />
-            Rekap Harian
+            Rekap Raw
           </TabsTrigger>
           <TabsTrigger value="calendar">
             <Calendar className="mr-2 h-4 w-4" />
@@ -51,6 +465,13 @@ export function AbsensiManager({
             Statistik
           </TabsTrigger>
         </TabsList>
+
+        <TabsContent value="effective">
+          <EffectiveAttendancePanel
+            canViewAllReport={canViewAllReport}
+            refreshKey={refreshKey}
+          />
+        </TabsContent>
 
         <TabsContent value="table">
           <AbsensiCalendar viewMode="table" refreshKey={refreshKey} />

@@ -180,7 +180,11 @@ describe("Fase 1 Review Fixes — F1-REV-04, F1-REV-05, F1-REV-06", () => {
                 if (table === notificationPushSubscriptions) {
                   return Promise.resolve(dbState.subscriptions.map((s) => ({ id: s.id })));
                 }
-                return Promise.resolve([]);
+                const empty = Promise.resolve([]);
+                return Object.assign(empty, {
+                  limit: () => empty,
+                  for: () => empty,
+                });
               },
             }),
           }),

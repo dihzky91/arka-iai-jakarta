@@ -4,6 +4,13 @@ Status Fase 0 adalah proposal. Jalur eksekusi dan baseline Neon memerlukan keput
 
 ## Riwayat dan pemeriksaan baseline
 
+Urutan file setelah rekonsiliasi dengan `main` pada `0b69920` adalah `0083_cuti_locked_step2_approver.sql` dari `main`, [0084 Global Notification](../../../drizzle/migrations/0084_global_notification_system.sql), lalu [0085 Attendance Management](../../../drizzle/migrations/0085_attendance_management.sql). `0083` tetap menggunakan identitas existing. Sebelum apply, cocokkan endpoint Development dengan Neon Console dan cek schema serta ledger. Catat nama file final dan SHA-256 dari byte SQL yang benar-benar dijalankan, dengan line ending LF agar konsisten dengan Git. Nomor lama F1/F2 pada riwayat handoff merujuk nama file sebelum rekonsiliasi.
+
+| File fitur | SHA-256 dengan line ending LF |
+| --- | --- |
+| `0084_global_notification_system.sql` | `cf1aa8d0dec1c94a11dda83f84b52940e4bd6ec351352f404be3f33de7f78874` |
+| `0085_attendance_management.sql` | `4fa0942991a4eeca8196f1849acc6a716c898b384a36689489cb567cf2ea1e75` |
+
 | Evidence baseline | Tindakan pada fase berikutnya |
 | --- | --- |
 | `drizzle/migrations/0004_add_notification_preferences.sql`, `0045_notification_preferences_non_surat.sql`, dan `0075_cuti_revamp.sql` mendokumentasikan perluasan preferensi. | Cocokkan `notification_type`, defaults, dan kolom aktual sebelum evolusi enum. |
