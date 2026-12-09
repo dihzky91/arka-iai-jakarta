@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Archive, CalendarX, Eye, Megaphone, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { MobileStatusBadge } from "@/components/ui/mobile-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -322,19 +323,9 @@ export function UjianTable({
                         </span>
                         {hasUpcoming ? (
                           isAnnounced ? (
-                            <Badge
-                              variant="secondary"
-                              className="bg-emerald-500/15 text-[10px] text-emerald-700 dark:text-emerald-300"
-                            >
-                              Sudah Diumumkan
-                            </Badge>
+                            <MobileStatusBadge tone="success">Sudah Diumumkan</MobileStatusBadge>
                           ) : (
-                            <Badge
-                              variant="secondary"
-                              className="bg-amber-500/15 text-[10px] text-amber-700 dark:text-amber-300"
-                            >
-                              Belum Diumumkan
-                            </Badge>
+                            <MobileStatusBadge tone="pending">Belum Diumumkan</MobileStatusBadge>
                           )
                         ) : null}
                       </div>

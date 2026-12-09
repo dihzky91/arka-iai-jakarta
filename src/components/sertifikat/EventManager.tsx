@@ -19,6 +19,7 @@ import { useState, useTransition } from "react";
 import { useFieldArray, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { MobileStatusBadge, type MobileStatusTone } from "@/components/ui/mobile-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -443,7 +444,7 @@ export function EventManager({
                       {event.namaKegiatan}
                     </p>
                   </div>
-                  <StatusBadge status={event.statusEvent} />
+                  <MobileStatusBadge tone={mobileEventTones[event.statusEvent]}>{statusLabel(event.statusEvent)}</MobileStatusBadge>
                 </div>
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                   <span>{event.kategori}</span>
@@ -762,6 +763,8 @@ function Info({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
+
+const mobileEventTones: Record<StatusEvent, MobileStatusTone> = { aktif: "success", dibatalkan: "cancelled", ditunda: "pending", arsip: "draft" };
 
 function statusLabel(status: StatusEvent) {
   const labels: Record<StatusEvent, string> = {

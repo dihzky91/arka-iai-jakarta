@@ -34,6 +34,7 @@ import {
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { MobileStatusBadge, type MobileStatusTone } from "@/components/ui/mobile-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -326,6 +327,8 @@ function MemberAvatarStack({
     </div>
   );
 }
+
+const mobileProjectTones: Record<ProjectStatus, MobileStatusTone> = { not_started: "draft", in_progress: "processing", on_hold: "pending", completed: "success", cancelled: "cancelled" };
 
 function statusLabel(status: ProjectStatus) {
   const labels: Record<ProjectStatus, string> = {
@@ -1051,12 +1054,7 @@ export function ProjectManager({
                           >
                             {PROJECT_TYPE_LABELS[project.type]}
                           </Badge>
-                          <Badge
-                            variant="outline"
-                            className={cn("h-5 text-[10px]", statusClass(project.status))}
-                          >
-                            {statusLabel(project.status)}
-                          </Badge>
+                          <MobileStatusBadge tone={mobileProjectTones[project.status]}>{statusLabel(project.status)}</MobileStatusBadge>
                           {project.semnasEventId ? (
                             <Badge
                               variant="outline"

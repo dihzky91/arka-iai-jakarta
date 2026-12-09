@@ -104,6 +104,18 @@ function checkboxResponsesArb(options: string[]) {
 // ─── PROPERTY 11: GRID FIELD PER-ROW ANALYTICS ───────────────────────────────
 
 describe("Property 11: Grid Field Per-Row Analytics", () => {
+  it("counts column labels that match object prototype properties", () => {
+    const result = computeGridAnalytics(
+      [{ Pertanyaan: 0 }, { Pertanyaan: 0 }, { Pertanyaan: 1 }],
+      { rows: ["Pertanyaan"], columns: ["__proto__", "constructor", "toString"] },
+    );
+
+    expect(result.rows[0]?.distribution).toEqual(
+      Object.fromEntries([["__proto__", 2], ["constructor", 1], ["toString", 0]]),
+    );
+    expect(Object.keys(result.rows[0]!.distribution)).toContain("__proto__");
+  });
+
   it("produces exactly R row results for R rows in config", () => {
     fc.assert(
       fc.property(gridConfigArb, (config) => {

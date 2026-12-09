@@ -20,6 +20,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { toast } from "sonner";
+import { MobileStatusBadge, type MobileStatusTone } from "@/components/ui/mobile-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,6 +89,8 @@ import {
   KATEGORI_REKAP_LABELS,
   STATUS_PENUGASAN_LABELS,
 } from "./penugasan-export";
+
+const mobileLemburTones: Record<string, MobileStatusTone> = { diajukan: "pending", disetujui: "success", ditolak: "rejected", dibatalkan: "cancelled", menunggu_pic: "pending", menunggu_hrd: "pending", perlu_koreksi: "rejected", direkap: "success" };
 
 const LEMBUR_STATUS_BADGE: Record<
   LemburRow["status"],
@@ -494,9 +497,7 @@ export function LemburManager({
                       </Badge>
                     </div>
                   </div>
-                  <Badge className={`shrink-0 ${badge.className}`}>
-                    {badge.label}
-                  </Badge>
+                  <MobileStatusBadge tone={mobileLemburTones[item.status]}>{badge.label}</MobileStatusBadge>
                 </div>
 
                 <div className="space-y-1">
@@ -767,9 +768,7 @@ export function LemburManager({
                       ({formatDurationMinutes(item.durasiMenit)})
                     </p>
                   </div>
-                  <Badge className={`shrink-0 ${badge.className}`}>
-                    {badge.label}
-                  </Badge>
+                  <MobileStatusBadge tone={mobileLemburTones[item.status]}>{badge.label}</MobileStatusBadge>
                 </div>
 
                 <p className="text-sm text-foreground">{item.alasan}</p>

@@ -25,6 +25,14 @@ interface ResponsesListClientProps {
   initialData: PaginatedResult<ResponseRow>;
 }
 
+function formatSubmittedAt(date: ResponseRow["submittedAt"]) {
+  try {
+    return format(new Date(date), "d MMM yyyy, HH:mm", { locale: localeId });
+  } catch {
+    return "-";
+  }
+}
+
 export function ResponsesListClient({
   kegiatanId,
   initialData,
@@ -72,20 +80,7 @@ export function ResponsesListClient({
       {
         accessorKey: "submittedAt",
         header: "Tanggal Submit",
-        cell: ({ row }) => {
-          const date = row.original.submittedAt;
-          try {
-            return (
-              <span className="text-sm">
-                {format(new Date(date), "d MMM yyyy, HH:mm", {
-                  locale: localeId,
-                })}
-              </span>
-            );
-          } catch {
-            return <span className="text-sm">-</span>;
-          }
-        },
+        cell: ({ row }) => <span className="text-sm">{formatSubmittedAt(row.original.submittedAt)}</span>,
       },
     ],
     [],
@@ -112,6 +107,13 @@ export function ResponsesListClient({
               columns={columns}
               data={data.data}
               emptyMessage="Belum ada respons untuk kegiatan ini."
+              renderMobileCard={(row) => (
+                <article className="min-w-0 space-y-1.5 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+                  <h3 className="wrap-anywhere text-sm font-semibold">{row.namaResponden}</h3>
+                  <p className="wrap-anywhere text-sm text-muted-foreground">{row.emailResponden}</p>
+                  <p className="text-xs text-muted-foreground">{formatSubmittedAt(row.submittedAt)}</p>
+                </article>
+              )}
               pageSize={data.pageSize}
             />
           </div>
@@ -122,10 +124,11 @@ export function ResponsesListClient({
               <div className="text-muted-foreground">
                 {data.total} respons · Halaman {data.page} / {data.totalPages}
               </div>
-              <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+              <nav aria-label="Paginasi respons" className="flex flex-wrap items-center gap-2 max-md:grid max-md:grid-cols-2 sm:justify-end">
                 <Button
                   variant="outline"
                   size="sm"
+                  className="max-md:min-h-[44px]"
                   onClick={() => handlePageChange(page - 1)}
                   disabled={page <= 1 || isPending}
                 >
@@ -134,12 +137,13 @@ export function ResponsesListClient({
                 <Button
                   variant="outline"
                   size="sm"
+                  className="max-md:min-h-[44px]"
                   onClick={() => handlePageChange(page + 1)}
                   disabled={page >= data.totalPages || isPending}
                 >
                   Berikutnya
                 </Button>
-              </div>
+              </nav>
             </div>
           )}
         </div>

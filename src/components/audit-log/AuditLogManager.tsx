@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
+import { MobileBottomSheet } from "@/components/ui/mobile-bottom-sheet";
 import {
   Select,
   SelectContent,
@@ -34,6 +35,7 @@ import {
   RefreshCw,
   ShieldCheck,
   FileText,
+  SlidersHorizontal,
 } from "lucide-react";
 
 // ─── Badge warna per entitas ──────────────────────────────────────────────────
@@ -87,7 +89,8 @@ function DetailCell({ detail }: { detail: unknown }) {
   return (
     <div>
       <button
-        className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors text-left"
+        className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2 transition-colors text-left max-md:min-h-[44px] max-md:wrap-anywhere"
+        aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
         type="button"
       >
@@ -121,6 +124,7 @@ export default function AuditLogManager({
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [pageSize, setPageSize] = useState(25);
+  const [filterOpen, setFilterOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
 
   const fetchData = useCallback(
@@ -163,9 +167,72 @@ export default function AuditLogManager({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
+      <div className="md:hidden">
+        <MobileBottomSheet
+          open={filterOpen}
+          onOpenChange={setFilterOpen}
+          title="Filter Audit Log"
+          description="Pilih kriteria untuk menyaring log."
+          trigger={<Button variant="outline" className="min-h-[44px] w-full" disabled={isPending}><SlidersHorizontal /> Filter</Button>}
+        >
+          <form
+            className="grid min-w-0 gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              const fields = new FormData(event.currentTarget);
+              const filters = {
+                search: String(fields.get("search") ?? ""),
+                entitas: String(fields.get("entitas") ?? "__all__"),
+                startDate: String(fields.get("startDate") ?? ""),
+                endDate: String(fields.get("endDate") ?? ""),
+                pageSize: Number(fields.get("pageSize")),
+              };
+              setSearch(filters.search);
+              setEntitas(filters.entitas);
+              setStartDate(filters.startDate);
+              setEndDate(filters.endDate);
+              setPageSize(filters.pageSize);
+              fetchData(1, filters);
+              setFilterOpen(false);
+            }}
+          >
+            <label className="grid gap-1 text-sm font-medium">
+              Aksi
+              <Input name="search" defaultValue={search} placeholder="Cari aksi..." />
+            </label>
+            {scope === "all" && (
+              <label className="grid gap-1 text-sm font-medium">
+                Entitas
+                <select name="entitas" defaultValue={entitas} className="min-h-[44px] w-full rounded-xl border border-input bg-background px-3 text-base">
+                  <option value="__all__">Semua Entitas</option>
+                  {entitasTypes.map((type) => <option key={type} value={type}>{type.replace(/_/g, " ")}</option>)}
+                </select>
+              </label>
+            )}
+            <label className="grid gap-1 text-sm font-medium">
+              Tanggal mulai
+              <Input type="date" name="startDate" defaultValue={startDate} />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              Tanggal akhir
+              <Input type="date" name="endDate" defaultValue={endDate} />
+            </label>
+            <label className="grid gap-1 text-sm font-medium">
+              Baris per halaman
+              <select name="pageSize" defaultValue={pageSize} className="min-h-[44px] w-full rounded-xl border border-input bg-background px-3 text-base">
+                {[10, 25, 50].map((size) => <option key={size} value={size}>{size}</option>)}
+              </select>
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" className="min-h-[44px]" disabled={isPending} onClick={() => { handleReset(); setFilterOpen(false); }}>Reset</Button>
+              <Button type="submit" className="min-h-[44px] flex-1" disabled={isPending}>Terapkan Filter</Button>
+            </div>
+          </form>
+        </MobileBottomSheet>
+      </div>
       {/* ─── Filter Bar ─── */}
-      <div className="flex flex-wrap gap-3 items-end">
+      <div className="hidden flex-wrap gap-3 items-end md:flex">
         {/* Search aksi */}
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -256,17 +323,33 @@ export default function AuditLogManager({
       </div>
 
       {/* ─── Info total ─── */}
-      <p className="text-sm text-muted-foreground">
+      <p className="text-sm text-muted-foreground" aria-live="polite">
         Menampilkan{" "}
         <strong>
-          {(data.page - 1) * data.pageSize + 1}–
+          {data.total === 0 ? 0 : (data.page - 1) * data.pageSize + 1}–
           {Math.min(data.page * data.pageSize, data.total)}
         </strong>{" "}
         dari <strong>{data.total}</strong> log
       </p>
 
+      <div className="space-y-2.5 md:hidden">
+        {data.rows.length === 0 ? (
+          <EmptyState icon={FileText} title="Tidak ada log yang sesuai filter" description="Coba ubah kata kunci, entitas, tanggal, atau reset filter audit log." />
+        ) : data.rows.map((row) => (
+          <div key={row.id} className="min-w-0 space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <span className="break-words text-sm font-semibold">{labelAksi(row.aksi)}</span>
+              {row.entitasType && <Badge variant={entitasBadgeVariant(row.entitasType)} className="capitalize">{row.entitasType.replace(/_/g, " ")}</Badge>}
+            </div>
+            <p className="text-xs text-muted-foreground">{formatTanggal(row.createdAt)}</p>
+            <div className="break-all text-sm">{row.namaUser ?? "—"}<p className="text-xs text-muted-foreground">{row.emailUser ?? ""}</p></div>
+            <p className="break-all font-mono text-xs text-muted-foreground">ID: {row.entitasId ?? "—"}</p>
+            <DetailCell detail={row.detail} />
+          </div>
+        ))}
+      </div>
       {/* ─── Tabel ─── */}
-      <div className="rounded-xl border border-border/60 bg-card shadow-sm overflow-x-auto">
+      <div className="hidden rounded-xl border border-border/60 bg-card shadow-sm overflow-x-auto md:block">
         <Table>
           <TableHeader>
             <TableRow>
@@ -326,15 +409,16 @@ export default function AuditLogManager({
       </div>
 
       {/* ─── Pagination ─── */}
-      <div className="flex items-center justify-between">
+      <nav aria-label="Paginasi audit log" className="flex items-center justify-between max-md:flex-col max-md:items-stretch max-md:gap-2">
         <span className="text-sm text-muted-foreground">
           Halaman {data.page} dari {data.totalPages}
         </span>
-        <div className="flex gap-2">
+        <div className="flex gap-2 max-md:grid max-md:grid-cols-2">
           <Button
             id="audit-prev-page"
             variant="outline"
             size="sm"
+            className="max-md:min-h-[44px]"
             disabled={data.page <= 1 || isPending}
             onClick={() => fetchData(data.page - 1)}
           >
@@ -345,6 +429,7 @@ export default function AuditLogManager({
             id="audit-next-page"
             variant="outline"
             size="sm"
+            className="max-md:min-h-[44px]"
             disabled={data.page >= data.totalPages || isPending}
             onClick={() => fetchData(data.page + 1)}
           >
@@ -352,7 +437,7 @@ export default function AuditLogManager({
             <ChevronRight className="h-4 w-4" />
           </Button>
         </div>
-      </div>
+      </nav>
     </div>
   );
 }

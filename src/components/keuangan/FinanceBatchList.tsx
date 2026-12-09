@@ -18,6 +18,7 @@ import {
   ListChecks,
   WalletCards,
 } from "lucide-react";
+import { MobileStatusBadge, type MobileStatusTone } from "@/components/ui/mobile-status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -81,6 +82,8 @@ const KANBAN_STATUSES = [
 function formatCurrency(value: number) {
   return `Rp ${Math.round(value).toLocaleString("id-ID")}`;
 }
+
+const mobileFinanceTones: Record<string, MobileStatusTone> = { draft: "draft", dikirim_ke_keuangan: "pending", diproses_keuangan: "processing", dibayar: "success" };
 
 function statusLabel(status: string) {
   if (status === "draft") return "Draft";
@@ -620,9 +623,7 @@ export function FinanceBatchList({
                             {formatTanggalPendek(b.periodEnd)}
                           </p>
                         </div>
-                        <Badge variant={statusVariant(b.status)}>
-                          {statusLabel(b.status)}
-                        </Badge>
+                        <MobileStatusBadge tone={mobileFinanceTones[b.status]}>{statusLabel(b.status)}</MobileStatusBadge>
                       </div>
                       <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 px-2.5 py-2 text-xs">
                         <div>

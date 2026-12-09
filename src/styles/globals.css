@@ -3,10 +3,21 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@media (width < 64rem) {
+  html:has([data-mobile-navigation]) {
+    scroll-padding-bottom: var(--mobile-nav-clearance);
+  }
+
+  body:has([data-mobile-navigation]) .pwa-install-prompt {
+    bottom: var(--mobile-nav-clearance);
+  }
+}
+
 :root {
   --mobile-nav-height: max(72px, 4.5rem);
   --mobile-nav-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   --mobile-nav-logo-rise: 12px;
+  --mobile-nav-clearance: calc(var(--mobile-nav-height) + var(--mobile-nav-bottom) + var(--mobile-nav-logo-rise) + 20px);
 
   --background: hsl(210 40% 98%); /* slate-50 */
   --foreground: hsl(222.2 47.4% 11.2%); /* slate-900 */

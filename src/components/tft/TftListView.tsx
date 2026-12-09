@@ -6,6 +6,7 @@ import { Plus, Copy, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { MobileStatusBadge, type MobileStatusTone } from "@/components/ui/mobile-status-badge";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -39,7 +40,8 @@ function statusBadge(status: string) {
     selesai: { label: "Selesai", variant: "outline" },
   };
   const cfg = map[status] ?? { label: status, variant: "secondary" as const };
-  return <Badge variant={cfg.variant}>{cfg.label}</Badge>;
+  const tones: Record<string, MobileStatusTone> = { draft: "draft", buka: "success", tutup: "draft", penilaian: "processing", selesai: "success" };
+  return <><span className="contents md:hidden"><MobileStatusBadge tone={tones[status]}>{cfg.label}</MobileStatusBadge></span><span className="hidden md:contents"><Badge variant={cfg.variant}>{cfg.label}</Badge></span></>;
 }
 
 function programLabel(program: string) {
@@ -264,7 +266,7 @@ export function TftListView({ periodes }: TftListViewProps) {
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-sm font-medium">Tanggal Mulai *</p>
                 <Input type="date" value={tanggalMulai} onChange={(e) => setTanggalMulai(e.target.value)} />
@@ -274,7 +276,7 @@ export function TftListView({ periodes }: TftListViewProps) {
                 <Input type="date" value={tanggalSelesai} onChange={(e) => setTanggalSelesai(e.target.value)} />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-sm font-medium">Waktu Mulai</p>
                 <Input type="time" value={waktuMulai} onChange={(e) => setWaktuMulai(e.target.value)} />
@@ -293,7 +295,7 @@ export function TftListView({ periodes }: TftListViewProps) {
               <Input type="datetime-local" value={batasPendaftaran} onChange={(e) => setBatasPendaftaran(e.target.value)} />
               <p className="text-xs text-muted-foreground">Kosongkan jika pendaftaran ditutup manual.</p>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-3 sm:grid-cols-2">
               <div className="space-y-2">
                 <p className="text-sm font-medium">Max Peserta</p>
                 <Input type="number" min="1" value={maxPeserta} onChange={(e) => setMaxPeserta(e.target.value)} placeholder="Unlimited" />

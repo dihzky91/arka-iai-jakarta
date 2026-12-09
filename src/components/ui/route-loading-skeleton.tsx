@@ -11,7 +11,7 @@ export function RouteLoadingSkeleton({
   className,
 }: RouteLoadingSkeletonProps) {
   return (
-    <div className={cn("space-y-5 sm:space-y-6", className)}>
+    <div role="status" aria-label="Memuat halaman" className={cn("min-w-0 space-y-4 sm:space-y-6", className)}>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-2">
           <Skeleton className="h-7 w-48 sm:h-8" />
@@ -51,7 +51,7 @@ function TableSkeleton() {
       <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="space-y-2">
           <Skeleton className="h-5 w-40" />
-          <Skeleton className="h-3 w-56" />
+          <Skeleton className="h-3 w-56 max-w-full" />
         </div>
         <Skeleton className="h-9 w-48 rounded-md" />
       </div>
