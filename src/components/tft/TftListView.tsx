@@ -6,6 +6,7 @@ import { Plus, Copy, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { MobileStatusBadge, type MobileStatusTone } from "@/components/ui/mobile-status-badge";
 import { Badge } from "@/components/ui/badge";
 import {
   Dialog,
@@ -39,7 +40,8 @@ function statusBadge(status: string) {
     selesai: { label: "Selesai", variant: "outline" },
   };
   const cfg = map[status] ?? { label: status, variant: "secondary" as const };
-  return <Badge variant={cfg.variant}>{cfg.label}</Badge>;
+  const tones: Record<string, MobileStatusTone> = { draft: "draft", buka: "success", tutup: "draft", penilaian: "processing", selesai: "success" };
+  return <><span className="contents md:hidden"><MobileStatusBadge tone={tones[status]}>{cfg.label}</MobileStatusBadge></span><span className="hidden md:contents"><Badge variant={cfg.variant}>{cfg.label}</Badge></span></>;
 }
 
 function programLabel(program: string) {
