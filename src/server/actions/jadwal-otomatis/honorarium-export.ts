@@ -2,7 +2,7 @@
 
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import { requirePermission, requireSession } from "@/server/actions/auth";
+import { requireAnyCapability } from "@/server/actions/auth";
 import { db } from "@/server/db";
 import { honorariumAuditLogs } from "@/server/db/schema";
 import { revalidatePath } from "next/cache";
@@ -80,7 +80,11 @@ type FinanceExportExcelResult =
 export async function getFinanceHonorariumRecap(
   filters?: z.infer<typeof financeRecapFilterSchema>,
 ): Promise<FinanceHonorariumRecap> {
-  await requirePermission("jadwalPelatihan", "view");
+  await requireAnyCapability([
+    "honorarium:view",
+    "keuangan:view",
+    "jadwal_pelatihan:view",
+  ]);
   const parsed = financeRecapFilterSchema.parse(filters ?? {});
   const defaults = defaultDateRange();
 
@@ -337,7 +341,13 @@ export async function getFinanceHonorariumRecap(
 export async function exportFinanceHonorariumRecapExcel(
   filters?: z.infer<typeof financeRecapFilterSchema>,
 ): Promise<FinanceExportExcelResult> {
-  await requirePermission("jadwalPelatihan", "view");
+  await requireAnyCapability([
+    "honorarium:export",
+    "keuangan:export",
+    "honorarium:view",
+    "keuangan:view",
+    "jadwal_pelatihan:view",
+  ]);
   const recap = await getFinanceHonorariumRecap(filters);
 
   try {
@@ -429,7 +439,13 @@ export async function exportFinanceHonorariumRecapExcel(
 export async function exportHonorariumBatchExcel(
   batchId: string,
 ): Promise<ExportExcelResult> {
-  await requirePermission("jadwalPelatihan", "view");
+  const session = await requireAnyCapability([
+    "honorarium:export",
+    "keuangan:export",
+    "honorarium:view",
+    "keuangan:view",
+    "jadwal_pelatihan:view",
+  ]);
 
   const detail = await getHonorariumBatchDetail(batchId);
   if (!detail) return { ok: false, error: "Batch tidak ditemukan." };
@@ -523,7 +539,7 @@ export async function exportHonorariumBatchExcel(
     await db.insert(honorariumAuditLogs).values({
       id: nanoid(),
       batchId: detail.batch.id,
-      actorId: (await requireSession()).user.id,
+      actorId: session.user.id,
       action: "batch_exported_excel",
       payload: { fileName },
     });
@@ -542,8 +558,13 @@ export async function exportHonorariumBatchExcel(
 export async function logHonorariumBatchPdfExport(
   data: z.infer<typeof exportPdfAuditSchema>,
 ) {
-  await requirePermission("jadwalPelatihan", "view");
-  const session = await requireSession();
+  const session = await requireAnyCapability([
+    "honorarium:export",
+    "keuangan:export",
+    "honorarium:view",
+    "keuangan:view",
+    "jadwal_pelatihan:view",
+  ]);
   const parsed = exportPdfAuditSchema.parse(data);
 
   await db.insert(honorariumAuditLogs).values({

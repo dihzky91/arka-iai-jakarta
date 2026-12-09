@@ -1,7 +1,11 @@
 "use server";
 
 import { and, asc, eq, gte, inArray, lte, ne } from "drizzle-orm";
-import { requireCapability, requirePermission } from "@/server/actions/auth";
+import {
+  requireAnyCapability,
+  requireCapability,
+  requirePermission,
+} from "@/server/actions/auth";
 import { db } from "@/server/db";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 import {
@@ -630,7 +634,12 @@ export async function getOutstandingHonorariumSessions(): Promise<OutstandingHon
 export async function getSessionHonorariumStatuses(
   sessionIds: string[],
 ): Promise<Record<string, SessionHonorariumStatusValue>> {
-  await requirePermission("jadwalPelatihan", "view");
+  await requireAnyCapability([
+    "honorarium:view",
+    "keuangan:view",
+    "jadwal_pelatihan:view",
+    "jadwal_ujian:view",
+  ]);
 
   if (sessionIds.length === 0) return {};
 
