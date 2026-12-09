@@ -12,7 +12,7 @@ import {
   LogOut,
   MessageSquare,
   Palette,
-  Search,
+  LayoutGrid,
   ShieldCheck,
   User,
 } from "lucide-react";
@@ -55,7 +55,6 @@ export function Header({
   userRole,
   isSuperAdmin,
   colorTheme = "ocean",
-  onOpenSearch,
   unreadChatCount = 0,
 }: HeaderProps) {
   const [pending, startTransition] = useTransition();
@@ -67,7 +66,8 @@ export function Header({
     () => getNavigationBreadcrumb(pathname),
     [pathname],
   );
-  const mobileTitle = breadcrumb.sectionTitle === "Utama" || breadcrumb.sectionTitle === "Workspace" ? "ARKA" : breadcrumb.sectionTitle;
+  const isHome = pathname === "/dashboard" || pathname === "/";
+  const mobileTitle = isHome ? "ARKA" : breadcrumb.sectionTitle === "Utama" || breadcrumb.sectionTitle === "Workspace" ? breadcrumb.itemLabel : breadcrumb.sectionTitle;
   const todayLabel = useMemo(
     () => formatTanggalLengkapJakarta(new Date()),
     [],
@@ -110,13 +110,18 @@ export function Header({
 
   return (
     <header
-      className="sticky top-0 z-30 flex min-h-14 shrink-0 items-center border-b border-border/70 bg-card/85 px-4 backdrop-blur-md lg:px-6"
+      className="sticky top-0 z-30 flex min-h-14 shrink-0 items-center border-b border-border/70 bg-card px-4 max-lg:min-h-16 lg:bg-card/85 lg:px-6 lg:backdrop-blur-md"
       style={{ paddingTop: "env(safe-area-inset-top)" }}
     >
-      <div className="flex w-full items-center justify-between gap-3">
+      <div className="flex w-full items-center justify-between gap-2 lg:gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-2 lg:hidden" aria-label={`Modul ${mobileTitle}`}>
-          {moduleIconPaths[breadcrumb.sectionTitle] && <ArkaModuleIcon title={breadcrumb.sectionTitle} className="size-5 shrink-0 text-primary" />}
-          <span className="min-w-0 truncate text-sm font-semibold" title={mobileTitle}>{mobileTitle}</span>
+          {isHome ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src="/iai-logo.png" alt="IAI" className="size-9 shrink-0 rounded-full bg-white object-contain" />
+          ) : moduleIconPaths[breadcrumb.sectionTitle] ? (
+            <ArkaModuleIcon title={breadcrumb.sectionTitle} className="size-[26px] shrink-0 text-primary" />
+          ) : <LayoutGrid className="size-[26px] shrink-0 text-primary" aria-hidden="true" />}
+          <span className="min-w-0 break-words text-base font-semibold leading-tight min-[400px]:text-lg" title={mobileTitle}>{mobileTitle}</span>
         </div>
         <nav
           aria-label="Breadcrumb"
@@ -166,19 +171,9 @@ export function Header({
 
           <div className="mx-1 hidden h-4 w-px bg-border xl:block" />
 
-          <Button
-            variant="ghost"
-            size="icon"
-            className="size-[44px] text-muted-foreground hover:text-foreground active:bg-muted lg:hidden"
-            onClick={onOpenSearch}
-            aria-label="Cari (Ctrl+K)"
-            title="Cari (Ctrl+K)"
-          >
-            <Search className="h-4 w-4" />
-          </Button>
           <Button asChild variant="ghost" size="icon" className="relative size-[44px] text-muted-foreground hover:text-foreground active:bg-muted lg:hidden">
             <Link href="/chat" aria-label={unreadChatCount > 0 ? `Chat Internal, ${unreadChatCount} pesan belum dibaca` : "Buka Chat Internal"} aria-current={pathname === "/chat" ? "page" : undefined} title="Chat Internal">
-              <MessageSquare className="h-4 w-4" />
+              <MessageSquare className="!size-[22px]" />
               {unreadChatCount > 0 && (
                 <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-semibold text-destructive-foreground ring-2 ring-background">
                   {unreadChatCount > 99 ? "99+" : unreadChatCount}
@@ -187,7 +182,7 @@ export function Header({
             </Link>
           </Button>
           {userId && <NotificationBell userId={userId} />}
-          <div className="mx-0.5 hidden h-5 w-px bg-border sm:block" />
+          <div className="mx-0.5 hidden h-5 w-px bg-border lg:block" />
 
           {/* Profile Dropdown */}
           <DropdownMenu>
@@ -198,18 +193,18 @@ export function Header({
                   <img
                     src={userAvatarUrl!}
                     alt={name}
-                    className="h-7 w-7 shrink-0 rounded-full border border-border object-cover"
+                    className="h-7 w-7 max-lg:size-9 shrink-0 rounded-full border border-border object-cover"
                     onError={() => setFailedAvatarUrl(userAvatarUrl ?? null)}
                   />
                 ) : (
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
+                  <div className="flex h-7 w-7 max-lg:size-9 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
                     {initials}
                   </div>
                 )}
-                <span className="hidden max-w-[120px] truncate text-sm font-normal text-foreground sm:inline">
+                <span className="hidden max-w-[120px] truncate text-sm font-normal text-foreground lg:inline">
                   {name}
                 </span>
-                <ChevronDown className="hidden h-3.5 w-3.5 text-muted-foreground sm:block" />
+                <ChevronDown className="hidden h-3.5 w-3.5 text-muted-foreground lg:block" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-64">
