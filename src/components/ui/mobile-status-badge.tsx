@@ -16,5 +16,10 @@ export type MobileStatusTone = keyof typeof tones;
 export function MobileStatusBadge({ tone, children }: { tone?: MobileStatusTone; children: ReactNode }) {
   const style = tone ? tones[tone] : undefined;
   const Icon = style?.icon;
-  return <Badge variant="secondary" className={`max-w-[48%] shrink whitespace-normal text-left leading-tight ${style?.className ?? ""}`}>{Icon && <Icon aria-hidden="true" className="shrink-0" />}<span>{children}</span></Badge>;
+  return (
+    <Badge variant="secondary" className={`min-w-0 max-w-[48%] shrink whitespace-normal text-left leading-tight ${style?.className ?? ""}`}>
+      {Icon && <Icon aria-hidden="true" className="shrink-0" />}
+      <span className="min-w-0 wrap-anywhere">{children}</span>
+    </Badge>
+  );
 }

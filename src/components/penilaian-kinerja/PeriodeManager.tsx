@@ -185,7 +185,7 @@ export function PeriodeManager({ initialData }: PeriodeManagerProps) {
           </DialogHeader>
 
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Tahun</Label>
                 <Input
@@ -233,7 +233,7 @@ export function PeriodeManager({ initialData }: PeriodeManagerProps) {
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label>Tanggal Mulai</Label>
                 <Input type="date" {...form.register("tanggalMulai")} />

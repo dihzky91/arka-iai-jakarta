@@ -70,7 +70,7 @@ export function DataTable<TData, TValue>({
   const pageRows = table.getRowModel().rows;
 
   return (
-    <div className="space-y-3">
+    <div className="min-w-0 space-y-3">
       {searchCol || filterSlot ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {searchCol ? (
@@ -80,6 +80,7 @@ export function DataTable<TData, TValue>({
                 value={(searchCol.getFilterValue() as string) ?? ""}
                 onChange={(e) => searchCol.setFilterValue(e.target.value)}
                 placeholder={searchPlaceholder}
+                aria-label={searchPlaceholder}
                 className="pl-9"
               />
             </div>
@@ -95,11 +96,11 @@ export function DataTable<TData, TValue>({
       ) : null}
 
       {/* Mobile Card View (jika disediakan) */}
-      {renderMobileCard ? (
+      {renderMobileCard || pageRows.length === 0 ? (
         <div className="space-y-2.5 md:hidden">
           {pageRows.length > 0 ? (
             pageRows.map((row) => (
-              <div key={row.id}>{renderMobileCard(row.original)}</div>
+              <div key={row.id} className="min-w-0">{renderMobileCard?.(row.original)}</div>
             ))
           ) : (
             <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
@@ -117,12 +118,12 @@ export function DataTable<TData, TValue>({
       {/* Desktop Table (atau fallback di semua ukuran jika tidak ada renderMobileCard) */}
       <div
         className={
-          renderMobileCard
-            ? "hidden overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm md:block"
-            : "overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm"
+          renderMobileCard || pageRows.length === 0
+            ? "hidden min-w-0 overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm md:block"
+            : "min-w-0 overflow-x-auto rounded-xl border border-border/60 bg-card shadow-sm"
         }
       >
-        <Table className="min-w-[42rem]">
+        <Table className="min-w-[42rem]" scrollLabel={renderMobileCard ? undefined : "Tabel data, dapat digulir mendatar"}>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
               <TableRow key={headerGroup.id}>
@@ -173,7 +174,7 @@ export function DataTable<TData, TValue>({
       </div>
 
       <div className="flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-muted-foreground">
+        <div className="text-muted-foreground" aria-live="polite">
           {table.getFilteredRowModel().rows.length} baris
           {table.getPageCount() > 1 ? (
             <span>
@@ -184,10 +185,11 @@ export function DataTable<TData, TValue>({
           ) : null}
         </div>
         {table.getPageCount() > 1 ? (
-          <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+          <nav aria-label="Paginasi tabel" className="flex flex-wrap items-center gap-2 max-md:grid max-md:grid-cols-2 sm:justify-end">
             <Button
               variant="outline"
               size="sm"
+              className="max-md:min-h-[44px]"
               onClick={() => table.previousPage()}
               disabled={!table.getCanPreviousPage()}
             >
@@ -197,13 +199,14 @@ export function DataTable<TData, TValue>({
             <Button
               variant="outline"
               size="sm"
+              className="max-md:min-h-[44px]"
               onClick={() => table.nextPage()}
               disabled={!table.getCanNextPage()}
             >
               Berikutnya
               <ChevronRight className="h-4 w-4" />
             </Button>
-          </div>
+          </nav>
         ) : null}
       </div>
     </div>

@@ -158,7 +158,7 @@ function CutiListTable({
               if (open) { setDraftStatus(statusFilter); setDraftJenis(jenisFilter); }
               setFilterOpen(open);
             }}
-            trigger={<Button variant="outline" className="w-full"><SlidersHorizontal className="size-4" /> Filter{statusFilter !== "all" || jenisFilter !== "all" ? " aktif" : ""}</Button>}
+            trigger={<Button variant="outline" className="min-h-[44px] w-full"><SlidersHorizontal className="size-4" /> Filter{statusFilter !== "all" || jenisFilter !== "all" ? " aktif" : ""}</Button>}
             title="Filter Pengajuan Cuti"
             description="Pilih status dan jenis cuti, lalu terapkan filter."
           >
@@ -178,8 +178,8 @@ function CutiListTable({
                 </select>
               </label>
               <div className="flex gap-2">
-                <Button variant="outline" onClick={() => { setDraftStatus("all"); setDraftJenis("all"); }}>Reset</Button>
-                <Button className="flex-1" onClick={() => { setStatusFilter(draftStatus); setJenisFilter(draftJenis); setPage(1); setFilterOpen(false); }}>Terapkan Filter</Button>
+                <Button variant="outline" className="min-h-[44px]" onClick={() => { setDraftStatus("all"); setDraftJenis("all"); }}>Reset</Button>
+                <Button className="min-h-[44px] flex-1" onClick={() => { setStatusFilter(draftStatus); setJenisFilter(draftJenis); setPage(1); setFilterOpen(false); }}>Terapkan Filter</Button>
               </div>
             </div>
           </MobileBottomSheet>

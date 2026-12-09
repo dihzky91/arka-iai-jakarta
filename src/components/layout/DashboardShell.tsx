@@ -101,7 +101,7 @@ export function DashboardShell({
           <main
             id="konten-utama"
             tabIndex={-1}
-            className="min-w-0 flex-1 overflow-x-clip bg-linear-to-b from-background via-muted/25 to-background px-4 pt-5 pb-[calc(var(--mobile-nav-height)+var(--mobile-nav-bottom)+var(--mobile-nav-logo-rise)+20px)] outline-none sm:px-5 sm:pt-6 lg:px-6 lg:pb-6"
+            className="min-w-0 flex-1 overflow-x-clip bg-linear-to-b from-background via-muted/25 to-background px-4 pt-5 pb-(--mobile-nav-clearance) outline-none sm:px-5 sm:pt-6 lg:px-6 lg:pb-6"
           >
             {children}
           </main>

@@ -175,10 +175,7 @@ export function computeGridAnalytics(
       }
     }
 
-    const distribution: Record<string, number> = {};
-    for (const [col, count] of counts) {
-      distribution[col] = count;
-    }
+    const distribution: Record<string, number> = Object.fromEntries(counts);
 
     return { rowLabel, mean, distribution };
   });

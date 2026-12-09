@@ -8,11 +8,14 @@ import {
   Eye,
   MoreHorizontal,
   Search,
+  SlidersHorizontal,
   Trash2,
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DataTable } from "@/components/ui/data-table";
+import { MobileBottomSheet } from "@/components/ui/mobile-bottom-sheet";
+import { MobileStatusBadge } from "@/components/ui/mobile-status-badge";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -76,6 +79,31 @@ interface InstrukturTableProps {
   canExport: boolean;
 }
 
+function InstrukturActions({ name, onDetail, onDelete }: {
+  name: string;
+  onDetail: () => void;
+  onDelete?: () => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon-sm" className="max-md:size-[44px]" aria-label={`Tindakan untuk ${name}`}>
+          <MoreHorizontal className="h-4 w-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={onDetail}><Eye className="mr-2 h-4 w-4" />Detail</DropdownMenuItem>
+        {onDelete && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem variant="destructive" onClick={onDelete}><Trash2 className="mr-2 h-4 w-4" />Hapus</DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 export function InstrukturTable({
   initialData,
   canManage,
@@ -93,6 +121,7 @@ export function InstrukturTable({
   const [filterLevel, setFilterLevel] = useState("__all__");
   const [filterRate, setFilterRate] = useState("__all__");
   const [filterBank, setFilterBank] = useState("__all__");
+  const [filterOpen, setFilterOpen] = useState(false);
 
   const programOptions = useMemo(() => {
     const set = new Set<string>();
@@ -103,6 +132,14 @@ export function InstrukturTable({
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b, "id"));
   }, [initialData]);
+
+  const filters = [
+    { name: "status", width: "w-[130px]", label: "Status", all: "Semua Status", value: filterStatus, setValue: setFilterStatus, options: [["active", "Aktif"], ["inactive", "Nonaktif"]] },
+    { name: "program", width: "w-[155px]", label: "Program", all: "Semua Program", value: filterProgram, setValue: setFilterProgram, options: programOptions.map((program) => [program, program] as const) },
+    { name: "level", width: "w-[130px]", label: "Level", all: "Semua Level", value: filterLevel, setValue: setFilterLevel, options: [["basic", "Basic"], ["middle", "Middle"], ["senior", "Senior"]] },
+    { name: "tarif", width: "w-[150px]", label: "Tarif", all: "Semua Tarif", value: filterRate, setValue: setFilterRate, options: [["complete", "Sudah ada"], ["missing", "Belum ada"]] },
+    { name: "rekening", width: "w-[160px]", label: "Rekening", all: "Semua Rekening", value: filterBank, setValue: setFilterBank, options: [["available", "Sudah ada"], ["missing", "Belum ada"]] },
+  ] as const;
 
   const filteredData = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -264,35 +301,11 @@ export function InstrukturTable({
       header: "",
       cell: ({ row }) => (
         <div className="flex justify-end">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm">
-                <MoreHorizontal className="h-4 w-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem
-                onClick={() =>
-                  router.push(`/jadwal-otomatis/instruktur/${row.original.id}`)
-                }
-              >
-                <Eye className="mr-2 h-4 w-4" />
-                Detail
-              </DropdownMenuItem>
-              {canManage ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    variant="destructive"
-                    onClick={() => setDeleteTarget(row.original)}
-                  >
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Hapus
-                  </DropdownMenuItem>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <InstrukturActions
+            name={row.original.name}
+            onDetail={() => router.push(`/jadwal-otomatis/instruktur/${row.original.id}`)}
+            onDelete={canManage ? () => setDeleteTarget(row.original) : undefined}
+          />
         </div>
       ),
     });
@@ -394,67 +407,83 @@ export function InstrukturTable({
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <Select value={filterStatus} onValueChange={setFilterStatus}>
-              <SelectTrigger className="h-9 w-[130px] text-xs">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">Semua Status</SelectItem>
-                <SelectItem value="active">Aktif</SelectItem>
-                <SelectItem value="inactive">Nonaktif</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={filterProgram} onValueChange={setFilterProgram}>
-              <SelectTrigger className="h-9 w-[155px] text-xs">
-                <SelectValue placeholder="Program" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">Semua Program</SelectItem>
-                {programOptions.map((program) => (
-                  <SelectItem key={program} value={program}>
-                    {program}
-                  </SelectItem>
+          <div className="md:hidden">
+            <MobileBottomSheet
+              open={filterOpen}
+              onOpenChange={setFilterOpen}
+              title="Filter Instruktur"
+              description="Pilih kriteria untuk menyaring daftar instruktur."
+              trigger={<Button variant="outline" className="min-h-[44px] w-full"><SlidersHorizontal /> Filter{filters.some((filter) => filter.value !== "__all__") ? " aktif" : ""}</Button>}
+            >
+              <form
+                className="grid min-w-0 gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const fields = new FormData(event.currentTarget);
+                  filters.forEach(({ name, setValue }) => setValue(String(fields.get(name) ?? "__all__")));
+                  setFilterOpen(false);
+                }}
+              >
+                {filters.map(({ name, label, all, value, options }) => (
+                  <label key={name} className="grid min-w-0 gap-1 text-sm font-medium">
+                    {label}
+                    <select name={name} defaultValue={value} className="min-h-[44px] w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base">
+                      <option value="__all__">{all}</option>
+                      {options.map(([key, option]) => <option key={key} value={key}>{option}</option>)}
+                    </select>
+                  </label>
                 ))}
-              </SelectContent>
-            </Select>
-            <Select value={filterLevel} onValueChange={setFilterLevel}>
-              <SelectTrigger className="h-9 w-[130px] text-xs">
-                <SelectValue placeholder="Level" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">Semua Level</SelectItem>
-                <SelectItem value="basic">Basic</SelectItem>
-                <SelectItem value="middle">Middle</SelectItem>
-                <SelectItem value="senior">Senior</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={filterRate} onValueChange={setFilterRate}>
-              <SelectTrigger className="h-9 w-[150px] text-xs">
-                <SelectValue placeholder="Tarif" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">Semua Tarif</SelectItem>
-                <SelectItem value="complete">Sudah ada</SelectItem>
-                <SelectItem value="missing">Belum ada</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={filterBank} onValueChange={setFilterBank}>
-              <SelectTrigger className="h-9 w-[160px] text-xs">
-                <SelectValue placeholder="Rekening" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__all__">Semua Rekening</SelectItem>
-                <SelectItem value="available">Sudah ada</SelectItem>
-                <SelectItem value="missing">Belum ada</SelectItem>
-              </SelectContent>
-            </Select>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" className="min-h-[44px]" onClick={() => {
+                    filters.forEach(({ setValue }) => setValue("__all__"));
+                    setFilterOpen(false);
+                  }}>Reset</Button>
+                  <Button type="submit" className="min-h-[44px] flex-1">Terapkan Filter</Button>
+                </div>
+              </form>
+            </MobileBottomSheet>
+          </div>
+          <div className="hidden flex-wrap gap-2 md:flex">
+            {filters.map(({ name, width, label, all, value, setValue, options }) => (
+              <Select key={name} value={value} onValueChange={setValue}>
+                <SelectTrigger className={"h-9 text-xs " + width} aria-label={label}>
+                  <SelectValue placeholder={label} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">{all}</SelectItem>
+                  {options.map(([key, option]) => <SelectItem key={key} value={key}>{option}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            ))}
           </div>
 
           <DataTable
             columns={columns}
             data={filteredData}
             emptyMessage="Belum ada instruktur yang sesuai filter."
+            renderMobileCard={(row) => (
+              <article className="min-w-0 space-y-2.5 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="wrap-anywhere text-sm font-semibold">{row.name}</h3>
+                    <p className="wrap-anywhere text-xs text-muted-foreground">{row.email ?? row.phone ?? "-"}</p>
+                  </div>
+                  <MobileStatusBadge tone={row.isActive ? "success" : "draft"}>{row.isActive ? "Aktif" : "Nonaktif"}</MobileStatusBadge>
+                </div>
+                <p className="wrap-anywhere text-sm">{row.primaryProgram ?? "-"} · {row.expertiseCount} keahlian</p>
+                <dl className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 p-2.5 text-xs">
+                  <div><dt className="text-muted-foreground">Tarif</dt><dd>{row.hasRate ? `${row.rateCount} tarif` : "Belum ada"}</dd></div>
+                  <div><dt className="text-muted-foreground">Rekening</dt><dd>{row.hasBankAccount ? "Ada" : "Belum ada"}</dd></div>
+                  <div><dt className="text-muted-foreground">Beban Kerja</dt><dd>{row.weeklySessions} sesi / 7 hari · {row.monthlySessions} sesi / 30 hari</dd></div>
+                  <div><dt className="text-muted-foreground">Kelas Aktif</dt><dd>{row.activeClassCount}</dd></div>
+                  <div className="col-span-2"><dt className="text-muted-foreground">Sesi Berikutnya</dt><dd>{row.nextSessionDate ? formatTanggalPendek(row.nextSessionDate) : "-"}</dd></div>
+                </dl>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" className="min-h-[44px] flex-1" onClick={() => router.push(`/jadwal-otomatis/instruktur/${row.id}`)}>Detail</Button>
+                  {canManage && <Button variant="outline" size="icon" className="size-[44px]" onClick={() => setDeleteTarget(row)} aria-label={`Hapus ${row.name}`}><Trash2 className="text-destructive" /></Button>}
+                </div>
+              </article>
+            )}
           />
         </CardContent>
       </Card>

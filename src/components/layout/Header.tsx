@@ -169,14 +169,14 @@ export function Header({
           <Button
             variant="ghost"
             size="icon"
-            className="h-10 w-10 text-muted-foreground hover:text-foreground active:bg-muted lg:hidden"
+            className="size-[44px] text-muted-foreground hover:text-foreground active:bg-muted lg:hidden"
             onClick={onOpenSearch}
             aria-label="Cari (Ctrl+K)"
             title="Cari (Ctrl+K)"
           >
             <Search className="h-4 w-4" />
           </Button>
-          <Button asChild variant="ghost" size="icon" className="relative h-10 w-10 text-muted-foreground hover:text-foreground active:bg-muted lg:hidden">
+          <Button asChild variant="ghost" size="icon" className="relative size-[44px] text-muted-foreground hover:text-foreground active:bg-muted lg:hidden">
             <Link href="/chat" aria-label={unreadChatCount > 0 ? `Chat Internal, ${unreadChatCount} pesan belum dibaca` : "Buka Chat Internal"} aria-current={pathname === "/chat" ? "page" : undefined} title="Chat Internal">
               <MessageSquare className="h-4 w-4" />
               {unreadChatCount > 0 && (
@@ -192,7 +192,7 @@ export function Header({
           {/* Profile Dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className="h-8 gap-2 rounded-full px-1.5 sm:px-2">
+              <Button variant="ghost" size="sm" aria-label={`Menu akun ${name}`} className="h-8 gap-2 rounded-full px-1.5 max-lg:min-h-[44px] max-lg:min-w-[44px] sm:px-2">
                 {showAvatar ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img

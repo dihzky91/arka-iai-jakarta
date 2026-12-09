@@ -181,8 +181,8 @@ export default function EvaluasiPublicPage() {
       <Card className="w-full overflow-hidden rounded-3xl border-white/70 bg-white/85 py-0 shadow-[0_8px_30px_rgb(15,23,42,0.08)] ring-1 ring-slate-100 backdrop-blur">
         <CardContent className="p-0">
           {/* Kegiatan info */}
-          <div className="border-b border-slate-100 bg-slate-50/70 px-6 py-5">
-            <h2 className="text-base font-medium text-slate-800">
+          <div className="border-b border-slate-100 bg-slate-50/70 px-6 py-5 max-sm:px-4">
+            <h2 className="text-base font-medium text-slate-800 max-sm:wrap-anywhere">
               {kuesioner.kegiatanNama}
             </h2>
             <p className="mt-1 text-sm text-slate-500">
@@ -191,7 +191,7 @@ export default function EvaluasiPublicPage() {
           </div>
 
           {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-6 p-6">
+          <form onSubmit={handleSubmit} className="space-y-6 p-6 max-sm:p-4">
             {/* Error message */}
             {error && (
               <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4">

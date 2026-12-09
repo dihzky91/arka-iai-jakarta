@@ -93,12 +93,12 @@ export function PenilaianDetail({ data }: PenilaianDetailProps) {
   return (
     <>
       {/* Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-medium tracking-tight">
+      <div className="flex items-start justify-between max-sm:flex-col max-sm:gap-2">
+        <div className="max-sm:min-w-0">
+          <h1 className="text-2xl font-medium tracking-tight max-sm:wrap-anywhere max-sm:text-xl max-sm:font-semibold">
             Penilaian: {data.namaKaryawan}
           </h1>
-          <p className="text-muted-foreground">
+          <p className="text-muted-foreground max-sm:mt-1 max-sm:wrap-anywhere max-sm:text-sm">
             {data.jabatan ?? ""} {data.divisiNama ? `— ${data.divisiNama}` : ""}
             {" · "}Periode: {data.periodeNama}
           </p>
@@ -198,15 +198,15 @@ export function PenilaianDetail({ data }: PenilaianDetailProps) {
       {(data.status === "submitted" || data.status === "reviewed") && (
         <Card>
           <CardContent className="pt-6">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between max-sm:flex-col max-sm:items-stretch max-sm:gap-2">
               <Link
                 href={`/absensi?userId=${data.userId}`}
-                className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+                className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors max-sm:min-h-[44px]"
               >
                 <ExternalLink className="h-3.5 w-3.5" />
                 Lihat data absensi karyawan
               </Link>
-              <div className="flex gap-2">
+              <div className="flex gap-2 max-sm:flex-wrap max-sm:[&>button]:min-h-[44px] max-sm:[&>button]:flex-1">
                 {data.status === "submitted" && (
                   <Button
                     variant="outline"

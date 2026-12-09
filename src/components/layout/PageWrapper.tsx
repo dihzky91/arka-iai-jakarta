@@ -22,13 +22,13 @@ export function PageWrapper({
           {backHref && (
             <Link
               href={backHref}
-              className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
+              className="mb-2 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors max-md:min-h-[44px]"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               Kembali
             </Link>
           )}
-          <h1 className="text-xl font-semibold tracking-tight text-foreground sm:text-2xl sm:font-medium">{title}</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-foreground max-md:wrap-anywhere sm:text-2xl sm:font-medium">{title}</h1>
           {description ? (
             <p className="mt-1 text-sm leading-5 text-muted-foreground sm:leading-6">{description}</p>
           ) : null}
