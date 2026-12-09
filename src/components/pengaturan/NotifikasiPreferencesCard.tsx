@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Bell, Loader2, Mail } from "lucide-react";
+import { Bell, Loader2, Mail, Smartphone } from "lucide-react";
 import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -14,17 +15,27 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import { Switch } from "@/components/ui/switch";
+import {
+  isEmailSupportedForNotificationType,
+  type NotificationType,
+} from "@/lib/notifications";
 import {
   updateMyNotificationPreferences,
   type NotificationPreferencesRow,
 } from "@/server/actions/notificationPreferences";
+import {
+  setMyPushPreferences,
+  type MyPushDevicesOverview,
+} from "@/server/actions/pushSubscriptions";
 
 interface Props {
   initial: NotificationPreferencesRow;
+  initialPush?: MyPushDevicesOverview;
 }
 
-const NOTIFICATION_TYPES: Array<{
-  key: string;
+const NOTIFICATION_TYPE_ITEMS: Array<{
+  key: NotificationType;
   label: string;
   description: string;
   inAppField: keyof NotificationPreferencesRow;
@@ -117,15 +128,34 @@ const NOTIFICATION_TYPES: Array<{
   {
     key: "system",
     label: "Sistem",
-    description: "Notifikasi operasional umum dari sistem.",
+    description: "Notifikasi operasional umum, pengumuman, chat, dan jadwal.",
     inAppField: "inAppSystem",
     emailField: "emailSystem",
   },
 ];
 
-export function NotifikasiPreferencesCard({ initial }: Props) {
+export function NotifikasiPreferencesCard({ initial, initialPush }: Props) {
   const [isPending, startTransition] = useTransition();
+  const [isMasterPending, startMasterTransition] = useTransition();
   const [state, setState] = useState<NotificationPreferencesRow>(initial);
+  const [pushMaster, setPushMaster] = useState<boolean>(
+    initialPush?.pushMasterEnabled ?? false,
+  );
+  const [pushTypes, setPushTypes] = useState<Record<NotificationType, boolean>>(
+    () =>
+      initialPush?.pushTypeOverrides ??
+      NOTIFICATION_TYPE_ITEMS.reduce(
+        (acc, item) => {
+          acc[item.key] = true;
+          return acc;
+        },
+        {} as Record<NotificationType, boolean>,
+      ),
+  );
+
+  const pushServiceAvailable = Boolean(
+    initialPush?.featureEnabled && initialPush?.providerReady,
+  );
 
   function setField<K extends keyof NotificationPreferencesRow>(
     key: K,
@@ -134,10 +164,29 @@ export function NotifikasiPreferencesCard({ initial }: Props) {
     setState((prev) => ({ ...prev, [key]: value }));
   }
 
+  function handleMasterPushToggle(nextEnabled: boolean) {
+    if (!pushServiceAvailable) return;
+    const previous = pushMaster;
+    startMasterTransition(async () => {
+      const result = await setMyPushPreferences({ enabled: nextEnabled });
+      if (result.ok) {
+        setPushMaster(nextEnabled);
+        toast.success(
+          nextEnabled
+            ? "Preferensi master Web Push diaktifkan."
+            : "Web Push dinonaktifkan. Pengiriman berikutnya dihentikan.",
+        );
+      } else {
+        setPushMaster(previous);
+        toast.error(result.error);
+      }
+    });
+  }
+
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     startTransition(async () => {
-      const result = await updateMyNotificationPreferences({
+      const inAppEmailResult = await updateMyNotificationPreferences({
         inAppDisposisiBaru: state.inAppDisposisiBaru,
         inAppDisposisiDeadline: state.inAppDisposisiDeadline,
         inAppSuratKeluarApproval: state.inAppSuratKeluarApproval,
@@ -166,11 +215,24 @@ export function NotifikasiPreferencesCard({ initial }: Props) {
         emailSystem: state.emailSystem,
         deadlineReminderDays: state.deadlineReminderDays,
       });
-      if (result.ok) {
-        toast.success("Preferensi notifikasi berhasil disimpan.");
-      } else {
-        toast.error(result.error);
+
+      if (!inAppEmailResult.ok) {
+        toast.error(inAppEmailResult.error);
+        return;
       }
+
+      if (initialPush && pushServiceAvailable) {
+        const pushResult = await setMyPushPreferences({
+          enabled: pushMaster,
+          typeOverrides: pushTypes,
+        });
+        if (!pushResult.ok) {
+          toast.error(pushResult.error);
+          return;
+        }
+      }
+
+      toast.success("Preferensi notifikasi berhasil disimpan.");
     });
   }
 
@@ -178,52 +240,145 @@ export function NotifikasiPreferencesCard({ initial }: Props) {
     <Card className="rounded-[24px]">
       <CardHeader>
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
             <Bell className="h-5 w-5" />
           </div>
           <div>
             <CardTitle>Preferensi Notifikasi</CardTitle>
             <CardDescription>
-              Atur jenis notifikasi yang Anda terima di aplikasi maupun email.
+              Atur jenis notifikasi yang Anda terima di aplikasi, email, maupun Web Push secara terpisah.
             </CardDescription>
           </div>
         </div>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-6">
-          {/* Header row */}
-          <div className="hidden grid-cols-[1fr_auto_auto] items-center gap-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:grid">
+          {/* Master Web Push Opt-in */}
+          {initialPush && (
+            <div className="flex flex-col gap-3 rounded-2xl border border-border bg-muted/30 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Smartphone className="h-4 w-4 text-primary" />
+                  <p className="text-sm font-medium text-foreground">
+                    Notifikasi Web Push
+                  </p>
+                  {!pushServiceAvailable && (
+                    <Badge variant="secondary">Layanan sementara tidak tersedia</Badge>
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {pushServiceAvailable
+                    ? "Kontrol utama pengiriman Web Push di akun Anda. Mematikan tombol ini langsung menghentikan pengiriman push berikutnya tanpa memengaruhi In-App atau Email."
+                    : "Layanan Web Push belum diaktifkan untuk akun atau lingkungan ini. Notifikasi In-App dan Email tetap berjalan normal."}
+                </p>
+              </div>
+              <div className="flex items-center justify-between gap-2 sm:justify-end">
+                <span className="text-xs text-muted-foreground sm:hidden">
+                  {pushMaster ? "Aktif" : "Nonaktif"}
+                </span>
+                <Switch
+                  aria-label="Aktifkan preferensi master Web Push"
+                  checked={pushMaster}
+                  disabled={!pushServiceAvailable || isMasterPending || isPending}
+                  onCheckedChange={handleMasterPushToggle}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Header row desktop */}
+          <div
+            className={`hidden items-center gap-4 text-xs font-semibold uppercase tracking-wider text-muted-foreground sm:grid ${
+              initialPush
+                ? "sm:grid-cols-[1fr_auto_auto_auto]"
+                : "sm:grid-cols-[1fr_auto_auto]"
+            }`}
+          >
             <div>Jenis Notifikasi</div>
             <div className="flex w-20 items-center justify-center gap-1.5">
               <Bell className="h-3.5 w-3.5" /> In-App
             </div>
-            <div className="flex w-20 items-center justify-center gap-1.5">
+            <div className="flex w-24 items-center justify-center gap-1.5">
               <Mail className="h-3.5 w-3.5" /> Email
             </div>
+            {initialPush && (
+              <div className="flex w-24 items-center justify-center gap-1.5">
+                <Smartphone className="h-3.5 w-3.5" /> Web Push
+              </div>
+            )}
           </div>
 
           <div className="space-y-3">
-            {NOTIFICATION_TYPES.map((item) => (
-              <div
-                key={item.key}
-                className="grid grid-cols-1 gap-3 rounded-2xl border border-border bg-muted/25 px-4 py-3 sm:grid-cols-[1fr_auto_auto] sm:items-center sm:gap-4"
-              >
-                <div>
-                  <p className="text-sm font-medium text-foreground">{item.label}</p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{item.description}</p>
+            {NOTIFICATION_TYPE_ITEMS.map((item) => {
+              const emailSupported = isEmailSupportedForNotificationType(item.key);
+              const pushDisabled =
+                !pushServiceAvailable || !pushMaster || isPending || isMasterPending;
+
+              return (
+                <div
+                  key={item.key}
+                  className={`grid grid-cols-1 gap-3 rounded-2xl border border-border bg-muted/25 px-4 py-3 sm:items-center sm:gap-4 ${
+                    initialPush
+                      ? "sm:grid-cols-[1fr_auto_auto_auto]"
+                      : "sm:grid-cols-[1fr_auto_auto]"
+                  }`}
+                >
+                  <div>
+                    <p className="text-sm font-medium text-foreground">
+                      {item.label}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {item.description}
+                    </p>
+                  </div>
+
+                  {/* Kanal In-App */}
+                  <ChannelSwitchCell
+                    label="In-App"
+                    ariaLabel={`In-App untuk ${item.label}`}
+                    checked={Boolean(state[item.inAppField])}
+                    disabled={isPending}
+                    onCheckedChange={(v) => setField(item.inAppField, v as never)}
+                    widthClass="sm:w-20"
+                  />
+
+                  {/* Kanal Email */}
+                  {emailSupported ? (
+                    <ChannelSwitchCell
+                      label="Email"
+                      ariaLabel={`Email untuk ${item.label}`}
+                      checked={Boolean(state[item.emailField])}
+                      disabled={isPending}
+                      onCheckedChange={(v) => setField(item.emailField, v as never)}
+                      widthClass="sm:w-24"
+                    />
+                  ) : (
+                    <div className="flex w-full items-center justify-between gap-2 sm:w-24 sm:justify-center">
+                      <span className="text-xs text-muted-foreground sm:hidden">
+                        Email
+                      </span>
+                      <Badge variant="outline" className="text-[11px] font-normal text-muted-foreground">
+                        Belum tersedia
+                      </Badge>
+                    </div>
+                  )}
+
+                  {/* Kanal Web Push */}
+                  {initialPush && (
+                    <ChannelSwitchCell
+                      label="Web Push"
+                      ariaLabel={`Web Push untuk ${item.label}`}
+                      checked={pushMaster ? Boolean(pushTypes[item.key]) : false}
+                      disabled={pushDisabled}
+                      onCheckedChange={(v) =>
+                        setPushTypes((prev) => ({ ...prev, [item.key]: v }))
+                      }
+                      widthClass="sm:w-24"
+                    />
+                  )}
                 </div>
-                <Toggle
-                  label="In-App"
-                  checked={Boolean(state[item.inAppField])}
-                  onChange={(v) => setField(item.inAppField, v as never)}
-                />
-                <Toggle
-                  label="Email"
-                  checked={Boolean(state[item.emailField])}
-                  onChange={(v) => setField(item.emailField, v as never)}
-                />
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <Separator />
@@ -264,33 +419,32 @@ export function NotifikasiPreferencesCard({ initial }: Props) {
   );
 }
 
-function Toggle({
+function ChannelSwitchCell({
   label,
+  ariaLabel,
   checked,
-  onChange,
+  disabled,
+  onCheckedChange,
+  widthClass,
 }: {
   label: string;
+  ariaLabel: string;
   checked: boolean;
-  onChange: (v: boolean) => void;
+  disabled?: boolean;
+  onCheckedChange: (v: boolean) => void;
+  widthClass: string;
 }) {
   return (
-    <label className="flex w-full cursor-pointer items-center justify-between gap-2 sm:w-20 sm:justify-center">
+    <div
+      className={`flex w-full items-center justify-between gap-2 ${widthClass} sm:justify-center`}
+    >
       <span className="text-xs text-muted-foreground sm:hidden">{label}</span>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-          checked ? "bg-primary" : "bg-muted-foreground/25"
-        }`}
-      >
-        <span
-          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-            checked ? "translate-x-4" : "translate-x-0.5"
-          }`}
-        />
-      </button>
-    </label>
+      <Switch
+        aria-label={ariaLabel}
+        checked={checked}
+        disabled={disabled}
+        onCheckedChange={onCheckedChange}
+      />
+    </div>
   );
 }

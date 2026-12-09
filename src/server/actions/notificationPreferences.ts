@@ -107,23 +107,16 @@ export async function updateMyNotificationPreferences(input: unknown) {
     };
   }
 
-  const [existing] = await db
-    .select({ id: notificationPreferences.id })
-    .from(notificationPreferences)
-    .where(eq(notificationPreferences.userId, userId))
-    .limit(1);
-
-  if (existing) {
-    await db
-      .update(notificationPreferences)
-      .set({ ...parsed.data, updatedAt: new Date() })
-      .where(eq(notificationPreferences.userId, userId));
-  } else {
-    await db
-      .insert(notificationPreferences)
-      .values({ userId, ...parsed.data });
-  }
+  const now = new Date();
+  await db
+    .insert(notificationPreferences)
+    .values({ userId, ...parsed.data, updatedAt: now })
+    .onConflictDoUpdate({
+      target: notificationPreferences.userId,
+      set: { ...parsed.data, updatedAt: now },
+    });
 
   revalidatePath("/pengaturan");
+  revalidatePath("/profil");
   return { ok: true as const };
 }

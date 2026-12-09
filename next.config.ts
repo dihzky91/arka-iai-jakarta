@@ -25,7 +25,12 @@ const allowedDevOrigins = Array.from(
 
 const nextConfig: NextConfig = {
   // Paket server-only yang perlu dijalankan di Node.js tanpa di-bundle Turbopack
-  serverExternalPackages: ["@react-pdf/renderer", "qrcode", "@simplewebauthn/server"],
+  serverExternalPackages: [
+    "@react-pdf/renderer",
+    "qrcode",
+    "@simplewebauthn/server",
+    "web-push",
+  ],
 
 
   // Aktifkan strict mode React

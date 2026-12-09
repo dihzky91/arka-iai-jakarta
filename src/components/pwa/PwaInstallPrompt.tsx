@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Download, Share, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PUSH_SUBSCRIPTION_CHANGED_EVENT } from "@/lib/pwa-push";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -49,14 +50,25 @@ export function PwaInstallPrompt() {
   const [dismissed, setDismissed] = useState(true);
 
   useEffect(() => {
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === "ARKA_PUSH_SUBSCRIPTION_CHANGED") {
+        window.dispatchEvent(new CustomEvent(PUSH_SUBSCRIPTION_CHANGED_EVENT));
+      }
+    };
+
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
         // Abaikan jika gagal registrasi (mis. lingkungan non-HTTPS / browser tidak mendukung)
       });
+      navigator.serviceWorker.addEventListener("message", handleSwMessage);
     }
 
     if (isStandaloneMode() || isDismissedRecently()) {
-      return;
+      return () => {
+        if ("serviceWorker" in navigator) {
+          navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+        }
+      };
     }
 
     setDismissed(false);
@@ -80,6 +92,9 @@ export function PwaInstallPrompt() {
     window.addEventListener("appinstalled", handleAppInstalled);
 
     return () => {
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("message", handleSwMessage);
+      }
       window.removeEventListener(
         "beforeinstallprompt",
         handleBeforeInstallPrompt,

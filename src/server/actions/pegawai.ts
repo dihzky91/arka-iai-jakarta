@@ -23,6 +23,11 @@ import {
   suratKeluar,
   suratMasuk,
   disposisi,
+  notifications,
+  notificationEvents,
+  notificationPushSubscriptions,
+  notificationPushDeliveries,
+  attendanceNotificationRollouts,
 } from "@/server/db/schema";
 import { auth, type AuthSession } from "@/server/auth";
 import { env } from "@/lib/env";
@@ -642,6 +647,41 @@ export async function deletePegawai(data: unknown) {
     await tx
       .delete(pegawaiPernyataanIntegritas)
       .where(eq(pegawaiPernyataanIntegritas.userId, parsed.id));
+
+    // Bersihkan artefak notifikasi & push binding milik akun yang memenuhi syarat hard delete
+    const userEventRows = await tx
+      .select({ id: notificationEvents.id })
+      .from(notificationEvents)
+      .where(eq(notificationEvents.userId, parsed.id));
+    const userSubRows = await tx
+      .select({ id: notificationPushSubscriptions.id })
+      .from(notificationPushSubscriptions)
+      .where(eq(notificationPushSubscriptions.userId, parsed.id));
+
+    const userEventIds = userEventRows.map((row) => row.id);
+    const userSubIds = userSubRows.map((row) => row.id);
+
+    if (userEventIds.length > 0) {
+      await tx
+        .delete(notificationPushDeliveries)
+        .where(inArray(notificationPushDeliveries.eventId, userEventIds));
+    }
+    if (userSubIds.length > 0) {
+      await tx
+        .delete(notificationPushDeliveries)
+        .where(inArray(notificationPushDeliveries.subscriptionId, userSubIds));
+    }
+    await tx.delete(notifications).where(eq(notifications.userId, parsed.id));
+    await tx
+      .delete(notificationPushSubscriptions)
+      .where(eq(notificationPushSubscriptions.userId, parsed.id));
+    await tx
+      .delete(notificationEvents)
+      .where(eq(notificationEvents.userId, parsed.id));
+    await tx
+      .update(attendanceNotificationRollouts)
+      .set({ updatedBy: null })
+      .where(eq(attendanceNotificationRollouts.updatedBy, parsed.id));
 
     // Hapus auth account & invitation records sebelum hapus user
     await tx.delete(account).where(eq(account.userId, parsed.id));

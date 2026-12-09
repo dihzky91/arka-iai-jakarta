@@ -4,7 +4,7 @@ import { asc, desc, eq, sql, and, gte, lte, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import { db } from "@/server/db";
-import { writeAuditLog } from "@/server/lib/audit";
+import { writeAuditLog, writeAuditLogReturningId } from "@/server/lib/audit";
 import {
   getEffectivePengawasInfo,
   getEffectivePengawasInfoMap,
@@ -15,7 +15,11 @@ import {
   syncJadwalAdminJagaEvent,
   removeJadwalAdminJagaEvent,
 } from "@/server/actions/calendar";
-import { notifyPenugasanPengawas } from "@/server/lib/notifications";
+import {
+  buildNotificationEventKey,
+  emitPenugasanPengawasInTx,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import {
   jadwalAdminJagaCreateSchema,
   jadwalAdminJagaUpdateSchema,
@@ -104,38 +108,67 @@ export async function createJadwalAdminJaga(data: JadwalAdminJagaCreateInput) {
   const parsed = jadwalAdminJagaCreateSchema.parse(data);
   const session = await requirePermission("jadwalUjian", "manage");
 
-  const id = nanoid();
-  await db.insert(jadwalAdminJaga).values({
-    id,
-    kelasId: parsed.kelasId,
-    tanggal: parsed.tanggal,
-    jamMulai: parsed.jamMulai,
-    jamSelesai: parsed.jamSelesai,
-    materi: parsed.materi,
-    pengawasId: parsed.pengawasId,
-    catatan: parsed.catatan || null,
-  });
-
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "CREATE_JADWAL_ADMIN_JAGA",
-    entitasType: "jadwal_admin_jaga",
-    entitasId: id,
-    detail: {
-      tanggal: parsed.tanggal,
-      jamMulai: parsed.jamMulai,
-      jamSelesai: parsed.jamSelesai,
-      materi: parsed.materi,
-      pengawasId: parsed.pengawasId,
-    },
-  });
-
-  // Sync to calendar & notify linked user
   const jajInfo = await getEffectivePengawasInfo(parsed.pengawasId);
   const [jajKelas] = await db
     .select({ namaKelas: kelasUjian.namaKelas })
     .from(kelasUjian)
     .where(eq(kelasUjian.id, parsed.kelasId));
+
+  const id = nanoid();
+  let postCommitEmail: (() => Promise<void>) | null = null;
+  await db.transaction(async (tx) => {
+    await tx.insert(jadwalAdminJaga).values({
+      id,
+      kelasId: parsed.kelasId,
+      tanggal: parsed.tanggal,
+      jamMulai: parsed.jamMulai,
+      jamSelesai: parsed.jamSelesai,
+      materi: parsed.materi,
+      pengawasId: parsed.pengawasId,
+      catatan: parsed.catatan || null,
+    });
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "CREATE_JADWAL_ADMIN_JAGA",
+        entitasType: "jadwal_admin_jaga",
+        entitasId: id,
+        detail: {
+          tanggal: parsed.tanggal,
+          jamMulai: parsed.jamMulai,
+          jamSelesai: parsed.jamSelesai,
+          materi: parsed.materi,
+          pengawasId: parsed.pengawasId,
+        },
+      },
+      tx,
+    );
+
+    if (jajInfo?.userId && jajKelas) {
+      postCommitEmail = await emitPenugasanPengawasInTx(
+        {
+          userId: jajInfo.userId,
+          action: "assigned",
+          role: "admin_jaga",
+          mataPelajaran: [parsed.materi],
+          namaKelas: jajKelas.namaKelas,
+          tanggal: parsed.tanggal,
+          jamMulai: parsed.jamMulai,
+          jamSelesai: parsed.jamSelesai,
+          entitasType: "jadwal_admin_jaga",
+          entitasId: id,
+          eventKey: buildNotificationEventKey(
+            "jadwal-admin-jaga",
+            id,
+            "created-assigned",
+          ),
+        },
+        tx,
+      );
+    }
+  });
+
   if (jajInfo && jajKelas) {
     await syncJadwalAdminJagaEvent(
       id,
@@ -147,23 +180,11 @@ export async function createJadwalAdminJaga(data: JadwalAdminJagaCreateInput) {
       parsed.materi,
       jajInfo.userId,
     );
-    if (jajInfo.userId) {
-      await notifyPenugasanPengawas({
-        userId: jajInfo.userId,
-        action: "assigned",
-        role: "admin_jaga",
-        mataPelajaran: [parsed.materi],
-        namaKelas: jajKelas.namaKelas,
-        tanggal: parsed.tanggal,
-        jamMulai: parsed.jamMulai,
-        jamSelesai: parsed.jamSelesai,
-        entitasType: "jadwal_admin_jaga",
-        entitasId: id,
-      });
-    }
   }
+  if (postCommitEmail) await (postCommitEmail as () => Promise<void>)();
 
   revalidatePath("/jadwal-ujian/admin-jaga");
+  revalidateNotificationPaths();
   revalidatePath("/kalender");
   return { ok: true as const, id };
 }
@@ -172,100 +193,161 @@ export async function updateJadwalAdminJaga(data: JadwalAdminJagaUpdateInput) {
   const parsed = jadwalAdminJagaUpdateSchema.parse(data);
   const session = await requirePermission("jadwalUjian", "manage");
 
-  const existing = await db
-    .select({
-      id: jadwalAdminJaga.id,
-      pengawasId: jadwalAdminJaga.pengawasId,
-      tanggal: jadwalAdminJaga.tanggal,
-      jamMulai: jadwalAdminJaga.jamMulai,
-      jamSelesai: jadwalAdminJaga.jamSelesai,
-      materi: jadwalAdminJaga.materi,
-      namaKelas: kelasUjian.namaKelas,
-    })
-    .from(jadwalAdminJaga)
-    .leftJoin(kelasUjian, eq(jadwalAdminJaga.kelasId, kelasUjian.id))
-    .where(eq(jadwalAdminJaga.id, parsed.id));
-  if (!existing[0]) return { ok: false as const, error: "Data tidak ditemukan." };
+  const updatedAt = new Date();
+  const txResult = await db.transaction(async (tx) => {
+    // Lock baris jadwal terlebih dahulu melalui tx agar dua request paralel tidak membaca state pengawas lama yang sama.
+    const [locked] = await tx
+      .select({
+        id: jadwalAdminJaga.id,
+        kelasId: jadwalAdminJaga.kelasId,
+        pengawasId: jadwalAdminJaga.pengawasId,
+        tanggal: jadwalAdminJaga.tanggal,
+        jamMulai: jadwalAdminJaga.jamMulai,
+        jamSelesai: jadwalAdminJaga.jamSelesai,
+        materi: jadwalAdminJaga.materi,
+      })
+      .from(jadwalAdminJaga)
+      .where(eq(jadwalAdminJaga.id, parsed.id))
+      .for("update");
 
-  await db
-    .update(jadwalAdminJaga)
-    .set({
-      kelasId: parsed.kelasId,
-      tanggal: parsed.tanggal,
-      jamMulai: parsed.jamMulai,
-      jamSelesai: parsed.jamSelesai,
-      materi: parsed.materi,
-      pengawasId: parsed.pengawasId,
-      catatan: parsed.catatan || null,
-      updatedAt: new Date(),
-    })
-    .where(eq(jadwalAdminJaga.id, parsed.id));
+    if (!locked) {
+      return { ok: false as const, error: "Data tidak ditemukan." };
+    }
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "UPDATE_JADWAL_ADMIN_JAGA",
-    entitasType: "jadwal_admin_jaga",
-    entitasId: parsed.id,
-    detail: {
-      tanggal: parsed.tanggal,
-      jamMulai: parsed.jamMulai,
-      jamSelesai: parsed.jamSelesai,
-      materi: parsed.materi,
-      pengawasId: parsed.pengawasId,
-    },
+    const pengawasChanged = locked.pengawasId !== parsed.pengawasId;
+    const pengawasLookupIds = pengawasChanged
+      ? [parsed.pengawasId, locked.pengawasId]
+      : [parsed.pengawasId];
+    const kelasLookupIds = [...new Set([parsed.kelasId, locked.kelasId])];
+
+    const [pengawasInfoMap, kelasRows] = await Promise.all([
+      getEffectivePengawasInfoMap(pengawasLookupIds, tx),
+      tx
+        .select({ id: kelasUjian.id, namaKelas: kelasUjian.namaKelas })
+        .from(kelasUjian)
+        .where(inArray(kelasUjian.id, kelasLookupIds)),
+    ]);
+
+    const kelasNameById = new Map(kelasRows.map((row) => [row.id, row.namaKelas]));
+    const nextInfo = pengawasInfoMap.get(parsed.pengawasId) ?? null;
+    const prevInfo = pengawasChanged
+      ? (pengawasInfoMap.get(locked.pengawasId) ?? null)
+      : null;
+    const nextNamaKelas = kelasNameById.get(parsed.kelasId) ?? null;
+    const prevNamaKelas = kelasNameById.get(locked.kelasId) ?? "";
+
+    await tx
+      .update(jadwalAdminJaga)
+      .set({
+        kelasId: parsed.kelasId,
+        tanggal: parsed.tanggal,
+        jamMulai: parsed.jamMulai,
+        jamSelesai: parsed.jamSelesai,
+        materi: parsed.materi,
+        pengawasId: parsed.pengawasId,
+        catatan: parsed.catatan || null,
+        updatedAt,
+      })
+      .where(eq(jadwalAdminJaga.id, parsed.id));
+
+    const auditId = await writeAuditLogReturningId(
+      {
+        userId: session.user.id,
+        aksi: "UPDATE_JADWAL_ADMIN_JAGA",
+        entitasType: "jadwal_admin_jaga",
+        entitasId: parsed.id,
+        detail: {
+          tanggal: parsed.tanggal,
+          jamMulai: parsed.jamMulai,
+          jamSelesai: parsed.jamSelesai,
+          materi: parsed.materi,
+          pengawasId: parsed.pengawasId,
+          previousPengawasId: locked.pengawasId,
+        },
+      },
+      tx,
+    );
+
+    const updateEmails: Array<() => Promise<void>> = [];
+    if (pengawasChanged && nextInfo && nextNamaKelas !== null) {
+      if (prevInfo?.userId) {
+        updateEmails.push(
+          await emitPenugasanPengawasInTx(
+            {
+              userId: prevInfo.userId,
+              action: "unassigned",
+              role: "admin_jaga",
+              mataPelajaran: [locked.materi],
+              namaKelas: prevNamaKelas,
+              tanggal: locked.tanggal,
+              jamMulai: locked.jamMulai,
+              jamSelesai: locked.jamSelesai,
+              entitasType: "jadwal_admin_jaga",
+              entitasId: parsed.id,
+              eventKey: buildNotificationEventKey(
+                "jadwal-admin-jaga",
+                parsed.id,
+                "reassigned-out",
+                String(auditId),
+              ),
+            },
+            tx,
+          ),
+        );
+      }
+      if (nextInfo.userId) {
+        updateEmails.push(
+          await emitPenugasanPengawasInTx(
+            {
+              userId: nextInfo.userId,
+              action: "assigned",
+              role: "admin_jaga",
+              mataPelajaran: [parsed.materi],
+              namaKelas: nextNamaKelas,
+              tanggal: parsed.tanggal,
+              jamMulai: parsed.jamMulai,
+              jamSelesai: parsed.jamSelesai,
+              entitasType: "jadwal_admin_jaga",
+              entitasId: parsed.id,
+              eventKey: buildNotificationEventKey(
+                "jadwal-admin-jaga",
+                parsed.id,
+                "reassigned-in",
+                String(auditId),
+              ),
+            },
+            tx,
+          ),
+        );
+      }
+    }
+
+    return {
+      ok: true as const,
+      nextInfo,
+      nextNamaKelas,
+      updateEmails,
+    };
   });
 
-  // Sync to calendar & notify if pengawas changed
-  const jajUpdInfo = await getEffectivePengawasInfo(parsed.pengawasId);
-  const [jajUpdKelas] = await db
-    .select({ namaKelas: kelasUjian.namaKelas })
-    .from(kelasUjian)
-    .where(eq(kelasUjian.id, parsed.kelasId));
-  if (jajUpdInfo && jajUpdKelas) {
+  if (!txResult.ok) return txResult;
+
+  if (txResult.nextInfo && txResult.nextNamaKelas !== null) {
     await syncJadwalAdminJagaEvent(
       parsed.id,
-      jajUpdInfo.nama,
-      jajUpdKelas.namaKelas,
+      txResult.nextInfo.nama,
+      txResult.nextNamaKelas,
       parsed.tanggal,
       parsed.jamMulai,
       parsed.jamSelesai,
       parsed.materi,
-      jajUpdInfo.userId,
+      txResult.nextInfo.userId,
     );
-    if (existing[0].pengawasId !== parsed.pengawasId) {
-      const prevInfo = await getEffectivePengawasInfo(existing[0].pengawasId);
-      if (prevInfo?.userId) {
-        await notifyPenugasanPengawas({
-          userId: prevInfo.userId,
-          action: "unassigned",
-          role: "admin_jaga",
-          mataPelajaran: [existing[0].materi],
-          namaKelas: existing[0].namaKelas ?? "",
-          tanggal: existing[0].tanggal,
-          jamMulai: existing[0].jamMulai,
-          jamSelesai: existing[0].jamSelesai,
-          entitasType: "jadwal_admin_jaga",
-          entitasId: parsed.id,
-        });
-      }
-      if (jajUpdInfo.userId) {
-        await notifyPenugasanPengawas({
-          userId: jajUpdInfo.userId,
-          action: "assigned",
-          role: "admin_jaga",
-          mataPelajaran: [parsed.materi],
-          namaKelas: jajUpdKelas.namaKelas,
-          tanggal: parsed.tanggal,
-          jamMulai: parsed.jamMulai,
-          jamSelesai: parsed.jamSelesai,
-          entitasType: "jadwal_admin_jaga",
-          entitasId: parsed.id,
-        });
-      }
-    }
   }
+  for (const task of txResult.updateEmails) await task();
 
   revalidatePath("/jadwal-ujian/admin-jaga");
+  revalidateNotificationPaths();
   revalidatePath("/kalender");
   return { ok: true as const };
 }
@@ -273,47 +355,72 @@ export async function updateJadwalAdminJaga(data: JadwalAdminJagaUpdateInput) {
 export async function deleteJadwalAdminJaga(id: string) {
   const session = await requirePermission("jadwalUjian", "manage");
 
-  const rows = await db
-    .select({
-      pengawasId: jadwalAdminJaga.pengawasId,
-      tanggal: jadwalAdminJaga.tanggal,
-      jamMulai: jadwalAdminJaga.jamMulai,
-      jamSelesai: jadwalAdminJaga.jamSelesai,
-      materi: jadwalAdminJaga.materi,
-      namaKelas: kelasUjian.namaKelas,
-    })
-    .from(jadwalAdminJaga)
-    .leftJoin(kelasUjian, eq(jadwalAdminJaga.kelasId, kelasUjian.id))
-    .where(eq(jadwalAdminJaga.id, id));
-  if (!rows[0]) return { ok: false as const, error: "Data tidak ditemukan." };
+  const txResult = await db.transaction(async (tx) => {
+    const [removed] = await tx
+      .delete(jadwalAdminJaga)
+      .where(eq(jadwalAdminJaga.id, id))
+      .returning({
+        id: jadwalAdminJaga.id,
+        kelasId: jadwalAdminJaga.kelasId,
+        pengawasId: jadwalAdminJaga.pengawasId,
+        tanggal: jadwalAdminJaga.tanggal,
+        jamMulai: jadwalAdminJaga.jamMulai,
+        jamSelesai: jadwalAdminJaga.jamSelesai,
+        materi: jadwalAdminJaga.materi,
+      });
+    if (!removed) return null;
 
-  const delInfo = await getEffectivePengawasInfo(rows[0].pengawasId);
+    const [delInfo, kelasRows] = await Promise.all([
+      getEffectivePengawasInfo(removed.pengawasId, tx),
+      tx
+        .select({ namaKelas: kelasUjian.namaKelas })
+        .from(kelasUjian)
+        .where(eq(kelasUjian.id, removed.kelasId))
+        .limit(1),
+    ]);
+    const namaKelas = kelasRows[0]?.namaKelas ?? "";
 
-  await removeJadwalAdminJagaEvent(id);
-  await db.delete(jadwalAdminJaga).where(eq(jadwalAdminJaga.id, id));
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "DELETE_JADWAL_ADMIN_JAGA",
+        entitasType: "jadwal_admin_jaga",
+        entitasId: id,
+        detail: { pengawasId: removed.pengawasId, tanggal: removed.tanggal },
+      },
+      tx,
+    );
 
-  if (delInfo?.userId) {
-    await notifyPenugasanPengawas({
-      userId: delInfo.userId,
-      action: "unassigned",
-      role: "admin_jaga",
-      mataPelajaran: [rows[0].materi],
-      namaKelas: rows[0].namaKelas ?? "",
-      tanggal: rows[0].tanggal,
-      jamMulai: rows[0].jamMulai,
-      jamSelesai: rows[0].jamSelesai,
-      entitasType: "jadwal_admin_jaga",
-      entitasId: id,
-    });
-  }
-
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "DELETE_JADWAL_ADMIN_JAGA",
-    entitasType: "jadwal_admin_jaga",
-    entitasId: id,
-    detail: { pengawasId: rows[0].pengawasId, tanggal: rows[0].tanggal },
+    let deleteEmail: (() => Promise<void>) | null = null;
+    if (delInfo?.userId) {
+      deleteEmail = await emitPenugasanPengawasInTx(
+        {
+          userId: delInfo.userId,
+          action: "unassigned",
+          role: "admin_jaga",
+          mataPelajaran: [removed.materi],
+          namaKelas,
+          tanggal: removed.tanggal,
+          jamMulai: removed.jamMulai,
+          jamSelesai: removed.jamSelesai,
+          entitasType: "jadwal_admin_jaga",
+          entitasId: id,
+          eventKey: buildNotificationEventKey(
+            "jadwal-admin-jaga",
+            id,
+            "deleted-unassigned",
+          ),
+        },
+        tx,
+      );
+    }
+    return { removed, deleteEmail };
   });
+
+  if (!txResult) return { ok: false as const, error: "Data tidak ditemukan." };
+  await removeJadwalAdminJagaEvent(id);
+  if (txResult.deleteEmail) await txResult.deleteEmail();
+  revalidateNotificationPaths();
 
   revalidatePath("/jadwal-ujian/admin-jaga");
   revalidatePath("/kalender");

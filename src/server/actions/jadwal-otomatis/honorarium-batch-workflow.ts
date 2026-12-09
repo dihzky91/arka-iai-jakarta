@@ -40,7 +40,11 @@ import {
   toNumber,
   isUniqueViolationOnHonorariumAssignment,
 } from "./honorarium-utils";
-import { notifyHonorariumStatusTransition } from "@/server/lib/honorarium-notifications";
+import {
+  getHonorariumNotificationRecipientIds,
+  notifyHonorariumStatusTransition,
+} from "@/server/lib/honorarium-notifications";
+import { revalidateNotificationPaths } from "@/server/lib/notifications";
 import { revalidateHonorariumPaths } from "./honorarium-revalidate";
 import {
   getHonorariumReport,
@@ -298,7 +302,10 @@ async function transitionBatchStatus(params: {
   returnedReason?: string | null;
   validate?: (tx: DBTransaction, paidBy: string | null) => Promise<void>;
 }) {
-  const documentNumberForNotification = await db.transaction(async (tx) => {
+  // Resolve penerima berbasis capability sebelum membuka transaksi agar tidak mengambil koneksi pool tambahan di dalam tx.
+  const recipientIds = await getHonorariumNotificationRecipientIds(params.to);
+
+  await db.transaction(async (tx) => {
     const [existing] = await tx
       .select({
         id: honorariumBatches.id,
@@ -362,8 +369,9 @@ async function transitionBatchStatus(params: {
       throw new Error("Batch gagal diperbarui karena status berubah.");
     }
 
+    const auditLogId = nanoid();
     await tx.insert(honorariumAuditLogs).values({
-      id: nanoid(),
+      id: auditLogId,
       batchId: params.batchId,
       actorId: params.actorId,
       action: params.action,
@@ -373,22 +381,23 @@ async function transitionBatchStatus(params: {
         ...(params.payload ?? {}),
       },
     });
-    return existing.documentNumber;
+    await notifyHonorariumStatusTransition(
+      {
+        batchId: params.batchId,
+        documentNumber: existing.documentNumber,
+        from: params.from,
+        to: params.to,
+        actorId: params.actorId,
+        transitionId: auditLogId,
+        recipientIds,
+      },
+      tx,
+    );
+    return { documentNumber: existing.documentNumber, auditLogId };
   });
 
   await revalidateHonorariumPaths(params.batchId);
-
-  try {
-    await notifyHonorariumStatusTransition({
-      batchId: params.batchId,
-      documentNumber: documentNumberForNotification,
-      from: params.from,
-      to: params.to,
-      actorId: params.actorId,
-    });
-  } catch (error) {
-    console.error("Gagal mengirim notifikasi status honorarium:", error);
-  }
+  revalidateNotificationPaths();
 }
 
 // ─── EXPORTED WORKFLOW ACTIONS ────────────────────────────────────────────────
@@ -565,27 +574,32 @@ export async function markHonorariumBatchPaid(
   const session = await requirePermission("honorarium", "pay");
   const parsed = markBatchPaidSchema.parse(data);
   const access = await getCurrentUserAccess();
+  const paidRecipientIds = await getHonorariumNotificationRecipientIds("dibayar");
   const saved = await saveHonorariumPayment({
     ...parsed,
     amount: parsed.paymentAmount,
     actorId: session.user.id,
     isSuperAdmin: access?.isSuperAdmin === true,
     fullBatch: true,
+    onBecamePaid: async (tx, info) => {
+      await notifyHonorariumStatusTransition(
+        {
+          batchId: parsed.batchId,
+          documentNumber: info.documentNumber,
+          from: "diproses_keuangan",
+          to: "dibayar",
+          actorId: session.user.id,
+          transitionId: `paid:${info.paymentId}`,
+          recipientIds: paidRecipientIds,
+        },
+        tx,
+      );
+    },
   });
 
   await revalidateHonorariumPaths(parsed.batchId);
   if (saved.becamePaid) {
-    try {
-      await notifyHonorariumStatusTransition({
-        batchId: parsed.batchId,
-        documentNumber: saved.documentNumber,
-        from: "diproses_keuangan",
-        to: "dibayar",
-        actorId: session.user.id,
-      });
-    } catch (error) {
-      console.error("Gagal mengirim notifikasi status honorarium:", error);
-    }
+    revalidateNotificationPaths();
   }
   return { ok: true as const };
 }
@@ -776,8 +790,9 @@ export async function reopenHonorariumBatch(
 ) {
   const session = await requirePermission("honorarium", "reopen");
   const parsed = reopenBatchSchema.parse(data);
+  const reopenRecipientIds = await getHonorariumNotificationRecipientIds("draft");
 
-  const existing = await db.transaction(async (tx) => {
+  await db.transaction(async (tx) => {
     const [existing] = await tx
       .select({
         id: honorariumBatches.id,
@@ -824,8 +839,9 @@ export async function reopenHonorariumBatch(
       })
       .where(eq(honorariumBatches.id, parsed.batchId));
 
+    const auditLogId = nanoid();
     await tx.insert(honorariumAuditLogs).values({
-      id: nanoid(),
+      id: auditLogId,
       batchId: parsed.batchId,
       actorId: session.user.id,
       action: "batch_reopened",
@@ -836,22 +852,23 @@ export async function reopenHonorariumBatch(
         clearedPaymentCount: deletedPayments.length,
       },
     });
-    return existing;
+    await notifyHonorariumStatusTransition(
+      {
+        batchId: parsed.batchId,
+        documentNumber: existing.documentNumber,
+        from: existing.status as HonorariumBatchStatus,
+        to: "draft",
+        actorId: session.user.id,
+        transitionId: auditLogId,
+        recipientIds: reopenRecipientIds,
+      },
+      tx,
+    );
+    return { existing, auditLogId };
   });
 
   await revalidateHonorariumPaths(parsed.batchId);
-
-  try {
-    await notifyHonorariumStatusTransition({
-      batchId: parsed.batchId,
-      documentNumber: existing.documentNumber,
-      from: existing.status as HonorariumBatchStatus,
-      to: "draft",
-      actorId: session.user.id,
-    });
-  } catch (error) {
-    console.error("Gagal mengirim notifikasi reopen honorarium:", error);
-  }
+  revalidateNotificationPaths();
 
   return { ok: true as const };
 }

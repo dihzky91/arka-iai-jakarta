@@ -4,6 +4,7 @@ import { PageWrapper } from "@/components/layout/PageWrapper";
 import { IdentitasSistemCard } from "@/components/pengaturan/IdentitasSistemCard";
 import { ProfilAkunCard } from "@/components/pengaturan/ProfilAkunCard";
 import { NotifikasiPreferencesCard } from "@/components/pengaturan/NotifikasiPreferencesCard";
+import { PushDevicesCard } from "@/components/pengaturan/PushDevicesCard";
 import {
   SistemStatusSection,
   type SystemEnvStatus,
@@ -22,6 +23,7 @@ import {
 import { getCurrentUserAccess } from "@/server/actions/auth";
 import { getMyProfile } from "@/server/actions/profile";
 import { getMyNotificationPreferences } from "@/server/actions/notificationPreferences";
+import { listMyPushDevices } from "@/server/actions/pushSubscriptions";
 import {
   listInvitations,
   listUsersForManagement,
@@ -41,11 +43,19 @@ export const metadata: Metadata = {
 };
 
 export default async function PengaturanPage() {
-  const [systemSettingsData, access, profile, notifPrefs, whatsappTemplates] = await Promise.all([
+  const [
+    systemSettingsData,
+    access,
+    profile,
+    notifPrefs,
+    pushOverview,
+    whatsappTemplates,
+  ] = await Promise.all([
     getSystemSettings(),
     getCurrentUserAccess(),
     getMyProfile(),
     getMyNotificationPreferences(),
+    listMyPushDevices(),
     listWhatsappMessageTemplates(),
   ]);
 
@@ -154,7 +164,15 @@ export default async function PengaturanPage() {
     >
       <PengaturanTabs
         profil={<ProfilAkunCard initial={profile} />}
-        notifikasi={<NotifikasiPreferencesCard initial={notifPrefs} />}
+        notifikasi={
+          <div className="space-y-6">
+            <NotifikasiPreferencesCard
+              initial={notifPrefs}
+              initialPush={pushOverview}
+            />
+            <PushDevicesCard initial={pushOverview} />
+          </div>
+        }
         identitas={
           <IdentitasSistemCard
             initial={systemSettingsData}

@@ -26,7 +26,10 @@ import {
   requireAnyCapability,
   requireSession,
 } from "@/server/actions/auth";
-import { notifyPengajuanPenugasan } from "@/server/lib/notifications";
+import {
+  emitPengajuanPenugasanInTx,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import { writeAuditLog } from "@/server/lib/audit";
 import { calculateOvertimeMinutes } from "@/lib/absensi-utils";
 
@@ -784,55 +787,67 @@ export async function createPengajuanPenugasan(input: PenugasanInput) {
     },
   ];
 
-  await db.insert(pengajuanPenugasan).values({
-    id,
-    kode,
-    userId: session.user.id,
-    jenis: parsed.data.jenis,
-    sumberJadwal: parsed.data.sumberJadwal,
-    sumberJadwalId: parsed.data.sumberJadwalId ?? null,
-    program: parsed.data.program || null,
-    namaKelas: parsed.data.namaKelas || null,
-    judulKegiatan: parsed.data.judulKegiatan,
-    tanggal: parsed.data.tanggal,
-    jamMulai: parsed.data.jamMulai,
-    jamSelesai: parsed.data.jamSelesai,
-    durasiMenit,
-    lokasi: parsed.data.lokasi || null,
-    isTukarJadwal: parsed.data.isTukarJadwal,
-    penggantiDariNama: parsed.data.isTukarJadwal
-      ? parsed.data.penggantiDariNama || null
-      : null,
-    keterangan: parsed.data.keterangan || null,
-    status: "menunggu_pic",
-    picUserId: pic.userId,
-    riwayat,
-  });
-
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "CREATE_PENGAJUAN_PENUGASAN",
-    entitasType: "pengajuan_penugasan",
-    entitasId: id,
-    detail: {
+  let postCommitEmail: (() => Promise<void>) | null = null;
+  await db.transaction(async (tx) => {
+    await tx.insert(pengajuanPenugasan).values({
+      id,
       kode,
+      userId: session.user.id,
       jenis: parsed.data.jenis,
+      sumberJadwal: parsed.data.sumberJadwal,
+      sumberJadwalId: parsed.data.sumberJadwalId ?? null,
+      program: parsed.data.program || null,
+      namaKelas: parsed.data.namaKelas || null,
+      judulKegiatan: parsed.data.judulKegiatan,
       tanggal: parsed.data.tanggal,
+      jamMulai: parsed.data.jamMulai,
+      jamSelesai: parsed.data.jamSelesai,
+      durasiMenit,
+      lokasi: parsed.data.lokasi || null,
+      isTukarJadwal: parsed.data.isTukarJadwal,
+      penggantiDariNama: parsed.data.isTukarJadwal
+        ? parsed.data.penggantiDariNama || null
+        : null,
+      keterangan: parsed.data.keterangan || null,
+      status: "menunggu_pic",
       picUserId: pic.userId,
-    },
-  });
-
-  if (pic.userId !== session.user.id) {
-    await notifyPengajuanPenugasan({
-      recipientUserIds: [pic.userId],
-      title: "Pengajuan Penugasan Baru",
-      message: `**${session.user.name}** mengajukan penugasan **${parsed.data.judulKegiatan}** (${parsed.data.tanggal}) untuk diverifikasi.`,
-      penugasanId: id,
-      kode,
+      riwayat,
     });
-  }
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "CREATE_PENGAJUAN_PENUGASAN",
+        entitasType: "pengajuan_penugasan",
+        entitasId: id,
+        detail: {
+          kode,
+          jenis: parsed.data.jenis,
+          tanggal: parsed.data.tanggal,
+          picUserId: pic.userId,
+        },
+      },
+      tx,
+    );
+
+    if (pic.userId !== session.user.id) {
+      postCommitEmail = await emitPengajuanPenugasanInTx(
+        {
+          recipientUserIds: [pic.userId],
+          title: "Pengajuan Penugasan Baru",
+          message: `**${session.user.name}** mengajukan penugasan **${parsed.data.judulKegiatan}** (${parsed.data.tanggal}) untuk diverifikasi.`,
+          penugasanId: id,
+          kode,
+          transitionKey: "created-pic",
+        },
+        tx,
+      );
+    }
+  });
 
   revalidatePath("/lembur");
+  revalidateNotificationPaths();
+  if (postCommitEmail) await (postCommitEmail as () => Promise<void>)();
   return { ok: true as const, id, kode };
 }
 
@@ -955,31 +970,43 @@ export async function createBatchPengajuanPenugasan(items: PenugasanInput[]) {
     };
   });
 
-  await db.insert(pengajuanPenugasan).values(valuesToInsert);
+  let postCommitBatchEmail: (() => Promise<void>) | null = null;
+  await db.transaction(async (tx) => {
+    await tx.insert(pengajuanPenugasan).values(valuesToInsert);
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "CREATE_BATCH_PENGAJUAN_PENUGASAN",
-    entitasType: "pengajuan_penugasan",
-    entitasId: valuesToInsert[0]?.id ?? "batch",
-    detail: {
-      jumlah: valuesToInsert.length,
-      kodes: valuesToInsert.map((v) => v.kode),
-      picUserId: pic.userId,
-    },
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "CREATE_BATCH_PENGAJUAN_PENUGASAN",
+        entitasType: "pengajuan_penugasan",
+        entitasId: valuesToInsert[0]?.id ?? "batch",
+        detail: {
+          jumlah: valuesToInsert.length,
+          kodes: valuesToInsert.map((v) => v.kode),
+          picUserId: pic.userId,
+        },
+      },
+      tx,
+    );
+
+    if (pic.userId !== session.user.id && valuesToInsert[0]) {
+      postCommitBatchEmail = await emitPengajuanPenugasanInTx(
+        {
+          recipientUserIds: [pic.userId],
+          title: `${valuesToInsert.length} Pengajuan Penugasan Baru`,
+          message: `**${session.user.name}** mengajukan **${valuesToInsert.length} penugasan** sekaligus untuk diverifikasi PIC.`,
+          penugasanId: valuesToInsert[0].id,
+          kode: valuesToInsert.map((v) => v.kode).join(", "),
+          transitionKey: `batch-created-${valuesToInsert.length}`,
+        },
+        tx,
+      );
+    }
   });
 
-  if (pic.userId !== session.user.id && valuesToInsert[0]) {
-    await notifyPengajuanPenugasan({
-      recipientUserIds: [pic.userId],
-      title: `${valuesToInsert.length} Pengajuan Penugasan Baru`,
-      message: `**${session.user.name}** mengajukan **${valuesToInsert.length} penugasan** sekaligus untuk diverifikasi PIC.`,
-      penugasanId: valuesToInsert[0].id,
-      kode: valuesToInsert.map((v) => v.kode).join(", "),
-    });
-  }
-
   revalidatePath("/lembur");
+  revalidateNotificationPaths();
+  if (postCommitBatchEmail) await (postCommitBatchEmail as () => Promise<void>)();
   return {
     ok: true as const,
     count: valuesToInsert.length,
@@ -1039,61 +1066,96 @@ export async function resubmitPengajuanPenugasan(
     };
   }
 
-  const nextRiwayat: PenugasanRiwayatItem[] = [
-    ...(existing.riwayat ?? []),
-    {
-      waktu: new Date().toISOString(),
-      aktorId: session.user.id,
-      aktorNama: session.user.name,
-      aksi: "dikoreksi_ulang",
-      catatan: parsed.data.keterangan || null,
-    },
-  ];
+  const resubmitTx = await db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(pengajuanPenugasan)
+      .where(eq(pengajuanPenugasan.id, id))
+      .for("update");
 
-  await db
-    .update(pengajuanPenugasan)
-    .set({
-      jenis: parsed.data.jenis,
-      program: parsed.data.program || null,
-      namaKelas: parsed.data.namaKelas || null,
-      judulKegiatan: parsed.data.judulKegiatan,
-      tanggal: parsed.data.tanggal,
-      jamMulai: parsed.data.jamMulai,
-      jamSelesai: parsed.data.jamSelesai,
-      durasiMenit,
-      lokasi: parsed.data.lokasi || null,
-      isTukarJadwal: parsed.data.isTukarJadwal,
-      penggantiDariNama: parsed.data.isTukarJadwal
-        ? parsed.data.penggantiDariNama || null
-        : null,
-      keterangan: parsed.data.keterangan || null,
-      status: "menunggu_pic",
-      picUserId: targetPicId,
-      revisiCount: existing.revisiCount + 1,
-      riwayat: nextRiwayat,
-      updatedAt: new Date(),
-    })
-    .where(eq(pengajuanPenugasan.id, id));
+    if (!locked || locked.status !== "perlu_koreksi") {
+      return {
+        ok: false as const,
+        error: "Hanya pengajuan berstatus Perlu Koreksi yang dapat diajukan ulang.",
+      };
+    }
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "RESUBMIT_PENGAJUAN_PENUGASAN",
-    entitasType: "pengajuan_penugasan",
-    entitasId: id,
-    detail: { kode: existing.kode, revisiCount: existing.revisiCount + 1 },
+    const updatedRiwayat: PenugasanRiwayatItem[] = [
+      ...(locked.riwayat ?? []),
+      {
+        waktu: new Date().toISOString(),
+        aktorId: session.user.id,
+        aktorNama: session.user.name,
+        aksi: "dikoreksi_ulang",
+        catatan: parsed.data.keterangan || null,
+      },
+    ];
+    const nextRevisiCount = locked.revisiCount + 1;
+
+    await tx
+      .update(pengajuanPenugasan)
+      .set({
+        jenis: parsed.data.jenis,
+        program: parsed.data.program || null,
+        namaKelas: parsed.data.namaKelas || null,
+        judulKegiatan: parsed.data.judulKegiatan,
+        tanggal: parsed.data.tanggal,
+        jamMulai: parsed.data.jamMulai,
+        jamSelesai: parsed.data.jamSelesai,
+        durasiMenit,
+        lokasi: parsed.data.lokasi || null,
+        isTukarJadwal: parsed.data.isTukarJadwal,
+        penggantiDariNama: parsed.data.isTukarJadwal
+          ? parsed.data.penggantiDariNama || null
+          : null,
+        keterangan: parsed.data.keterangan || null,
+        status: "menunggu_pic",
+        picUserId: targetPicId,
+        revisiCount: nextRevisiCount,
+        riwayat: updatedRiwayat,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(pengajuanPenugasan.id, id),
+          eq(pengajuanPenugasan.status, "perlu_koreksi"),
+        ),
+      );
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "RESUBMIT_PENGAJUAN_PENUGASAN",
+        entitasType: "pengajuan_penugasan",
+        entitasId: id,
+        detail: { kode: locked.kode, revisiCount: nextRevisiCount },
+      },
+      tx,
+    );
+
+    let emailTask: (() => Promise<void>) | null = null;
+    if (targetPicId !== session.user.id) {
+      emailTask = await emitPengajuanPenugasanInTx(
+        {
+          recipientUserIds: [targetPicId],
+          title: "Koreksi Penugasan Diajukan Ulang",
+          message: `**${session.user.name}** telah mengoreksi dan mengajukan ulang penugasan **${parsed.data.judulKegiatan}** (${locked.kode}).`,
+          penugasanId: id,
+          kode: locked.kode,
+          transitionKey: `resubmit-${nextRevisiCount}`,
+        },
+        tx,
+      );
+    }
+
+    return { ok: true as const, emailTask };
   });
 
-  if (targetPicId !== session.user.id) {
-    await notifyPengajuanPenugasan({
-      recipientUserIds: [targetPicId],
-      title: "Koreksi Penugasan Diajukan Ulang",
-      message: `**${session.user.name}** telah mengoreksi dan mengajukan ulang penugasan **${parsed.data.judulKegiatan}** (${existing.kode}).`,
-      penugasanId: id,
-      kode: existing.kode,
-    });
-  }
+  if (!resubmitTx.ok) return resubmitTx;
 
   revalidatePath("/lembur");
+  revalidateNotificationPaths();
+  if (resubmitTx.emailTask) await resubmitTx.emailTask();
   return { ok: true as const };
 }
 
@@ -1103,85 +1165,115 @@ export async function picForwardToHrd(id: string, catatan?: string) {
   const session = await requireSession();
   const access = await getCurrentUserAccess();
 
-  const [existing] = await db
-    .select()
-    .from(pengajuanPenugasan)
-    .where(eq(pengajuanPenugasan.id, id))
-    .limit(1);
-
-  if (!existing) {
-    return { ok: false as const, error: "Pengajuan penugasan tidak ditemukan." };
-  }
-  if (existing.status !== "menunggu_pic") {
-    return {
-      ok: false as const,
-      error: "Pengajuan ini tidak sedang menunggu verifikasi PIC.",
-    };
-  }
-  if (existing.picUserId !== session.user.id && !access?.isSuperAdmin) {
-    return {
-      ok: false as const,
-      error: "Hanya PIC yang ditunjuk atau SuperAdmin yang dapat meneruskan ke HRD.",
-    };
-  }
-
-  const trimmedNote = catatan?.trim() || null;
-  const nextRiwayat: PenugasanRiwayatItem[] = [
-    ...(existing.riwayat ?? []),
-    {
-      waktu: new Date().toISOString(),
-      aktorId: session.user.id,
-      aktorNama: session.user.name,
-      aksi: "diteruskan_hrd",
-      catatan: trimmedNote,
-    },
-  ];
-
-  await db
-    .update(pengajuanPenugasan)
-    .set({
-      status: "menunggu_hrd",
-      picReviewedBy: session.user.id,
-      picReviewedAt: new Date(),
-      picCatatan: trimmedNote,
-      koreksiCatatan: null,
-      riwayat: nextRiwayat,
-      updatedAt: new Date(),
-    })
-    .where(eq(pengajuanPenugasan.id, id));
-
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "PIC_FORWARD_PENUGASAN_HRD",
-    entitasType: "pengajuan_penugasan",
-    entitasId: id,
-    detail: { kode: existing.kode, catatan: trimmedNote },
-  });
-
   const hrdIds = (await getHrdApproverUserIds()).filter(
     (uid) => uid !== session.user.id,
   );
-  if (hrdIds.length > 0) {
-    await notifyPengajuanPenugasan({
-      recipientUserIds: hrdIds,
-      title: "Penugasan Siap Direkap HRD",
-      message: `PIC **${session.user.name}** meneruskan penugasan **${existing.judulKegiatan}** (${existing.kode}) ke HRD untuk direkap.`,
-      penugasanId: id,
-      kode: existing.kode,
-    });
-  }
+  const trimmedNote = catatan?.trim() || null;
 
-  if (existing.userId !== session.user.id) {
-    await notifyPengajuanPenugasan({
-      recipientUserIds: [existing.userId],
-      title: "Penugasan Diteruskan ke HRD",
-      message: `Pengajuan penugasan **${existing.judulKegiatan}** (${existing.kode}) telah diverifikasi PIC **${session.user.name}** dan diteruskan ke HRD.`,
-      penugasanId: id,
-      kode: existing.kode,
-    });
-  }
+  const txResult = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(pengajuanPenugasan)
+      .where(eq(pengajuanPenugasan.id, id))
+      .for("update");
+
+    if (!existing) {
+      return { ok: false as const, error: "Pengajuan penugasan tidak ditemukan." };
+    }
+    if (existing.status !== "menunggu_pic") {
+      return {
+        ok: false as const,
+        error: "Pengajuan ini tidak sedang menunggu verifikasi PIC.",
+      };
+    }
+    if (existing.picUserId !== session.user.id && !access?.isSuperAdmin) {
+      return {
+        ok: false as const,
+        error: "Hanya PIC yang ditunjuk atau SuperAdmin yang dapat meneruskan ke HRD.",
+      };
+    }
+
+    const nextRiwayat: PenugasanRiwayatItem[] = [
+      ...(existing.riwayat ?? []),
+      {
+        waktu: new Date().toISOString(),
+        aktorId: session.user.id,
+        aktorNama: session.user.name,
+        aksi: "diteruskan_hrd",
+        catatan: trimmedNote,
+      },
+    ];
+
+    await tx
+      .update(pengajuanPenugasan)
+      .set({
+        status: "menunggu_hrd",
+        picReviewedBy: session.user.id,
+        picReviewedAt: new Date(),
+        picCatatan: trimmedNote,
+        koreksiCatatan: null,
+        riwayat: nextRiwayat,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(pengajuanPenugasan.id, id),
+          eq(pengajuanPenugasan.status, "menunggu_pic"),
+        ),
+      );
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "PIC_FORWARD_PENUGASAN_HRD",
+        entitasType: "pengajuan_penugasan",
+        entitasId: id,
+        detail: { kode: existing.kode, catatan: trimmedNote },
+      },
+      tx,
+    );
+
+    const emailTasks: Array<() => Promise<void>> = [];
+    if (hrdIds.length > 0) {
+      emailTasks.push(
+        await emitPengajuanPenugasanInTx(
+          {
+            recipientUserIds: hrdIds,
+            title: "Penugasan Siap Direkap HRD",
+            message: `PIC **${session.user.name}** meneruskan penugasan **${existing.judulKegiatan}** (${existing.kode}) ke HRD untuk direkap.`,
+            penugasanId: id,
+            kode: existing.kode,
+            transitionKey: `pic-forward-hrd-${nextRiwayat.length}`,
+          },
+          tx,
+        ),
+      );
+    }
+
+    if (existing.userId !== session.user.id) {
+      emailTasks.push(
+        await emitPengajuanPenugasanInTx(
+          {
+            recipientUserIds: [existing.userId],
+            title: "Penugasan Diteruskan ke HRD",
+            message: `Pengajuan penugasan **${existing.judulKegiatan}** (${existing.kode}) telah diverifikasi PIC **${session.user.name}** dan diteruskan ke HRD.`,
+            penugasanId: id,
+            kode: existing.kode,
+            transitionKey: `pic-forward-requester-${nextRiwayat.length}`,
+          },
+          tx,
+        ),
+      );
+    }
+
+    return { ok: true as const, emailTasks };
+  });
+
+  if (!txResult.ok) return txResult;
 
   revalidatePath("/lembur");
+  revalidateNotificationPaths();
+  for (const task of txResult.emailTasks) await task();
   return { ok: true as const };
 }
 
@@ -1198,72 +1290,93 @@ export async function requestKoreksiPenugasan(id: string, catatan: string) {
     };
   }
 
-  const [existing] = await db
-    .select()
-    .from(pengajuanPenugasan)
-    .where(eq(pengajuanPenugasan.id, id))
-    .limit(1);
+  const txResult = await db.transaction(async (tx) => {
+    const [locked] = await tx
+      .select()
+      .from(pengajuanPenugasan)
+      .where(eq(pengajuanPenugasan.id, id))
+      .for("update");
 
-  if (!existing) {
-    return { ok: false as const, error: "Pengajuan penugasan tidak ditemukan." };
-  }
+    if (!locked) {
+      return { ok: false as const, error: "Pengajuan penugasan tidak ditemukan." };
+    }
 
-  const allowedAsPic =
-    existing.status === "menunggu_pic" &&
-    (existing.picUserId === session.user.id || Boolean(access?.isSuperAdmin));
-  const allowedAsHrd =
-    existing.status === "menunggu_hrd" &&
-    (isHrd || Boolean(access?.isSuperAdmin));
+    const canPic =
+      locked.status === "menunggu_pic" &&
+      (locked.picUserId === session.user.id || Boolean(access?.isSuperAdmin));
+    const canHrd =
+      locked.status === "menunggu_hrd" &&
+      (isHrd || Boolean(access?.isSuperAdmin));
 
-  if (!allowedAsPic && !allowedAsHrd) {
-    return {
-      ok: false as const,
-      error: "Anda tidak memiliki izin meminta koreksi pada tahap ini.",
-    };
-  }
+    if (!canPic && !canHrd) {
+      return {
+        ok: false as const,
+        error: "Anda tidak memiliki izin meminta koreksi pada tahap ini.",
+      };
+    }
 
-  const nextRiwayat: PenugasanRiwayatItem[] = [
-    ...(existing.riwayat ?? []),
-    {
-      waktu: new Date().toISOString(),
-      aktorId: session.user.id,
-      aktorNama: session.user.name,
-      aksi: "minta_koreksi",
-      catatan: trimmed,
-    },
-  ];
+    const nextRiwayat: PenugasanRiwayatItem[] = [
+      ...(locked.riwayat ?? []),
+      {
+        waktu: new Date().toISOString(),
+        aktorId: session.user.id,
+        aktorNama: session.user.name,
+        aksi: "minta_koreksi",
+        catatan: trimmed,
+      },
+    ];
 
-  await db
-    .update(pengajuanPenugasan)
-    .set({
-      status: "perlu_koreksi",
-      koreksiCatatan: trimmed,
-      koreksiOleh: session.user.id,
-      koreksiAt: new Date(),
-      riwayat: nextRiwayat,
-      updatedAt: new Date(),
-    })
-    .where(eq(pengajuanPenugasan.id, id));
+    await tx
+      .update(pengajuanPenugasan)
+      .set({
+        status: "perlu_koreksi",
+        koreksiCatatan: trimmed,
+        koreksiOleh: session.user.id,
+        koreksiAt: new Date(),
+        riwayat: nextRiwayat,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(pengajuanPenugasan.id, id),
+          eq(pengajuanPenugasan.status, locked.status),
+        ),
+      );
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "REQUEST_KOREKSI_PENUGASAN",
-    entitasType: "pengajuan_penugasan",
-    entitasId: id,
-    detail: { kode: existing.kode, catatan: trimmed },
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "REQUEST_KOREKSI_PENUGASAN",
+        entitasType: "pengajuan_penugasan",
+        entitasId: id,
+        detail: { kode: locked.kode, catatan: trimmed },
+      },
+      tx,
+    );
+
+    let emailTask: (() => Promise<void>) | null = null;
+    if (locked.userId !== session.user.id) {
+      emailTask = await emitPengajuanPenugasanInTx(
+        {
+          recipientUserIds: [locked.userId],
+          title: "Penugasan Perlu Koreksi",
+          message: `**${session.user.name}** meminta koreksi pada pengajuan **${locked.judulKegiatan}** (${locked.kode}): "${trimmed}"`,
+          penugasanId: id,
+          kode: locked.kode,
+          transitionKey: `request-koreksi-${nextRiwayat.length}`,
+        },
+        tx,
+      );
+    }
+
+    return { ok: true as const, emailTask };
   });
 
-  if (existing.userId !== session.user.id) {
-    await notifyPengajuanPenugasan({
-      recipientUserIds: [existing.userId],
-      title: "Penugasan Perlu Koreksi",
-      message: `**${session.user.name}** meminta koreksi pada pengajuan **${existing.judulKegiatan}** (${existing.kode}): "${trimmed}"`,
-      penugasanId: id,
-      kode: existing.kode,
-    });
-  }
+  if (!txResult.ok) return txResult;
 
   revalidatePath("/lembur");
+  revalidateNotificationPaths();
+  if (txResult.emailTask) await txResult.emailTask();
   return { ok: true as const };
 }
 
@@ -1277,65 +1390,87 @@ export async function hrdRekapPenugasan(id: string, catatan?: string) {
     };
   }
 
-  const [existing] = await db
-    .select()
-    .from(pengajuanPenugasan)
-    .where(eq(pengajuanPenugasan.id, id))
-    .limit(1);
-
-  if (!existing) {
-    return { ok: false as const, error: "Pengajuan penugasan tidak ditemukan." };
-  }
-  if (existing.status !== "menunggu_hrd") {
-    return {
-      ok: false as const,
-      error: "Hanya pengajuan yang sudah diteruskan PIC (Menunggu HRD) yang dapat direkap.",
-    };
-  }
-
   const trimmedNote = catatan?.trim() || null;
-  const nextRiwayat: PenugasanRiwayatItem[] = [
-    ...(existing.riwayat ?? []),
-    {
-      waktu: new Date().toISOString(),
-      aktorId: session.user.id,
-      aktorNama: session.user.name,
-      aksi: "direkap_hrd",
-      catatan: trimmedNote,
-    },
-  ];
 
-  await db
-    .update(pengajuanPenugasan)
-    .set({
-      status: "direkap",
-      hrdApprovedBy: session.user.id,
-      hrdApprovedAt: new Date(),
-      hrdCatatan: trimmedNote,
-      riwayat: nextRiwayat,
-      updatedAt: new Date(),
-    })
-    .where(eq(pengajuanPenugasan.id, id));
+  const txResult = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(pengajuanPenugasan)
+      .where(eq(pengajuanPenugasan.id, id))
+      .for("update");
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "HRD_REKAP_PENUGASAN",
-    entitasType: "pengajuan_penugasan",
-    entitasId: id,
-    detail: { kode: existing.kode, catatan: trimmedNote },
+    if (!existing) {
+      return { ok: false as const, error: "Pengajuan penugasan tidak ditemukan." };
+    }
+    if (existing.status !== "menunggu_hrd") {
+      return {
+        ok: false as const,
+        error: "Hanya pengajuan yang sudah diteruskan PIC (Menunggu HRD) yang dapat direkap.",
+      };
+    }
+
+    const nextRiwayat: PenugasanRiwayatItem[] = [
+      ...(existing.riwayat ?? []),
+      {
+        waktu: new Date().toISOString(),
+        aktorId: session.user.id,
+        aktorNama: session.user.name,
+        aksi: "direkap_hrd",
+        catatan: trimmedNote,
+      },
+    ];
+
+    await tx
+      .update(pengajuanPenugasan)
+      .set({
+        status: "direkap",
+        hrdApprovedBy: session.user.id,
+        hrdApprovedAt: new Date(),
+        hrdCatatan: trimmedNote,
+        riwayat: nextRiwayat,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(pengajuanPenugasan.id, id),
+          eq(pengajuanPenugasan.status, "menunggu_hrd"),
+        ),
+      );
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "HRD_REKAP_PENUGASAN",
+        entitasType: "pengajuan_penugasan",
+        entitasId: id,
+        detail: { kode: existing.kode, catatan: trimmedNote },
+      },
+      tx,
+    );
+
+    let emailTask: (() => Promise<void>) | null = null;
+    if (existing.userId !== session.user.id) {
+      emailTask = await emitPengajuanPenugasanInTx(
+        {
+          recipientUserIds: [existing.userId],
+          title: "Penugasan Telah Direkap HRD",
+          message: `Pengajuan penugasan **${existing.judulKegiatan}** (${existing.kode}) telah disetujui dan masuk rekap HRD.`,
+          penugasanId: id,
+          kode: existing.kode,
+          transitionKey: `hrd-rekap-${nextRiwayat.length}`,
+        },
+        tx,
+      );
+    }
+
+    return { ok: true as const, emailTask };
   });
 
-  if (existing.userId !== session.user.id) {
-    await notifyPengajuanPenugasan({
-      recipientUserIds: [existing.userId],
-      title: "Penugasan Telah Direkap HRD",
-      message: `Pengajuan penugasan **${existing.judulKegiatan}** (${existing.kode}) telah disetujui dan masuk rekap HRD.`,
-      penugasanId: id,
-      kode: existing.kode,
-    });
-  }
+  if (!txResult.ok) return txResult;
 
   revalidatePath("/lembur");
+  revalidateNotificationPaths();
+  if (txResult.emailTask) await txResult.emailTask();
   return { ok: true as const };
 }
 

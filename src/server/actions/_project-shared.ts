@@ -1,6 +1,6 @@
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/server/db";
+import { db, type DBTransaction } from "@/server/db";
 import {
   notifications,
   projectActivityLog,
@@ -14,8 +14,10 @@ import {
   users,
   type SemnasProjectSnapshot,
 } from "@/server/db/schema";
-import { createNotification } from "@/server/lib/notifications";
-import { checkNotificationPreference } from "@/server/lib/notification-preferences";
+import {
+  buildNotificationEventKey,
+  emitNotification,
+} from "@/server/lib/notifications";
 import { sanitizeAnnouncementHtml } from "@/lib/html/announcementHtml";
 import { requireSession } from "@/server/actions/auth";
 import { calculateSKP } from "@/lib/skp-calculator";
@@ -163,30 +165,40 @@ export async function logProjectActivity(
   userId: string,
   action: string,
   description?: string,
+  executor: DBTransaction | typeof db = db,
 ) {
-  await db.insert(projectActivityLog).values({ projectId, userId, action, description });
+  await executor
+    .insert(projectActivityLog)
+    .values({ projectId, userId, action, description });
 }
 
-export async function notifyProjectUser(input: {
-  userId: string;
-  type: typeof notifications.$inferInsert.type;
-  title: string;
-  message: string;
-  entitasType?: string;
-  entitasId: string;
-}) {
-  const pref = await checkNotificationPreference(input.userId, input.type);
-  if (!pref.inApp) return;
-
-  await createNotification({
-    userId: input.userId,
-    type: input.type,
-    title: input.title,
-    message: input.message,
-    entitasType: input.entitasType ?? "project",
-    entitasId: input.entitasId,
-  });
+export async function notifyProjectUser(
+  input: {
+    userId: string;
+    type: typeof notifications.$inferInsert.type;
+    title: string;
+    message: string;
+    entitasType?: string;
+    entitasId: string;
+    eventKey: string;
+  },
+  executor?: DBTransaction,
+) {
+  await emitNotification(
+    {
+      userId: input.userId,
+      type: input.type,
+      title: input.title,
+      message: input.message,
+      entitasType: input.entitasType ?? "project",
+      entitasId: input.entitasId,
+      eventKey: input.eventKey,
+    },
+    executor,
+  );
 }
+
+export { buildNotificationEventKey };
 
 export async function getGlobalAccess(userId: string) {
   const [row] = await db

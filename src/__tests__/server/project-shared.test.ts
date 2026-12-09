@@ -18,7 +18,9 @@ vi.mock("@/server/db/schema", () => ({
 }));
 
 vi.mock("@/server/lib/notifications", () => ({
-  createNotification: vi.fn(),
+  emitNotification: vi.fn(),
+  buildNotificationEventKey: (namespace: string, ...parts: unknown[]) =>
+    `${namespace}:${parts.filter(Boolean).join(":")}`,
 }));
 
 vi.mock("@/server/lib/notification-preferences", () => ({

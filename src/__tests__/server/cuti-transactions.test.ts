@@ -27,7 +27,12 @@ vi.mock("@/server/actions/auth", () => ({
     .fn()
     .mockResolvedValue({ capabilities: ["cuti:approve"] }),
 }));
-vi.mock("@/server/lib/notifications", () => ({ createNotification: notify }));
+vi.mock("@/server/lib/notifications", () => ({
+  emitNotification: notify,
+  revalidateNotificationPaths: vi.fn(),
+  buildNotificationEventKey: (namespace: string, ...parts: unknown[]) =>
+    `${namespace}:${parts.filter(Boolean).join(":")}`,
+}));
 vi.mock("@/server/lib/notification-preferences", () => ({
   checkNotificationPreference: vi.fn().mockResolvedValue({ inApp: true }),
 }));
@@ -75,7 +80,16 @@ function useRequest({ failAttendance = false, saldo = 3 } = {}) {
   let inTransaction = false;
   const lock = vi.fn();
   const dialect = new PgDialect();
-  notify.mockImplementation(() => expect(inTransaction).toBe(false));
+  notify.mockImplementation(() => {
+    expect(inTransaction).toBe(true);
+    return Promise.resolve({
+      accepted: true,
+      duplicate: false,
+      eventId: "evt-mock",
+      inboxId: "notif-mock",
+      enqueuedPushCount: 0,
+    });
+  });
 
   transaction.mockImplementation((run: (tx: unknown) => Promise<unknown>) => {
     const current = previous.then(async () => {
@@ -185,7 +199,7 @@ function useRequest({ failAttendance = false, saldo = 3 } = {}) {
     previous = current.catch(() => undefined);
     return current;
   });
-  return { state, lock };
+  return { state, lock, isInTransaction: () => inTransaction };
 }
 
 describe("Transaksi persetujuan dan pembatalan cuti", () => {
@@ -253,6 +267,27 @@ describe("Transaksi persetujuan dan pembatalan cuti", () => {
     });
     expect(state.steps[1]?.status).toBe("menunggu");
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("membatalkan mutasi tahap, status, dan saldo jika emit notifikasi gagal di dalam transaksi", async () => {
+    const { state, isInTransaction } = useRequest();
+    requireSession.mockResolvedValue({ user: { id: "approver-1" } });
+    await processCutiApproval(input);
+    notify.mockImplementationOnce(() => {
+      expect(isInTransaction()).toBe(true);
+      return Promise.reject(new Error("Notification DB failure"));
+    });
+    requireSession.mockResolvedValue({ user: { id: "approver-2" } });
+
+    await expect(
+      processCutiApproval({ ...input, expectedStep: 2 }),
+    ).rejects.toThrow("Notification DB failure");
+    expect(state).toMatchObject({
+      saldo: 3,
+      attendance: 0,
+      cuti: { status: "diajukan", currentStep: 2 },
+    });
+    expect(state.steps[1]?.status).toBe("menunggu");
   });
 
   it("mempertahankan tahap terakhir ketika saldo sudah tidak mencukupi", async () => {

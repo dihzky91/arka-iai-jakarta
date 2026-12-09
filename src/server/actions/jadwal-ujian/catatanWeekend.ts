@@ -19,8 +19,13 @@ import {
   weekendLogbookEntries,
 } from "@/server/db/schema";
 import { getCurrentUserAccess, requirePermission } from "@/server/actions/auth";
-import { createNotification } from "@/server/lib/notifications";
-import { writeAuditLog } from "@/server/lib/audit";
+import {
+  buildNotificationEventKey,
+  emitNotification,
+  emitNotificationBulk,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
+import { writeAuditLog, writeAuditLogReturningId } from "@/server/lib/audit";
 import { splitMentions } from "@/lib/mention-parser";
 import {
   announcementHtmlToText,
@@ -649,37 +654,54 @@ export async function saveWeekendBriefingSummary(input: z.infer<typeof summarySc
       ? sanitizeAnnouncementHtml(parsed.summaryNote)
       : null;
 
-    await db
-      .update(weekendBriefings)
-      .set({
-        title: parsed.title?.trim() || briefing.title,
-        summaryNote:
-          sanitizedNote && announcementHtmlToText(sanitizedNote) ? sanitizedNote : null,
-        updatedBy: session.user.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(weekendBriefings.id, briefing.id));
+    const summaryUpdatedAt = new Date();
+    await db.transaction(async (tx) => {
+      await tx
+        .update(weekendBriefings)
+        .set({
+          title: parsed.title?.trim() || briefing.title,
+          summaryNote:
+            sanitizedNote && announcementHtmlToText(sanitizedNote) ? sanitizedNote : null,
+          updatedBy: session.user.id,
+          updatedAt: summaryUpdatedAt,
+        })
+        .where(eq(weekendBriefings.id, briefing.id));
 
-    await writeAuditLog({
-      userId: session.user.id,
-      aksi: "WEEKEND_BRIEFING_UPDATED",
-      entitasType: "weekend_briefing",
-      entitasId: briefing.id,
-      detail: { message: "Memperbarui catatan utama briefing weekend." },
+      const auditId = await writeAuditLogReturningId(
+        {
+          userId: session.user.id,
+          aksi: "WEEKEND_BRIEFING_UPDATED",
+          entitasType: "weekend_briefing",
+          entitasId: briefing.id,
+          detail: { message: "Memperbarui catatan utama briefing weekend." },
+        },
+        tx,
+      );
+
+      if (briefing.picUserId && briefing.picUserId !== session.user.id) {
+        await emitNotification(
+          {
+            userId: briefing.picUserId,
+            type: "mention",
+            title: `Update ${briefing.title}`,
+            message:
+              "Catatan utama briefing weekend telah diperbarui. Mohon dicek & konfirmasi siap bertugas.",
+            entitasType: "weekend_briefing",
+            entitasId: saturday,
+            eventKey: buildNotificationEventKey(
+              "weekend-briefing-summary",
+              briefing.id,
+              String(auditId),
+            ),
+            legacyAlwaysInApp: true,
+          },
+          tx,
+        );
+      }
     });
 
-    if (briefing.picUserId && briefing.picUserId !== session.user.id) {
-      await createNotification({
-        userId: briefing.picUserId,
-        type: "mention",
-        title: `Update ${briefing.title}`,
-        message: "Catatan utama briefing weekend telah diperbarui. Mohon dicek & konfirmasi siap bertugas.",
-        entitasType: "weekend_briefing",
-        entitasId: saturday,
-      }).catch(() => null);
-    }
-
     revalidatePath("/jadwal-ujian/catatan-weekend");
+    revalidateNotificationPaths();
     return { ok: true as const };
   } catch (err) {
     return {
@@ -701,45 +723,75 @@ export async function setWeekendBriefingPic(input: z.infer<typeof setPicSchema>)
     const { saturday, sunday } = normalizeToWeekendPair(parsed.weekendStartDate);
     const briefing = await ensureBriefingExists(saturday, sunday, session.user.id);
 
-    await db
-      .update(weekendBriefings)
-      .set({
-        picUserId: parsed.picUserId || null,
-        updatedBy: session.user.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(weekendBriefings.id, briefing.id));
+    const picUpdatedAt = new Date();
+    const nextPicUserId = parsed.picUserId || null;
+    await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select({ picUserId: weekendBriefings.picUserId, title: weekendBriefings.title })
+        .from(weekendBriefings)
+        .where(eq(weekendBriefings.id, briefing.id))
+        .for("update");
 
-    let picName = "Belum ditentukan";
-    if (parsed.picUserId) {
-      const [picRow] = await db
-        .select({ namaLengkap: users.namaLengkap })
-        .from(users)
-        .where(eq(users.id, parsed.picUserId))
-        .limit(1);
-      picName = picRow?.namaLengkap ?? "Staf";
+      const previousPicUserId = locked?.picUserId ?? null;
 
-      if (parsed.picUserId !== session.user.id) {
-        await createNotification({
-          userId: parsed.picUserId,
-          type: "mention",
-          title: `PIC ${briefing.title}`,
-          message: `Anda ditunjuk sebagai PIC Staf Admin Weekend untuk ${briefing.title}.`,
-          entitasType: "weekend_briefing",
-          entitasId: saturday,
-        }).catch(() => null);
+      await tx
+        .update(weekendBriefings)
+        .set({
+          picUserId: nextPicUserId,
+          updatedBy: session.user.id,
+          updatedAt: picUpdatedAt,
+        })
+        .where(eq(weekendBriefings.id, briefing.id));
+
+      let picName = "Belum ditentukan";
+      if (nextPicUserId) {
+        const [picRow] = await tx
+          .select({ namaLengkap: users.namaLengkap })
+          .from(users)
+          .where(eq(users.id, nextPicUserId))
+          .limit(1);
+        picName = picRow?.namaLengkap ?? "Staf";
       }
-    }
 
-    await writeAuditLog({
-      userId: session.user.id,
-      aksi: "WEEKEND_BRIEFING_PIC_UPDATED",
-      entitasType: "weekend_briefing",
-      entitasId: briefing.id,
-      detail: { message: `PIC Staf Admin Weekend diubah ke ${picName}.` },
+      const auditId = await writeAuditLogReturningId(
+        {
+          userId: session.user.id,
+          aksi: "WEEKEND_BRIEFING_PIC_UPDATED",
+          entitasType: "weekend_briefing",
+          entitasId: briefing.id,
+          detail: { message: `PIC Staf Admin Weekend diubah ke ${picName}.` },
+        },
+        tx,
+      );
+
+      if (
+        nextPicUserId &&
+        nextPicUserId !== previousPicUserId &&
+        nextPicUserId !== session.user.id
+      ) {
+        const briefingTitle = locked?.title ?? briefing.title;
+        await emitNotification(
+          {
+            userId: nextPicUserId,
+            type: "mention",
+            title: `PIC ${briefingTitle}`,
+            message: `Anda ditunjuk sebagai PIC Staf Admin Weekend untuk ${briefingTitle}.`,
+            entitasType: "weekend_briefing",
+            entitasId: saturday,
+            eventKey: buildNotificationEventKey(
+              "weekend-briefing-pic",
+              briefing.id,
+              String(auditId),
+            ),
+            legacyAlwaysInApp: true,
+          },
+          tx,
+        );
+      }
     });
 
     revalidatePath("/jadwal-ujian/catatan-weekend");
+    revalidateNotificationPaths();
     return { ok: true as const };
   } catch (err) {
     return {
@@ -814,64 +866,85 @@ export async function createWeekendComment(input: z.infer<typeof createCommentSc
     const { saturday, sunday } = normalizeToWeekendPair(parsed.weekendStartDate);
     const briefing = await ensureBriefingExists(saturday, sunday, session.user.id);
 
-    const [inserted] = await db
-      .insert(weekendBriefingComments)
-      .values({
-        briefingId: briefing.id,
-        parentId: parsed.parentId ?? null,
-        authorId: session.user.id,
-        content: sanitizedContent,
-        attachmentUrl: parsed.attachmentUrl ?? null,
-        attachmentName: parsed.attachmentName ?? null,
-      })
-      .returning();
+    const inserted = await db.transaction(async (tx) => {
+      const [commentRow] = await tx
+        .insert(weekendBriefingComments)
+        .values({
+          briefingId: briefing.id,
+          parentId: parsed.parentId ?? null,
+          authorId: session.user.id,
+          content: sanitizedContent,
+          attachmentUrl: parsed.attachmentUrl ?? null,
+          attachmentName: parsed.attachmentName ?? null,
+        })
+        .returning();
 
-    // Parse @mentions & send notifications
-    const mentionParts = splitMentions(plainText).filter((p) => p.mention);
-    if (mentionParts.length > 0) {
-      const activeUsers = await db
-        .select({ id: users.id, namaLengkap: users.namaLengkap })
-        .from(users)
-        .where(eq(users.isActive, true));
+      const mentionParts = splitMentions(plainText).filter((p) => p.mention);
+      if (mentionParts.length > 0 && commentRow) {
+        const activeUsers = await tx
+          .select({ id: users.id, namaLengkap: users.namaLengkap })
+          .from(users)
+          .where(eq(users.isActive, true));
 
-      const notified = new Set<string>();
-      const actorName =
-        (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
-        session.user.name ??
-        "Staf";
+        const notified = new Set<string>();
+        const actorName =
+          (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
+          session.user.name ??
+          "Staf";
 
-      for (const part of mentionParts) {
-        const mentionQuery = part.text.replace(/^@/, "").trim().toLowerCase();
-        if (!mentionQuery) continue;
-        const matched = activeUsers.find(
-          (u) =>
-            u.id !== session.user.id &&
-            u.namaLengkap &&
-            u.namaLengkap.toLowerCase().startsWith(mentionQuery),
-        );
-        if (matched && !notified.has(matched.id)) {
-          notified.add(matched.id);
-          await createNotification({
-            userId: matched.id,
-            type: "mention",
-            title: `Mention di ${briefing.title}`,
-            message: `${actorName} menyebut Anda: "${plainText.slice(0, 120)}"`,
-            entitasType: "weekend_briefing",
-            entitasId: saturday,
-          }).catch(() => null);
+        const mentionTargets: string[] = [];
+        for (const part of mentionParts) {
+          const mentionQuery = part.text.replace(/^@/, "").trim().toLowerCase();
+          if (!mentionQuery) continue;
+          const matched = activeUsers.find(
+            (u) =>
+              u.id !== session.user.id &&
+              u.namaLengkap &&
+              u.namaLengkap.toLowerCase().startsWith(mentionQuery),
+          );
+          if (matched && !notified.has(matched.id)) {
+            notified.add(matched.id);
+            mentionTargets.push(matched.id);
+          }
+        }
+
+        if (mentionTargets.length > 0) {
+          const mentionEventKey = buildNotificationEventKey(
+            "weekend-briefing-mention",
+            commentRow.id,
+          );
+          await emitNotificationBulk(
+            mentionTargets.map((targetUserId) => ({
+              userId: targetUserId,
+              type: "mention" as const,
+              title: `Mention di ${briefing.title}`,
+              message: `${actorName} menyebut Anda: "${plainText.slice(0, 120)}"`,
+              entitasType: "weekend_briefing",
+              entitasId: saturday,
+              eventKey: mentionEventKey,
+              legacyAlwaysInApp: true,
+            })),
+            tx,
+          );
         }
       }
-    }
 
-    await writeAuditLog({
-      userId: session.user.id,
-      aksi: parsed.parentId ? "WEEKEND_COMMENT_REPLY" : "WEEKEND_COMMENT_CREATED",
-      entitasType: "weekend_briefing",
-      entitasId: briefing.id,
-      detail: { message: plainText.slice(0, 140) },
+      await writeAuditLog(
+        {
+          userId: session.user.id,
+          aksi: parsed.parentId ? "WEEKEND_COMMENT_REPLY" : "WEEKEND_COMMENT_CREATED",
+          entitasType: "weekend_briefing",
+          entitasId: briefing.id,
+          detail: { message: plainText.slice(0, 140) },
+        },
+        tx,
+      );
+
+      return commentRow;
     });
 
     revalidatePath("/jadwal-ujian/catatan-weekend");
+    revalidateNotificationPaths();
     return { ok: true as const, data: inserted };
   } catch (err) {
     return {

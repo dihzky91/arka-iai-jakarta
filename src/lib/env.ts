@@ -117,4 +117,27 @@ export const env = {
   SEMNAS_INTERNAL_API_KEY: readEnvOptional("SEMNAS_INTERNAL_API_KEY"),
   SEMNAS_WEBHOOK_SECRET: readEnvOptional("SEMNAS_WEBHOOK_SECRET"),
   SEMNAS_SYSTEM_USER_ID: readEnvOptional("SEMNAS_SYSTEM_USER_ID"),
+  // Web Push (VAPID) — opsional untuk startup; bila tidak lengkap kanal push nonaktif aman.
+  WEB_PUSH_VAPID_PUBLIC_KEY: readEnvOptional("WEB_PUSH_VAPID_PUBLIC_KEY").trim(),
+  WEB_PUSH_VAPID_PRIVATE_KEY: readEnvOptional("WEB_PUSH_VAPID_PRIVATE_KEY").trim(),
+  WEB_PUSH_VAPID_SUBJECT: readEnvOptional("WEB_PUSH_VAPID_SUBJECT").trim(),
+  WEB_PUSH_VAPID_KEY_ID: readEnvOptional("WEB_PUSH_VAPID_KEY_ID").trim(),
+  WEB_PUSH_ALLOWED_ORIGINS: readEnvOptional("WEB_PUSH_ALLOWED_ORIGINS").trim(),
+  WEB_PUSH_VAPID_PREVIOUS_PUBLIC_KEY: readEnvOptional(
+    "WEB_PUSH_VAPID_PREVIOUS_PUBLIC_KEY",
+  ).trim(),
+  WEB_PUSH_VAPID_PREVIOUS_PRIVATE_KEY: readEnvOptional(
+    "WEB_PUSH_VAPID_PREVIOUS_PRIVATE_KEY",
+  ).trim(),
+  WEB_PUSH_VAPID_PREVIOUS_SUBJECT: readEnvOptional(
+    "WEB_PUSH_VAPID_PREVIOUS_SUBJECT",
+  ).trim(),
+  WEB_PUSH_VAPID_PREVIOUS_KEY_ID: readEnvOptional(
+    "WEB_PUSH_VAPID_PREVIOUS_KEY_ID",
+  ).trim(),
+  // Gate keputusan D-02: bila "true", producer langsung (chat, pengumuman, tukar jadwal, catatan weekend)
+  // menghormati toggle in-app user. Default false agar perilaku inbox existing tetap identik sebelum D-02 disetujui.
+  NOTIFICATION_ENFORCE_DIRECT_INAPP_PREF:
+    readEnvOptional("NOTIFICATION_ENFORCE_DIRECT_INAPP_PREF").trim().toLowerCase() ===
+    "true",
 };

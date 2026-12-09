@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
+import { normalizeSafeInternalPath } from "@/lib/notifications";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { countUnreadAnnouncements } from "@/server/actions/announcements";
 import { countUnreadDisposisi } from "@/server/actions/disposisi";
@@ -18,9 +19,27 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const headersList = await headers();
   const session = await getSession();
   if (!session) {
-    redirect("/login");
+    const rawReturnPath =
+      headersList.get("x-return-path") ??
+      headersList.get("x-pathname") ??
+      headersList.get("next-url");
+    const normalizedReturnPath = normalizeSafeInternalPath(rawReturnPath);
+    const returnPath =
+      normalizedReturnPath &&
+      normalizedReturnPath !== "/login" &&
+      !normalizedReturnPath.startsWith("/login?") &&
+      !normalizedReturnPath.startsWith("/login/") &&
+      !normalizedReturnPath.startsWith("/login#")
+        ? normalizedReturnPath
+        : null;
+    redirect(
+      returnPath
+        ? `/login?redirect=${encodeURIComponent(returnPath)}`
+        : "/login",
+    );
   }
 
   const access = await getCurrentUserAccess();
@@ -44,7 +63,6 @@ export default async function DashboardLayout({
   ]);
 
   // Ambil pathname dari header agar SSR match dengan client hydration
-  const headersList = await headers();
   const pathname = headersList.get("x-pathname")
     ?? headersList.get("next-url")
     ?? "/dashboard";

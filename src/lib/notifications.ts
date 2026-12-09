@@ -3,6 +3,92 @@ import type { Notification } from "@/server/db/schema";
 
 export type NotificationType = Notification["type"];
 
+export const NOTIFICATION_TYPES = [
+  "disposisi_baru",
+  "disposisi_deadline",
+  "surat_keluar_approval",
+  "surat_keluar_revisi",
+  "surat_keluar_selesai",
+  "surat_masuk_baru",
+  "project_invitation",
+  "mention",
+  "project_update",
+  "honorarium_status",
+  "cuti_approval",
+  "cuti_status",
+  "system",
+] as const satisfies readonly NotificationType[];
+
+/**
+ * Daftar tipe notifikasi yang saat ini memiliki pengiriman email aktual
+ * di jalur engine / producer existing. Tipe lain ditampilkan "Belum tersedia"
+ * di UI agar toggle tidak menjanjikan perilaku yang belum ada.
+ */
+export const EMAIL_SUPPORTED_NOTIFICATION_TYPES: ReadonlySet<NotificationType> =
+  new Set<NotificationType>([
+    "disposisi_baru",
+    "surat_keluar_approval",
+    "surat_keluar_revisi",
+    "surat_keluar_selesai",
+    "system",
+  ]);
+
+export function isEmailSupportedForNotificationType(
+  type: NotificationType,
+): boolean {
+  return EMAIL_SUPPORTED_NOTIFICATION_TYPES.has(type);
+}
+
+const SAFE_INTERNAL_ORIGIN = "https://arka.local";
+
+/**
+ * Memvalidasi dan menormalisasi target redirect agar dipastikan same-origin relatif yang aman.
+ * Menerima input `unknown` (menolak array/query berulang, non-string, whitespace pembuka/penutup,
+ * karakter kontrol, backslash, protocol-relative, dan scheme eksternal), mem-parse terhadap
+ * origin tepercaya, lalu memvalidasi origin serta pathname hasil normalisasi.
+ */
+export function normalizeSafeInternalPath(candidate: unknown): string | null {
+  if (typeof candidate !== "string") return null;
+  if (candidate.length === 0 || candidate.length > 2048) return null;
+  if (candidate !== candidate.trim()) return null;
+  for (let i = 0; i < candidate.length; i += 1) {
+    const code = candidate.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x5c) return null;
+  }
+  if (!candidate.startsWith("/") || candidate.startsWith("//")) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(candidate, SAFE_INTERNAL_ORIGIN);
+  } catch {
+    return null;
+  }
+
+  if (
+    parsed.origin !== SAFE_INTERNAL_ORIGIN ||
+    parsed.protocol !== "https:" ||
+    parsed.host !== "arka.local" ||
+    parsed.username !== "" ||
+    parsed.password !== ""
+  ) {
+    return null;
+  }
+
+  // Pastikan normalisasi segmen (mis. `/a/..//evil.com`) tidak menghasilkan protocol-relative path.
+  if (!parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//")) {
+    return null;
+  }
+
+  return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+}
+
+/**
+ * Validasi bahwa target redirect adalah path same-origin relatif yang aman.
+ */
+export function isSafeInternalPath(candidate: unknown): candidate is string {
+  return normalizeSafeInternalPath(candidate) !== null;
+}
+
 export type NotificationCategoryKey =
   | "all"
   | "action_required"

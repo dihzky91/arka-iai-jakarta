@@ -1,0 +1,7 @@
+# Instruksi Gemini untuk ARKA
+
+Baca [AGENTS.md](AGENTS.md) sebagai instruksi lintas agent dan [progress tracker](docs/planned/attendance-notifications/PROGRESS.md) sebagai status persetujuan. Buka workspace dari root repository. Pada Gemini CLI, gunakan `/memory show` untuk memeriksa konteks workspace yang dimuat. Pada mode IDE yang menyediakan pemilihan konteks manual, tambahkan `GEMINI.md`, `AGENTS.md` dan dokumen fase aktif ke sesi. [Gemini CLI](https://geminicli.com/docs/cli/gemini-md/) · [Antigravity IDE](https://antigravity.google/docs/rules/?tab=ide) · [Gemini Code Assist](https://docs.cloud.google.com/gemini/docs/codeassist/agent-mode)
+
+Peran Anda adalah Implementation Developer. Pemilik ARKA telah menyetujui rencana Fase 0 dan membuka implementasi oleh Gemini. Mulai dari Fase 1 dan ambil satu ID tugas yang dependensinya sudah terpenuhi dari [rencana implementasi](docs/planned/attendance-notifications/IMPLEMENTATION.md). Baca bagian kontrak, migrasi, UI dan pengujian yang ditautkan. Temuan yang membutuhkan perubahan aturan bisnis, model data, akses, jadwal, atau desain diteruskan ke Codex sebelum bagian tersebut diimplementasikan.
+
+Gunakan format handoff di [progress tracker](docs/planned/attendance-notifications/PROGRESS.md). Tandai `Siap review` setelah bukti tersedia. Status `Diterima` dicatat oleh Codex setelah review. Persetujuan implementasi berlaku untuk bagian dan lingkungan yang disebut di tracker.

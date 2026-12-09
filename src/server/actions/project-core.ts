@@ -17,6 +17,7 @@ import {
 } from "@/server/db/schema";
 import { requireCapability, requireSession } from "@/server/actions/auth";
 import { buildProjectInvitationNotification } from "@/lib/notifications";
+import { revalidateNotificationPaths } from "@/server/lib/notifications";
 import {
   PROJECT_MEMBER_ROLES,
   PROJECT_STATUSES,
@@ -33,6 +34,7 @@ import {
   assertKelasUjianUnique,
   assertPplKegiatanUnique,
   logProjectActivity,
+  buildNotificationEventKey,
   notifyProjectUser,
   requireProjectMember,
   requireProjectRole,
@@ -793,73 +795,98 @@ export async function bulkAddProjectMembers(input: {
       })),
     );
 
-    const inserted = await db
-      .insert(projectMembers)
-      .values(rowsToInsert)
-      .onConflictDoNothing()
-      .returning({
-        projectId: projectMembers.projectId,
-        userId: projectMembers.userId,
-      });
+    const { inserted, insertedByProject, insertedByUser } = await db.transaction(async (tx) => {
+      const insertedRows = await tx
+        .insert(projectMembers)
+        .values(rowsToInsert)
+        .onConflictDoNothing()
+        .returning({
+          projectId: projectMembers.projectId,
+          userId: projectMembers.userId,
+          addedAt: projectMembers.addedAt,
+        });
 
-    const projectTitleById = new Map(targetProjects.map((row) => [row.id, row.title]));
-    const insertedByProject = new Map<string, string[]>();
-    const insertedByUser = new Map<string, Array<{ id: string; title: string }>>();
+      const projectTitleById = new Map(
+        targetProjects.map((row) => [row.id, row.title]),
+      );
+      const byProject = new Map<string, string[]>();
+      const byUser = new Map<
+        string,
+        Array<{ id: string; title: string; addedAt: string }>
+      >();
 
-    for (const row of inserted) {
-      const projUsers = insertedByProject.get(row.projectId);
-      if (projUsers) {
-        projUsers.push(row.userId);
-      } else {
-        insertedByProject.set(row.projectId, [row.userId]);
+      for (const row of insertedRows) {
+        const projUsers = byProject.get(row.projectId);
+        if (projUsers) {
+          projUsers.push(row.userId);
+        } else {
+          byProject.set(row.projectId, [row.userId]);
+        }
+
+        const projectEntry = {
+          id: row.projectId,
+          title: projectTitleById.get(row.projectId) ?? "Project",
+          addedAt: row.addedAt.toISOString(),
+        };
+        const userProjs = byUser.get(row.userId);
+        if (userProjs) {
+          userProjs.push(projectEntry);
+        } else {
+          byUser.set(row.userId, [projectEntry]);
+        }
       }
 
-      const projectEntry = {
-        id: row.projectId,
-        title: projectTitleById.get(row.projectId) ?? "Project",
-      };
-      const userProjs = insertedByUser.get(row.userId);
-      if (userProjs) {
-        userProjs.push(projectEntry);
-      } else {
-        insertedByUser.set(row.userId, [projectEntry]);
-      }
-    }
+      const actorName =
+        (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
+        session.user.name ??
+        "User";
 
-    const actorName =
-      (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
-      session.user.name ??
-      "User";
-
-    await Promise.all([
-      ...Array.from(insertedByUser.entries())
-        .filter(([userId]) => userId !== session.user.id)
-        .map(([userId, invitedProjects]) => {
-          const notif = buildProjectInvitationNotification(actorName, invitedProjects);
-          return notifyProjectUser({
+      for (const [userId, invitedProjects] of byUser.entries()) {
+        if (userId === session.user.id) continue;
+        const notif = buildProjectInvitationNotification(
+          actorName,
+          invitedProjects,
+        );
+        const sortedProjectKey = invitedProjects
+          .map((p) => `${p.id}@${p.addedAt}`)
+          .sort()
+          .join(",");
+        await notifyProjectUser(
+          {
             userId,
             type: "project_invitation",
             title: notif.title,
             message: notif.message,
             entitasType: notif.entitasType,
             entitasId: notif.entitasId,
-          });
-        }),
-      ...Array.from(insertedByProject.entries()).map(([projectId, addedUserIds]) =>
-        logProjectActivity(
+            eventKey: buildNotificationEventKey(
+              "project-invitation",
+              sortedProjectKey,
+            ),
+          },
+          tx,
+        );
+      }
+
+      for (const [projectId, addedUserIds] of byProject.entries()) {
+        await logProjectActivity(
           projectId,
           session.user.id,
           "member_added",
           `${addedUserIds.length} anggota ditambahkan.`,
-        ),
-      ),
-    ]);
+          tx,
+        );
+      }
+
+      return { inserted: insertedRows, insertedByProject: byProject, insertedByUser: byUser };
+    });
 
     for (const projectId of insertedByProject.keys()) {
       revalidatePath(`/projects/${projectId}`);
     }
     if (inserted.length > 0) {
       revalidatePath("/projects");
+      revalidateNotificationPaths();
     }
 
     const totalRequested = rowsToInsert.length;

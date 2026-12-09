@@ -25,6 +25,10 @@ ARKA saat ini sudah berada pada tahap operasional aktif untuk beberapa modul uta
 - Audit log
 - Pengaturan sistem
 
+## Rencana Notifikasi dan Absensi
+
+Laporan audit Fase 0, desain teknis, dan tracker persetujuan tersedia dalam [Rencana Notifikasi dan Absensi](docs/planned/attendance-notifications/README.md). Panduan kerja repository tersedia di [AGENTS.md](AGENTS.md).
+
 ## Modul Utama
 
 ### 1. Persuratan & Arsip
@@ -170,6 +174,8 @@ npm run db:push
 npm run db:studio
 
 Jalankan `npm run verify` untuk lint, typecheck, dan Vitest. Untuk membuat admin awal, setel `MIGRATION_DATABASE_URL`, `ARKA_BOOTSTRAP_ADMIN_EMAIL`, dan `ARKA_BOOTSTRAP_ADMIN_PASSWORD` (minimal 16 karakter), lalu jalankan `npm run db:seed-admin`.
+
+`npm run db:migrate` saat ini menjalankan `drizzle-kit push --force` dan mengubah schema target secara langsung. Untuk baseline dan prosedur yang diusulkan bagi database yang sudah berisi data, lihat [rencana migrasi](docs/planned/attendance-notifications/DATA_MIGRATION.md).
 
 Environment
 

@@ -1,4 +1,4 @@
-﻿"use server";
+"use server";
 
 import { cache } from "react";
 import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
@@ -14,7 +14,10 @@ import {
 } from "@/lib/validators/disposisi.schema";
 import { requirePermission, requireSession } from "./auth";
 import { sendTemplatedEmail } from "@/lib/email/template-engine";
-import { notifyDisposisiBaru } from "@/server/lib/notifications";
+import {
+  notifyDisposisiBaru,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import { syncDisposisiDeadline } from "./calendar";
 
 export type DisposisiRecipientOption = {
@@ -174,25 +177,65 @@ export async function createDisposisi(data: unknown) {
   const parsed = disposisiCreateSchema.parse(data);
   const session = await requirePermission("disposisi", "create");
 
-  const [row] = await db
-    .insert(disposisi)
-    .values({
-      id: crypto.randomUUID(),
-      ...parsed,
-      dariUserId: session.user.id,
-    })
-    .returning();
+  const { row, penerima, surat, pengirim } = await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(disposisi)
+      .values({
+        id: crypto.randomUUID(),
+        ...parsed,
+        dariUserId: session.user.id,
+      })
+      .returning();
 
-  await db
-    .update(suratMasuk)
-    .set({ status: "diproses", updatedAt: new Date() })
-    .where(and(eq(suratMasuk.id, parsed.suratMasukId), eq(suratMasuk.status, "diterima")));
+    if (!inserted) throw new Error("Gagal menyimpan disposisi.");
 
-  const [[penerima], [surat], [pengirim]] = await Promise.all([
-    db.select().from(users).where(eq(users.id, parsed.kepadaUserId)),
-    db.select().from(suratMasuk).where(eq(suratMasuk.id, parsed.suratMasukId)),
-    db.select({ namaLengkap: users.namaLengkap }).from(users).where(eq(users.id, session.user.id)),
-  ]);
+    await tx
+      .update(suratMasuk)
+      .set({ status: "diproses", updatedAt: new Date() })
+      .where(
+        and(
+          eq(suratMasuk.id, parsed.suratMasukId),
+          eq(suratMasuk.status, "diterima"),
+        ),
+      );
+
+    const [[penerimaRow], [suratRow], [pengirimRow]] = await Promise.all([
+      tx.select().from(users).where(eq(users.id, parsed.kepadaUserId)),
+      tx.select().from(suratMasuk).where(eq(suratMasuk.id, parsed.suratMasukId)),
+      tx
+        .select({ namaLengkap: users.namaLengkap })
+        .from(users)
+        .where(eq(users.id, session.user.id)),
+    ]);
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "CREATE_DISPOSISI",
+        entitasType: "disposisi",
+        entitasId: inserted.id,
+        detail: { suratMasukId: parsed.suratMasukId, kepada: parsed.kepadaUserId },
+      },
+      tx,
+    );
+
+    if (penerimaRow && suratRow && pengirimRow) {
+      await notifyDisposisiBaru(
+        parsed.kepadaUserId,
+        pengirimRow.namaLengkap ?? "Pengirim",
+        suratRow.perihal,
+        inserted.id,
+        tx,
+      );
+    }
+
+    return {
+      row: inserted,
+      penerima: penerimaRow,
+      surat: suratRow,
+      pengirim: pengirimRow,
+    };
+  });
 
   if (penerima && surat) {
     const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? "";
@@ -210,31 +253,13 @@ export async function createDisposisi(data: unknown) {
     });
   }
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "CREATE_DISPOSISI",
-    entitasType: "disposisi",
-    entitasId: row!.id,
-    detail: { suratMasukId: parsed.suratMasukId, kepada: parsed.kepadaUserId },
-  });
-
-  // Send in-app notification
-  if (penerima && surat && pengirim) {
-    await notifyDisposisiBaru(
-      parsed.kepadaUserId,
-      pengirim.namaLengkap ?? "Pengirim",
-      surat.perihal,
-      row!.id
-    );
-  }
-
   // Sync calendar event for deadline
   if (parsed.batasWaktu) {
     await syncDisposisiDeadline(
-      row!.id,
+      row.id,
       surat?.perihal ?? "Disposisi",
       new Date(parsed.batasWaktu),
-      parsed.kepadaUserId
+      parsed.kepadaUserId,
     );
   }
 
@@ -242,7 +267,8 @@ export async function createDisposisi(data: unknown) {
   revalidateDashboardTag(DASHBOARD_TAGS.persuratan);
   revalidatePath("/disposisi");
   revalidatePath("/kalender");
-  return { ok: true as const, data: row! };
+  revalidateNotificationPaths();
+  return { ok: true as const, data: row };
 }
 
 export async function updateStatusDisposisi(data: unknown) {

@@ -668,21 +668,176 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "system",
 ]);
 
-export const notifications = pgTable("notifications", {
-  id: text("id").primaryKey(),
+export const notificationEvents = pgTable(
+  "notification_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    eventKey: text("event_key").notNull(),
+    type: notificationTypeEnum("type").notNull(),
+    entityType: varchar("entity_type", { length: 50 }),
+    entityId: varchar("entity_id", { length: 100 }),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    emailState: varchar("email_state", { length: 20 }),
+    emailClaimedAt: timestamp("email_claimed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("notification_events_user_event_key_uidx").on(t.userId, t.eventKey),
+    index("notification_events_user_created_idx").on(t.userId, t.createdAt),
+  ],
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .references(() => users.id)
+      .notNull(),
+    type: notificationTypeEnum("type").notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    message: text("message").notNull(),
+    entitasType: varchar("entitas_type", { length: 50 }),
+    entitasId: varchar("entitas_id", { length: 100 }),
+    eventId: text("event_id").references(() => notificationEvents.id, {
+      onDelete: "set null",
+    }),
+    isRead: boolean("is_read").default(false).notNull(),
+    isEmailSent: boolean("is_email_sent").default(false).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    readAt: timestamp("read_at"),
+  },
+  (t) => [
+    uniqueIndex("notifications_event_id_uidx")
+      .on(t.eventId)
+      .where(sql`${t.eventId} IS NOT NULL`),
+  ],
+);
+
+export const notificationPushSettings = pgTable("notification_push_settings", {
   userId: text("user_id")
-    .references(() => users.id)
-    .notNull(),
-  type: notificationTypeEnum("type").notNull(),
-  title: varchar("title", { length: 200 }).notNull(),
-  message: text("message").notNull(),
-  entitasType: varchar("entitas_type", { length: 50 }),
-  entitasId: varchar("entitas_id", { length: 100 }),
-  isRead: boolean("is_read").default(false).notNull(),
-  isEmailSent: boolean("is_email_sent").default(false).notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  readAt: timestamp("read_at"),
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").default(false).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+export const notificationPushTypePreferences = pgTable(
+  "notification_push_type_preferences",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: notificationTypeEnum("type").notNull(),
+    enabled: boolean("enabled").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.type] })],
+);
+
+export const notificationPushSubscriptions = pgTable(
+  "notification_push_subscriptions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    sessionId: text("session_id").notNull(),
+    endpoint: text("endpoint"),
+    endpointHash: varchar("endpoint_hash", { length: 64 }).notNull(),
+    p256dh: text("p256dh"),
+    auth: text("auth"),
+    vapidKeyId: varchar("vapid_key_id", { length: 64 }).notNull(),
+    label: varchar("label", { length: 80 }).default("Perangkat ini").notNull(),
+    state: varchar("state", { length: 20 }).default("active").notNull(),
+    stateReason: varchar("state_reason", { length: 120 }),
+    registeredAt: timestamp("registered_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("notification_push_subscriptions_active_endpoint_hash_uidx")
+      .on(t.endpointHash)
+      .where(sql`${t.state} = 'active'`),
+    index("notification_push_subscriptions_active_user_idx")
+      .on(t.userId)
+      .where(sql`${t.state} = 'active'`),
+  ],
+);
+
+export const notificationPushDeliveries = pgTable(
+  "notification_push_deliveries",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id")
+      .references(() => notificationEvents.id, { onDelete: "cascade" })
+      .notNull(),
+    subscriptionId: text("subscription_id")
+      .references(() => notificationPushSubscriptions.id, { onDelete: "cascade" })
+      .notNull(),
+    state: varchar("state", { length: 24 }).default("pending").notNull(),
+    attemptCount: integer("attempt_count").default(0).notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    claimToken: text("claim_token"),
+    lastErrorCode: varchar("last_error_code", { length: 64 }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("notification_push_deliveries_event_sub_uidx").on(
+      t.eventId,
+      t.subscriptionId,
+    ),
+    index("notification_push_deliveries_due_queue_idx")
+      .on(t.nextAttemptAt, t.id)
+      .where(sql`${t.state} IN ('pending', 'retry')`),
+    index("notification_push_deliveries_lease_expiry_idx")
+      .on(t.leaseUntil, t.id)
+      .where(sql`${t.state} IN ('leased', 'sending')`),
+  ],
+);
+
+export const attendanceNotificationRollouts = pgTable(
+  "attendance_notification_rollouts",
+  {
+    feature: varchar("feature", { length: 64 }).primaryKey(),
+    mode: varchar("mode", { length: 16 }).default("off").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+);
+
+export const attendanceNotificationRolloutUsers = pgTable(
+  "attendance_notification_rollout_users",
+  {
+    feature: varchar("feature", { length: 64 })
+      .notNull()
+      .references(() => attendanceNotificationRollouts.feature, {
+        onDelete: "cascade",
+      }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.feature, t.userId] })],
+);
 
 // ─── NOTIFICATION PREFERENCES ──────────────────────────────────────────────────
 // Per-user toggle: untuk tiap tipe notifikasi, user bisa enable/disable in-app & email.
@@ -1716,8 +1871,20 @@ export type KodeJenisSurat = typeof kodeJenisSurat.$inferSelect;
 export type NewKodeJenisSurat = typeof kodeJenisSurat.$inferInsert;
 export type AuditLog = typeof auditLog.$inferSelect;
 export type SystemSettings = typeof systemSettings.$inferSelect;
+export type NotificationEvent = typeof notificationEvents.$inferSelect;
+export type NewNotificationEvent = typeof notificationEvents.$inferInsert;
 export type Notification = typeof notifications.$inferSelect;
 export type NewNotification = typeof notifications.$inferInsert;
+export type NotificationPushSetting = typeof notificationPushSettings.$inferSelect;
+export type NotificationPushTypePreference =
+  typeof notificationPushTypePreferences.$inferSelect;
+export type NotificationPushSubscription =
+  typeof notificationPushSubscriptions.$inferSelect;
+export type NotificationPushDelivery = typeof notificationPushDeliveries.$inferSelect;
+export type AttendanceNotificationRollout =
+  typeof attendanceNotificationRollouts.$inferSelect;
+export type AttendanceNotificationRolloutUser =
+  typeof attendanceNotificationRolloutUsers.$inferSelect;
 export type CalendarEvent = typeof calendarEvents.$inferSelect;
 export type NewCalendarEvent = typeof calendarEvents.$inferInsert;
 export type NotificationPreferences =

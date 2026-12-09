@@ -4,7 +4,11 @@ import {
   formatNotificationMessageForDisplay,
   getNotificationMeta,
   getNotificationTargetUrl,
+  isEmailSupportedForNotificationType,
+  isSafeInternalPath,
   matchesNotificationCategory,
+  normalizeSafeInternalPath,
+  NOTIFICATION_TYPES,
 } from "@/lib/notifications";
 
 describe("notifications helper", () => {
@@ -169,6 +173,58 @@ describe("notifications helper", () => {
       expect(matchesNotificationCategory({ type: "project_invitation" }, "action_required")).toBe(false);
       expect(matchesNotificationCategory({ type: "project_invitation" }, "project")).toBe(true);
       expect(getNotificationMeta("disposisi_deadline").priority).toBe("urgent");
+    });
+
+    it("covers all 13 notification types with metadata and email channel support", () => {
+      expect(NOTIFICATION_TYPES).toHaveLength(13);
+      for (const type of NOTIFICATION_TYPES) {
+        expect(getNotificationMeta(type)).toBeDefined();
+      }
+      expect(isEmailSupportedForNotificationType("disposisi_baru")).toBe(true);
+      expect(isEmailSupportedForNotificationType("surat_keluar_approval")).toBe(true);
+      expect(isEmailSupportedForNotificationType("cuti_approval")).toBe(false);
+      expect(isEmailSupportedForNotificationType("project_update")).toBe(false);
+    });
+
+    it("F1-REV-09: validates and normalizes safe same-origin internal paths while rejecting invalid/repeated/traversal payloads", () => {
+      expect(normalizeSafeInternalPath("/disposisi?highlight=123")).toBe(
+        "/disposisi?highlight=123",
+      );
+      expect(
+        normalizeSafeInternalPath("/notifikasi/buka/evt_1?src=push&tab=detail#top"),
+      ).toBe("/notifikasi/buka/evt_1?src=push&tab=detail#top");
+      expect(
+        normalizeSafeInternalPath("/notifikasi/buka/../buka/evt_1?src=push"),
+      ).toBe("/notifikasi/buka/evt_1?src=push");
+      expect(isSafeInternalPath("/disposisi?highlight=123")).toBe(true);
+      expect(isSafeInternalPath("/notifikasi/buka/evt_1")).toBe(true);
+
+      // Invalid / open-redirect / repeated query / control-char / backslash payloads
+      const invalidInputs: unknown[] = [
+        null,
+        undefined,
+        "",
+        123,
+        {},
+        ["/notifikasi", "/dashboard"],
+        "//evil.example.com",
+        "/\\evil.example.com",
+        "/notifikasi\\evil",
+        "https://evil.example.com",
+        "http://arka.local/dashboard",
+        "javascript:alert(1)",
+        "notifikasi/buka/evt_1",
+        " /notifikasi",
+        "/notifikasi ",
+        "/notifikasi\r\nLocation: https://evil.example.com",
+        "/\t/evil.example.com",
+        "/a/..//evil.example.com",
+        "/a/b/../../..//evil.example.com",
+      ];
+      for (const bad of invalidInputs) {
+        expect(normalizeSafeInternalPath(bad)).toBeNull();
+        expect(isSafeInternalPath(bad)).toBe(false);
+      }
     });
   });
 });

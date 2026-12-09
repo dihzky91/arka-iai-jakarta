@@ -47,7 +47,11 @@ async function processDeadlineNotifications() {
         userId,
         "surat terkait",
         batasDate,
-        nearingDeadlines[0]!.id
+        nearingDeadlines[0]!.id,
+        {
+          batasWaktuIso: batasStr ?? todayIso,
+          triggerDateJakarta: todayIso,
+        },
       );
       batchResult.push(`Sent ${nearingDeadlines.length} deadline notifs to ${userId}`);
     }

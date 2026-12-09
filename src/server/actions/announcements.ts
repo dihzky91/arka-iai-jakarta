@@ -3,8 +3,8 @@
 import { cache } from "react";
 import { and, asc, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { db } from "@/server/db";
-import { writeAuditLog } from "@/server/lib/audit";
+import { db, type DBTransaction } from "@/server/db";
+import { writeAuditLog, writeAuditLogReturningId } from "@/server/lib/audit";
 import {
   announcementReads,
   announcements,
@@ -12,7 +12,6 @@ import {
   jadwalAdminJaga,
   jadwalUjian,
   kelasUjian,
-  notifications,
   pengawas,
   penugasanPengawas,
   users,
@@ -20,7 +19,11 @@ import {
   type AnnouncementAudience,
   type AnnouncementLinkedSchedule,
 } from "@/server/db/schema";
-import { nanoid } from "nanoid";
+import {
+  buildNotificationEventKey,
+  emitNotificationBulk,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import type {
   LinkedAdminJagaScheduleRow,
   LinkedPengawasScheduleRow,
@@ -129,15 +132,27 @@ function normalizeLinkedSchedule(
   };
 }
 
-async function notifyAnnouncementPublished(params: {
-  announcementId: string;
-  title: string;
-  startDate: string;
-  audience: AnnouncementAudience;
-  requiresAck: boolean;
-  linkedSchedule: AnnouncementLinkedSchedule | null;
-}) {
-  const { announcementId, title, startDate, audience, requiresAck, linkedSchedule } = params;
+async function notifyAnnouncementPublished(
+  params: {
+    announcementId: string;
+    title: string;
+    startDate: string;
+    audience: AnnouncementAudience;
+    requiresAck: boolean;
+    linkedSchedule: AnnouncementLinkedSchedule | null;
+    publishVersion: string;
+  },
+  tx: DBTransaction,
+) {
+  const {
+    announcementId,
+    title,
+    startDate,
+    audience,
+    requiresAck,
+    linkedSchedule,
+    publishVersion,
+  } = params;
   const scheduledUserRoles = new Map<string, Set<"pengawas" | "admin_jaga">>();
 
   const registerScheduledUser = (
@@ -151,7 +166,7 @@ async function notifyAnnouncementPublished(params: {
   };
 
   if (linkedSchedule?.includePengawas) {
-    const pengawasAssignees = await db
+    const pengawasAssignees = await tx
       .select({ userId: pengawas.userId })
       .from(penugasanPengawas)
       .innerJoin(jadwalUjian, eq(penugasanPengawas.ujianId, jadwalUjian.id))
@@ -169,7 +184,7 @@ async function notifyAnnouncementPublished(params: {
   }
 
   if (linkedSchedule?.includeAdminJaga) {
-    const adminAssignees = await db
+    const adminAssignees = await tx
       .select({ userId: pengawas.userId })
       .from(jadwalAdminJaga)
       .innerJoin(pengawas, eq(jadwalAdminJaga.pengawasId, pengawas.id))
@@ -185,7 +200,7 @@ async function notifyAnnouncementPublished(params: {
     }
   }
 
-  const activeUsers = await db
+  const activeUsers = await tx
     .select({
       id: users.id,
       role: users.role,
@@ -206,7 +221,13 @@ async function notifyAnnouncementPublished(params: {
 
   if (targetUserIds.size === 0) return;
 
-  const notificationRows = Array.from(targetUserIds).map((userId) => {
+  const eventKey = buildNotificationEventKey(
+    "announcement-publish",
+    announcementId,
+    publishVersion,
+  );
+
+  const notificationItems = Array.from(targetUserIds).map((userId) => {
     const roles = scheduledUserRoles.get(userId);
     if (roles && roles.size > 0) {
       const roleLabel =
@@ -216,33 +237,30 @@ async function notifyAnnouncementPublished(params: {
             ? "Pengawas Ujian"
             : "Admin Jaga";
       return {
-        id: nanoid(),
         userId,
         type: "system" as const,
         title: "Jadwal Tugas Baru",
         message: `Anda terjadwal sebagai **${roleLabel}** pada **${title}**.`,
         entitasType: "announcement",
         entitasId: announcementId,
-        isRead: false,
-        isEmailSent: false,
+        eventKey,
+        legacyAlwaysInApp: true,
       };
     }
 
     return {
-      id: nanoid(),
       userId,
       type: "system" as const,
       title: linkedSchedule ? "Pengumuman Jadwal Baru" : "Pengumuman Baru",
       message: `${requiresAck ? "Wajib konfirmasi baca: " : ""}**${title}**`,
       entitasType: "announcement",
       entitasId: announcementId,
-      isRead: false,
-      isEmailSent: false,
+      eventKey,
+      legacyAlwaysInApp: true,
     };
   });
 
-  await db.insert(notifications).values(notificationRows);
-  revalidatePath("/notifikasi");
+  await emitNotificationBulk(notificationItems, tx);
 }
 
 function canAccessAnnouncement(
@@ -444,51 +462,61 @@ export async function createAnnouncement(data: unknown) {
   const audience = normalizeAudience(parsed.audience);
   const linkedSchedule = normalizeLinkedSchedule(parsed.linkedSchedule);
 
-  const [row] = await db
-    .insert(announcements)
-    .values({
-      id: crypto.randomUUID(),
-      title: parsed.title,
-      description: sanitizeAnnouncementHtml(parsed.description),
-      startDate: parsed.startDate,
-      endDate: parsed.endDate,
-      audience,
-      attachments: normalizeAttachments(parsed.attachments),
-      linkedSchedule,
-      isPinned: parsed.isPinned,
-      requiresAck: parsed.requiresAck,
-      status: parsed.status,
-      createdBy: session.user.id,
-    })
-    .returning();
-
-  if (!row) throw new Error("Gagal membuat pengumuman.");
-
-  if (parsed.status === "published") {
-    try {
-      await notifyAnnouncementPublished({
-        announcementId: row.id,
+  const row = await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(announcements)
+      .values({
+        id: crypto.randomUUID(),
         title: parsed.title,
+        description: sanitizeAnnouncementHtml(parsed.description),
         startDate: parsed.startDate,
+        endDate: parsed.endDate,
         audience,
-        requiresAck: parsed.requiresAck,
+        attachments: normalizeAttachments(parsed.attachments),
         linkedSchedule,
-      });
-    } catch {
-      // Notifikasi bersifat non-blocking agar publikasi tetap berhasil
-    }
-  }
+        isPinned: parsed.isPinned,
+        requiresAck: parsed.requiresAck,
+        status: parsed.status,
+        createdBy: session.user.id,
+      })
+      .returning();
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "CREATE_ANNOUNCEMENT",
-    entitasType: "announcement",
-    entitasId: row.id,
-    detail: { title: parsed.title, status: parsed.status },
+    if (!inserted) throw new Error("Gagal membuat pengumuman.");
+
+    const auditId = await writeAuditLogReturningId(
+      {
+        userId: session.user.id,
+        aksi: "CREATE_ANNOUNCEMENT",
+        entitasType: "announcement",
+        entitasId: inserted.id,
+        detail: { title: parsed.title, status: parsed.status },
+      },
+      tx,
+    );
+
+    if (parsed.status === "published") {
+      await notifyAnnouncementPublished(
+        {
+          announcementId: inserted.id,
+          title: parsed.title,
+          startDate: parsed.startDate,
+          audience,
+          requiresAck: parsed.requiresAck,
+          linkedSchedule,
+          publishVersion: String(auditId),
+        },
+        tx,
+      );
+    }
+
+    return inserted;
   });
 
   revalidatePath("/pengumuman");
   revalidatePath("/dashboard");
+  if (parsed.status === "published") {
+    revalidateNotificationPaths();
+  }
   return { ok: true as const, data: row };
 }
 
@@ -499,69 +527,91 @@ export async function updateAnnouncement(data: unknown) {
   const nextAttachments = normalizeAttachments(parsed.attachments);
   const linkedSchedule = normalizeLinkedSchedule(parsed.linkedSchedule);
 
-  const [existing] = await db
-    .select({
-      attachments: announcements.attachments,
-      status: announcements.status,
-    })
-    .from(announcements)
-    .where(eq(announcements.id, parsed.id))
-    .limit(1);
+  const txResult = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        attachments: announcements.attachments,
+        status: announcements.status,
+      })
+      .from(announcements)
+      .where(eq(announcements.id, parsed.id))
+      .for("update");
 
-  const [row] = await db
-    .update(announcements)
-    .set({
-      title: parsed.title,
-      description: sanitizeAnnouncementHtml(parsed.description),
-      startDate: parsed.startDate,
-      endDate: parsed.endDate,
-      audience,
-      attachments: nextAttachments,
-      linkedSchedule,
-      isPinned: parsed.isPinned,
-      requiresAck: parsed.requiresAck,
-      status: parsed.status,
-      updatedAt: new Date(),
-    })
-    .where(eq(announcements.id, parsed.id))
-    .returning();
+    if (!existing) return null;
 
-  if (!row) return { ok: false as const, error: "Pengumuman tidak ditemukan." };
-
-  if (existing?.status === "draft" && parsed.status === "published") {
-    try {
-      await notifyAnnouncementPublished({
-        announcementId: row.id,
+    const [updated] = await tx
+      .update(announcements)
+      .set({
         title: parsed.title,
+        description: sanitizeAnnouncementHtml(parsed.description),
         startDate: parsed.startDate,
+        endDate: parsed.endDate,
         audience,
-        requiresAck: parsed.requiresAck,
+        attachments: nextAttachments,
         linkedSchedule,
-      });
-    } catch {
-      // Notifikasi bersifat non-blocking
+        isPinned: parsed.isPinned,
+        requiresAck: parsed.requiresAck,
+        status: parsed.status,
+        updatedAt: new Date(),
+      })
+      .where(eq(announcements.id, parsed.id))
+      .returning();
+
+    if (!updated) return null;
+
+    const auditId = await writeAuditLogReturningId(
+      {
+        userId: session.user.id,
+        aksi: "UPDATE_ANNOUNCEMENT",
+        entitasType: "announcement",
+        entitasId: updated.id,
+        detail: { title: parsed.title, status: parsed.status },
+      },
+      tx,
+    );
+
+    const becamePublished =
+      existing.status === "draft" && parsed.status === "published";
+    if (becamePublished) {
+      await notifyAnnouncementPublished(
+        {
+          announcementId: updated.id,
+          title: parsed.title,
+          startDate: parsed.startDate,
+          audience,
+          requiresAck: parsed.requiresAck,
+          linkedSchedule,
+          publishVersion: String(auditId),
+        },
+        tx,
+      );
     }
+
+    return {
+      row: updated,
+      existingAttachments: existing.attachments ?? [],
+      becamePublished,
+    };
+  });
+
+  if (!txResult) {
+    return { ok: false as const, error: "Pengumuman tidak ditemukan." };
   }
 
   const nextUrlSet = new Set(nextAttachments.map((item) => item.url));
-  const removedUrls = (existing?.attachments ?? [])
+  const removedUrls = txResult.existingAttachments
     .map((item) => item.url)
     .filter((url) => !nextUrlSet.has(url));
   if (removedUrls.length > 0) {
     await safeDeleteStorageByUrls(removedUrls);
   }
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "UPDATE_ANNOUNCEMENT",
-    entitasType: "announcement",
-    entitasId: row.id,
-    detail: { title: parsed.title, status: parsed.status },
-  });
-
   revalidatePath("/pengumuman");
   revalidatePath("/dashboard");
-  return { ok: true as const, data: row };
+  if (txResult.becamePublished) {
+    revalidateNotificationPaths();
+  }
+  return { ok: true as const, data: txResult.row };
 }
 
 export async function deleteAnnouncement(input: unknown) {

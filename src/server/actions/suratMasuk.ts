@@ -16,7 +16,10 @@ import {
   suratMasukUpdateSchema,
 } from "@/lib/validators/suratMasuk.schema";
 import { requirePermission, requireSession } from "./auth";
-import { notifySuratMasukBaru } from "@/server/lib/notifications";
+import {
+  notifySuratMasukBaru,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import { uploadFileSchema, uuidIdSchema } from "@/lib/validators/common";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
 
@@ -98,28 +101,43 @@ export async function getSuratMasukById(id: string) {
 export async function createSuratMasuk(data: unknown) {
   const parsed = suratMasukCreateSchema.parse(data);
   const session = await requirePermission("suratMasuk", "create");
-  const [row] = await db
-    .insert(suratMasuk)
-    .values({
-      id: crypto.randomUUID(),
-      ...parsed,
-      dicatatOleh: session.user.id,
-    })
-    .returning();
+  const row = await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(suratMasuk)
+      .values({
+        id: crypto.randomUUID(),
+        ...parsed,
+        dicatatOleh: session.user.id,
+      })
+      .returning();
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "CREATE_SURAT_MASUK",
-    entitasType: "surat_masuk",
-    entitasId: row!.id,
-    detail: { perihal: parsed.perihal, pengirim: parsed.pengirim },
+    if (!inserted) throw new Error("Gagal menyimpan surat masuk.");
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "CREATE_SURAT_MASUK",
+        entitasType: "surat_masuk",
+        entitasId: inserted.id,
+        detail: { perihal: parsed.perihal, pengirim: parsed.pengirim },
+      },
+      tx,
+    );
+
+    await notifySuratMasukBaru(
+      parsed.perihal,
+      parsed.pengirim,
+      inserted.id,
+      tx,
+    );
+
+    return inserted;
   });
-
-  void notifySuratMasukBaru(parsed.perihal, parsed.pengirim, row!.id);
 
   revalidatePath("/surat-masuk");
   revalidateDashboardTag(DASHBOARD_TAGS.persuratan);
-  return { ok: true as const, data: row! };
+  revalidateNotificationPaths();
+  return { ok: true as const, data: row };
 }
 
 export async function uploadSuratMasukFile(data: unknown) {
