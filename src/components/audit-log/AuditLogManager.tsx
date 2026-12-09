@@ -265,8 +265,24 @@ export default function AuditLogManager({
         dari <strong>{data.total}</strong> log
       </p>
 
+      <div className="space-y-2.5 md:hidden">
+        {data.rows.length === 0 ? (
+          <EmptyState icon={FileText} title="Tidak ada log yang sesuai filter" description="Coba ubah kata kunci, entitas, tanggal, atau reset filter audit log." />
+        ) : data.rows.map((row) => (
+          <div key={row.id} className="min-w-0 space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <span className="break-words text-sm font-semibold">{labelAksi(row.aksi)}</span>
+              {row.entitasType && <Badge variant={entitasBadgeVariant(row.entitasType)} className="capitalize">{row.entitasType.replace(/_/g, " ")}</Badge>}
+            </div>
+            <p className="text-xs text-muted-foreground">{formatTanggal(row.createdAt)}</p>
+            <div className="break-all text-sm">{row.namaUser ?? "—"}<p className="text-xs text-muted-foreground">{row.emailUser ?? ""}</p></div>
+            <p className="break-all font-mono text-xs text-muted-foreground">ID: {row.entitasId ?? "—"}</p>
+            <DetailCell detail={row.detail} />
+          </div>
+        ))}
+      </div>
       {/* ─── Tabel ─── */}
-      <div className="rounded-xl border border-border/60 bg-card shadow-sm overflow-x-auto">
+      <div className="hidden rounded-xl border border-border/60 bg-card shadow-sm overflow-x-auto md:block">
         <Table>
           <TableHeader>
             <TableRow>
