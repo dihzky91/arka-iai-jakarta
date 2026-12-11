@@ -1,0 +1,15 @@
+# Progress Smart Attendance Simplification
+
+| Unit | Status | Bukti |
+| --- | --- | --- |
+| Audit baseline | Selesai | 11 Desember 2026, checkpoint 4ed33ec dan origin/main 91ab621. Git status awal bersih. Simulasi read-only three-way menemukan konflik Cuti. [Audit](CURRENT_STATE_AUDIT.md) |
+| Rancangan | Siap review pemilik | [Kebutuhan](BUSINESS_REQUIREMENTS.md), [dampak](TECHNICAL_IMPACT_ASSESSMENT.md), [arsitektur](PROPOSED_ARCHITECTURE.md), [database](DATABASE_IMPACT.md), [resource](RESOURCE_OPTIMIZATION.md), [rencana](IMPLEMENTATION_PLAN.md), [acceptance](ACCEPTANCE_CRITERIA.md), [keputusan](DECISION_LOG.md). |
+| Implementasi | Menunggu persetujuan | SS-04 sampai SS-08 mencakup kebijakan dan pilihan yang perlu keputusan. Bukti DB staging, perangkat dan scheduler tetap menjadi pekerjaan verifikasi fase lanjut. |
+
+Catatan scope 11 Desember 2026. Perubahan workspace berupa sepuluh dokumen rencana. Tidak ada perubahan application code, eksekusi SQL, merge atau deployment.
+
+## Verifikasi lokal
+
+- `npm.cmd test` dengan DATABASE_URL dummy loopback, exit 0. Lulus 547 tes di 65 file pada Node v22.12.0.
+- `git diff --check`, exit 0. Validasi terpisah dokumen baru menemukan 10 file dan 0 tautan relatif rusak.
+- Build belum dijalankan. Node lokal di bawah batas ^22.13.0 untuk seri 22. Validasi DB nyata, perangkat dan scheduler belum dilakukan.
