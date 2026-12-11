@@ -328,9 +328,6 @@ function permissionToLegacyCapability(
         return null;
     }
   }
-  if (module === "absensi" && action === "manage") {
-    return "absensi:sync";
-  }
   if (module !== "jadwalPelatihan") return null;
   return PERMISSION_TO_CAPABILITY.jadwalUjian[action] ?? null;
 }
@@ -509,6 +506,7 @@ export async function getAttendanceAccess(): Promise<{
   canManageAttendanceGroups: boolean;
   canViewAllAttendanceReport: boolean;
   canManageLegacyAbsensiConfig: boolean;
+  canViewOtherAttendanceLocation: boolean;
 } | null> {
   const session = await getSession();
   if (!session) return null;
@@ -523,6 +521,7 @@ export async function getAttendanceAccess(): Promise<{
       canManageAttendanceGroups: false,
       canViewAllAttendanceReport: false,
       canManageLegacyAbsensiConfig: false,
+      canViewOtherAttendanceLocation: false,
     };
   }
 
@@ -535,22 +534,23 @@ export async function getAttendanceAccess(): Promise<{
       canManageAttendanceGroups: true,
       canViewAllAttendanceReport: true,
       canManageLegacyAbsensiConfig: true,
+      canViewOtherAttendanceLocation: true,
     };
   }
 
   const explicit = await getEffectiveUserCapabilities(session.user.id, access);
+  const canManage = explicit.has("absensi:manage");
+  const canReportAll = explicit.has("absensi:report_all");
   return {
     userId: session.user.id,
     isActive: true,
     isSuperAdmin: false,
     canViewAbsensi: access.role === "admin" || explicit.has("absensi:view"),
     // D-05: admin biasa wajib memiliki grant eksplisit untuk kelola grup baru & rekap efektif semua pegawai
-    canManageAttendanceGroups: explicit.has("absensi:manage"),
-    canViewAllAttendanceReport: explicit.has("absensi:report_all"),
-    canManageLegacyAbsensiConfig:
-      access.role === "admin" ||
-      explicit.has("absensi:manage") ||
-      explicit.has("absensi:sync"),
+    canManageAttendanceGroups: canManage,
+    canViewAllAttendanceReport: canReportAll,
+    canManageLegacyAbsensiConfig: canManage,
+    canViewOtherAttendanceLocation: canReportAll && explicit.has("absensi:location_detail"),
   };
 }
 
@@ -581,6 +581,9 @@ export async function requirePermission(
   action: PermissionAction,
   _scope?: string,
 ): Promise<AuthSession> {
+  if (module === "absensi" && action === "manage") {
+    return requireExplicitCapability("absensi:manage");
+  }
   const session = await requireSession();
   const access = await getUserAccess(session.user.id);
   const capability = permissionToCapability(module, action);

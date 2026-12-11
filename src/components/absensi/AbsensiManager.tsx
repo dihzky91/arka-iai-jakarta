@@ -429,10 +429,8 @@ function EffectiveAttendancePanel({
                           <AlertTriangle className="h-3.5 w-3.5" />
                           {row.conflictReason}
                         </span>
-                      ) : row.schedule.holidayLabel ? (
-                        row.schedule.holidayLabel
                       ) : (
-                        row.catatan ?? "—"
+                        row.schedule.holidayLabel ?? "—"
                       )}
                     </TableCell>
                     <TableCell>
@@ -489,12 +487,13 @@ function EffectiveAttendancePanel({
 }
 
 export function AbsensiManager({
-  currentUserId: _currentUserId,
+  currentUserId,
   initialClockStatus,
   initialWorkDate,
   canManageConfig = false,
   canManageAttendanceGroups = false,
   canViewAllReport = false,
+  canViewOtherLocation = false,
   canRequestCorrection = false,
   canApproveCorrection = false,
   canManageCorrection = false,
@@ -505,6 +504,7 @@ export function AbsensiManager({
   canManageConfig?: boolean;
   canManageAttendanceGroups?: boolean;
   canViewAllReport?: boolean;
+  canViewOtherLocation?: boolean;
   canRequestCorrection?: boolean;
   canApproveCorrection?: boolean;
   canManageCorrection?: boolean;
@@ -599,7 +599,12 @@ export function AbsensiManager({
         </TabsContent>
 
         <TabsContent value="table">
-          <AbsensiCalendar viewMode="table" refreshKey={refreshKey} />
+          <AbsensiCalendar
+            viewMode="table"
+            refreshKey={refreshKey}
+            currentUserId={currentUserId}
+            canViewOtherLocation={canViewOtherLocation}
+          />
         </TabsContent>
 
         <TabsContent value="calendar">

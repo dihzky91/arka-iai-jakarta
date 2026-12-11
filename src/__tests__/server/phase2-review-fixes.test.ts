@@ -193,6 +193,11 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
     writeAuditLogMock.mockResolvedValue(undefined);
     getGroupShiftStartTimesForDateInTxMock.mockResolvedValue([]);
     requireSessionMock.mockResolvedValue({ user: { id: "u-1" } });
+    getAttendanceAccessMock.mockResolvedValue({
+      userId: "u-1",
+      isActive: true,
+      canManageLegacyAbsensiConfig: false,
+    });
     requireExplicitCapabilityMock.mockResolvedValue({ user: { id: "admin-1" } });
     requirePermissionMock.mockResolvedValue({ user: { id: "admin-1" } });
   });

@@ -25,6 +25,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import type { AbsensiRow } from "@/server/actions/absensi";
 import { parseIsoDateInJakarta } from "@/lib/utils";
+import { AttendanceLocationDetail } from "./AttendanceLocationDetail";
 
 const STATUS_BADGE: Record<string, string> = {
   hadir: "bg-green-100 text-green-800",
@@ -50,10 +51,14 @@ export function AbsensiCalendar({
   viewMode = "table",
   userId,
   refreshKey = 0,
+  currentUserId,
+  canViewOtherLocation = false,
 }: {
   viewMode?: "table" | "calendar";
   userId?: string;
   refreshKey?: number;
+  currentUserId?: string;
+  canViewOtherLocation?: boolean;
 }) {
   const [month, setMonth] = useState(new Date());
   const [data, setData] = useState<AbsensiRow[]>([]);
@@ -256,8 +261,8 @@ export function AbsensiCalendar({
                   </span>
                 </div>
               </div>
-              {row.catatan && (
-                <p className="text-xs text-muted-foreground">{row.catatan}</p>
+              {(canViewOtherLocation || row.userId === currentUserId) && (
+                <AttendanceLocationDetail recordId={row.id} date={row.tanggal} />
               )}
             </div>
           ))
@@ -276,7 +281,7 @@ export function AbsensiCalendar({
               <TableHead>Jam Pulang</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Keterlambatan</TableHead>
-              <TableHead>Catatan</TableHead>
+              <TableHead>Lokasi</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -332,7 +337,11 @@ export function AbsensiCalendar({
                       ? `${row.keterlambatanMenit} mnt`
                       : "-"}
                   </TableCell>
-                  <TableCell>{row.catatan ?? "-"}</TableCell>
+                  <TableCell>
+                    {(canViewOtherLocation || row.userId === currentUserId) && (
+                      <AttendanceLocationDetail recordId={row.id} date={row.tanggal} />
+                    )}
+                  </TableCell>
                 </TableRow>
               ))
             )}

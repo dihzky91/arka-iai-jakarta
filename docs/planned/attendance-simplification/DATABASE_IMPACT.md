@@ -18,3 +18,8 @@ Urutan expand → validasi → cutover → cleanup terpisah. Inventaris file SQL
 ## Rekonsiliasi final
 
 Pertahankan SQL terapan dan hash ledger. 0086 memakai CREATE TYPE tanpa guard, sehingga replay silang harus membedakan applied dari drift sebelum mengulang. Schema efektif diverifikasi sebelum merge/deploy yang memperkenalkan producer lintas modul. Kandidat awal memperluas absensi_karyawan secara aditif, reuse lat/lng masuk/pulang, plus metadata nullable per sisi dan proyeksi privat eksplisit. Tabel attendance_clock_sides memudahkan isolasi, tetapi menambah join, dual-write dan rekonsiliasi retensi. Revisit hanya jika prototipe kolom gagal isolation/backfill. Snapshot masuk dan ekspektasi pulang final dibedakan. Lokasi diarsipkan per kebijakan dan koreksi pending dapat memiliki approver null. [Runbook](DEPLOYMENT_RUNBOOK.md)
+
+## Catatan untuk inventory B1 dari A2
+
+- **R-05.** DDL inline 0083 diperkirakan memberi nama `konfigurasi_cuti_default_approver_tahap_2_id_fkey`, sementara penamaan Drizzle memberi `konfigurasi_cuti_default_approver_tahap_2_id_users_id_fk`. Cocokkan relasi kolom nullable ke `users(id)` dan aksi `ON DELETE SET NULL` sebelum mengklasifikasikan drift pada target berizin. [Review A1](execution/A1_REVIEW.md)
+- **AF-06/AF-07.** Inventarisir grant efektif, role kustom, override dan pemakai API di luar repo, termasuk operator geofence yang hanya memegang sync atau bergantung pada bypass admin. Capability baru memakai kolom string existing. Pembaruan grant persisten menunggu persetujuan target dan operator. [Laporan A2](execution/A2_REPORT.md)

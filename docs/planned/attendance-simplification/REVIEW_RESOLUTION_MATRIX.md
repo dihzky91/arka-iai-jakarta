@@ -9,8 +9,8 @@ Bukti repo ditinjau terhadap source checkpoint 4ed33ec. Detail file, baris, sken
 | AF-03|absensi-clock.ts:928 dan 658|Terima PO-01/OD-04, satu sesi off-day, batas penutupan perlu prototipe.|Sabtu dan libur berhasil, tanpa reminder/impact payroll dan bisa pulang.|DeepSeek C2 | Direncanakan |
 | AF-04|schema.ts:3028 dan absensi-clock.ts:104,1280|Terima metadata per sisi, pilih nullable existing sebagai baseline. Risiko privasi dan row legacy.|Mode campuran, fix gagal dibedakan, raw parity dan purge.|DeepSeek C2 | Direncanakan |
 | AF-05|attendance-reminder-plan.ts:11 dan phase4-reminder-timing.test.ts:24|Terima. −5 existing diubah ke −15 pada jalur aktif dan fixture. Jaga expiry.|09.00 memberi 08.45, empat offset weekday/weekend dan retry.|DeepSeek D2 | Direncanakan |
-| AF-06|absensi.ts:66,74,95,143 dan api/absensi/route.ts:21|Terkonfirmasi, jam/catatan/jarak lintas pegawai pada jalur raw. Scope self, report_all, grant detail khusus, sanitize export/stats.|Negative matrix staff/admin tanpa grant dan akses owner/detail yang sah.|Codex A2 | Direncanakan |
-| AF-07|capabilities.ts:507 dan absensi-clock.ts:159,212,285|Terkonfirmasi pada role default. Guard manage eksplisit, inventaris grant live dan audit.|Sync-only gagal tiga mutasi tanpa write, pengelola sah berhasil.|Codex A2 | Direncanakan |
+| AF-06 | `absensi.ts`, `auth.ts`, `statistics.ts`, `api/absensi` | Query self memakai ID dari sesi. Akses lintas pegawai memakai `report_all`, dengan `location_detail` untuk endpoint satu record. Rekap, agregat, cache dan audit umum memakai proyeksi tersanitasi. | Uji scope, request manipulatif, histori, proyeksi, cache dan akses lokasi satu record. [Bukti A2](execution/A2_REPORT.md) | Codex A2 | Siap independent review |
+| AF-07 | `geofence-access.ts`, `absensi-clock.ts`, `attendance-management.ts` | Mutasi konfigurasi legacy dan Location Pool memakai `manage` efektif. Audit sukses ditulis dalam transaksi dan penolakan tercatat tanpa payload lokasi. Inventory operator dan grant live menunggu B1. | Sync-only dan override revoke ditolak sebelum write, pengelola sah dan Super Admin aktif lulus. [Bukti A2](execution/A2_REPORT.md) | Codex A2 | Siap independent review |
 | AF-08|attendance-reminder-plan.ts:195 dan attendance-reminders.ts:653|Terima kelemahan reaktivasi dan biaya rebuild. Guard jalur lama jika dipakai sebelum cutover, kemudian hentikan dirty/horizon setelah shadow.|Shift bergeser melewati expiry lama, no loss lintas cutover.|DeepSeek D2 | Direncanakan |
 | AF-09|attendance-correction.ts:630–649|Terima. Stale base membatasi approve, reject menutup request dengan alasan.|Race change terhadap approve dan reject stale.|DeepSeek C3 | Direncanakan |
 | AF-10|attendance-correction.ts:297,603,883,945|Revisi OD-03. Pending nullable, admin reassign audit dan revisi akses approver lama.|Submit pemohon=approver, reassign, persetujuan oleh pihak lain.|DeepSeek C3 | Direncanakan |
@@ -60,3 +60,14 @@ Bukti repo ditinjau terhadap source checkpoint 4ed33ec. Detail file, baris, sken
 | C-29|Terima model dengan global workload, marginal CU perlu diukur|AF-12, OD-08 |
 
 Grace expiry, race setelah provider dipanggil, history drift dan penghematan infra memerlukan bukti pada gate yang relevan. [Final Architecture](FINAL_ARCHITECTURE.md) · [Acceptance](ACCEPTANCE_CRITERIA.md)
+
+## Disposisi temuan review A1
+
+| Finding | Resolusi | Status |
+| --- | --- | --- |
+| R-01 | Hotfix Cuti lintas tahun terpisah untuk menyelaraskan opsi approver dengan tahun tanggal mulai. | Menunggu pembukaan Product Owner |
+| R-02 | Negative matrix mencakup export-only, view-only, guard baca lanjutan dan audit PDF. Rekomendasi memerlukan keputusan Product Owner. | Audit A2 selesai |
+| R-03 | Role default memiliki `jadwal_pelatihan:view`. Role kustom ujian-only masih dapat membaca batch, dengan batasan rekap dan ekspor seperti dicatat di laporan. | Audit A2 selesai, kebijakan menunggu Product Owner |
+| R-04 | Regresi entry point A2 ditambahkan. Skenario submit Cuti dan rollback emit saat submit masuk cakupan hotfix R-01. | Bukti A2 siap review, gap Cuti terbuka |
+| R-05 | B1 perlu mencocokkan nama FK Cuti `konfigurasi_cuti_default_approver_tahap_2_id_fkey` dari DDL inline dengan `konfigurasi_cuti_default_approver_tahap_2_id_users_id_fk` dari Drizzle berdasarkan semantik constraint. | Dicatat untuk inventory B1 |
+| R-06 | Tracker menampilkan A1 selesai dan A2 siap review. Fallback approver Cuti tercatat dalam laporan review A1. | Selesai di tracker |

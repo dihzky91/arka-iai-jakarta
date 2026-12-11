@@ -203,7 +203,7 @@ function RingkasanTab({
         heroLayout
         label="Kepegawaian"
         value={String(data.kepegawaian.absensiHadirHariIni)}
-        hint={`${data.kepegawaian.cutiMenungguApproval} pengajuan cuti`}
+        hint={`${data.kepegawaian.attendanceScope === "mine" ? "Hadir sendiri" : "Karyawan hadir"} · ${data.kepegawaian.cutiMenungguApproval} pengajuan cuti`}
         href="/dashboard?tab=kepegawaian"
         icon={Users}
         tone="emerald"

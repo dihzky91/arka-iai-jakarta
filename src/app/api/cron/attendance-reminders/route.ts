@@ -26,11 +26,8 @@ export async function GET(request: Request) {
     const metrics = await processAttendanceReminderJobs({ dryRun });
     console.info("[cron/attendance-reminders] run completed", metrics);
     return NextResponse.json({ ok: true, dryRun, metrics }, { status: 200 });
-  } catch (error) {
-    console.error(
-      "[cron/attendance-reminders] run failed:",
-      error instanceof Error ? error.message : "unknown_error",
-    );
+  } catch {
+    console.error("[cron/attendance-reminders] run failed");
     return NextResponse.json(
       { ok: false, error: "Attendance reminder run failed" },
       { status: 500 },

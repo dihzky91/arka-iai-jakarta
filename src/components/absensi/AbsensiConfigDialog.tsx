@@ -138,20 +138,26 @@ export function AbsensiConfigDialog({
       setNewLocRadius("150");
       toast.success(`Lokasi "${nama}" berhasil ditambahkan.`);
       onSaved?.();
+    } catch {
+      toast.error("Gagal menambah lokasi absensi.");
     } finally {
       setAddingLocation(false);
     }
   };
 
   const handleDeleteLocation = async (id: number, nama: string) => {
-    const res = await deleteAbsensiLocation(id);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await deleteAbsensiLocation(id);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      setLocations((prev) => prev.filter((item) => item.id !== id));
+      toast.success(`Lokasi "${nama}" dihapus.`);
+      onSaved?.();
+    } catch {
+      toast.error("Gagal menghapus lokasi absensi.");
     }
-    setLocations((prev) => prev.filter((item) => item.id !== id));
-    toast.success(`Lokasi "${nama}" dihapus.`);
-    onSaved?.();
   };
 
   const handleSearchLocation = async () => {

@@ -31,6 +31,7 @@ import {
 import { revalidateDashboardTag } from "@/server/actions/statistics";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { writeAuditLog } from "@/server/lib/audit";
+import { requireGeofenceManagement } from "@/server/lib/geofence-access";
 import {
   computeShiftInstants,
   doShiftIntervalsOverlap,
@@ -419,7 +420,7 @@ export async function listAttendanceLocations(): Promise<
 }
 
 export async function createAttendanceLocation(input: unknown) {
-  const session = await requireExplicitCapability("absensi:manage");
+  const session = await requireGeofenceManagement("location_create");
   const parsed = createAttendanceLocationSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -451,12 +452,14 @@ export async function createAttendanceLocation(input: unknown) {
         aksi: "ATTENDANCE_LOCATION_CREATED",
         entitasType: "absensi_location",
         entitasId: String(loc.id),
-        detail: parsed.data,
+        detail: { radiusMeter: parsed.data.radiusMeter, isActive: true },
       },
       tx,
     );
 
     return loc;
+  }).catch(() => {
+    throw new Error("Gagal menyimpan lokasi absensi.");
   });
 
   revalidateAttendancePaths();
@@ -464,7 +467,7 @@ export async function createAttendanceLocation(input: unknown) {
 }
 
 export async function updateAttendanceLocation(input: unknown) {
-  const session = await requireExplicitCapability("absensi:manage");
+  const session = await requireGeofenceManagement("location_update");
   const parsed = updateAttendanceLocationSchema.safeParse(input);
   if (!parsed.success) {
     return {
@@ -503,12 +506,17 @@ export async function updateAttendanceLocation(input: unknown) {
         aksi: "ATTENDANCE_LOCATION_UPDATED",
         entitasType: "absensi_location",
         entitasId: String(existing.id),
-        detail: parsed.data,
+        detail: {
+          radiusMeter: parsed.data.radiusMeter,
+          isActive: parsed.data.isActive ?? existing.isActive,
+        },
       },
       tx,
     );
 
     return { ok: true as const };
+  }).catch(() => {
+    throw new Error("Gagal memperbarui lokasi absensi.");
   });
 
   if (txResult.ok) revalidateAttendancePaths();
@@ -516,7 +524,7 @@ export async function updateAttendanceLocation(input: unknown) {
 }
 
 export async function archiveAttendanceLocation(input: unknown) {
-  const session = await requireExplicitCapability("absensi:manage");
+  const session = await requireGeofenceManagement("location_archive");
   const parsed = archiveAttendanceLocationSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false as const, error: "ID lokasi tidak valid." };
@@ -546,7 +554,7 @@ export async function archiveAttendanceLocation(input: unknown) {
         aksi: "ATTENDANCE_LOCATION_ARCHIVED",
         entitasType: "absensi_location",
         entitasId: String(existing.id),
-        detail: { namaLokasi: existing.namaLokasi },
+        detail: { isActive: false },
       },
       tx,
     );

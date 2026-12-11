@@ -1314,11 +1314,10 @@ export async function processAttendanceReminderJobs(params?: {
           metrics.skipped += 1;
           break;
       }
-    } catch (error) {
+    } catch {
       metrics.failed += 1;
       console.error("[attendance-reminders] job failed", {
         jobId: row.id,
-        error: error instanceof Error ? error.message : "unknown_error",
       });
     }
   }

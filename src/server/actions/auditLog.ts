@@ -93,7 +93,31 @@ async function listAuditLogInternal(filter: AuditLogFilter = {}): Promise<AuditL
         aksi: auditLog.aksi,
         entitasType: auditLog.entitasType,
         entitasId: auditLog.entitasId,
-        detail: auditLog.detail,
+        // Audit historis menyimpan payload absensi sebelum redaksi di write path.
+        detail: sql<unknown>`case
+          when ${auditLog.entitasType} = 'absensi_config' then jsonb_strip_nulls(jsonb_build_object(
+            'radiusMeter', ${auditLog.detail}->'radiusMeter',
+            'wajibGpsWfo', ${auditLog.detail}->'wajibGpsWfo',
+            'weekdayJamMasuk', ${auditLog.detail}->'weekdayJamMasuk',
+            'weekdayJamPulang', ${auditLog.detail}->'weekdayJamPulang',
+            'weekendJamMasuk', ${auditLog.detail}->'weekendJamMasuk',
+            'weekendJamPulang', ${auditLog.detail}->'weekendJamPulang',
+            'toleransiTerlambatMenit', ${auditLog.detail}->'toleransiTerlambatMenit'
+          ))
+          when ${auditLog.entitasType} = 'absensi_location' then jsonb_strip_nulls(jsonb_build_object(
+            'radiusMeter', ${auditLog.detail}->'radiusMeter',
+            'isActive', ${auditLog.detail}->'isActive'
+          ))
+          when ${auditLog.entitasType} = 'absensi_karyawan' then jsonb_strip_nulls(jsonb_build_object(
+            'workDate', coalesce(${auditLog.detail}->'workDate', ${auditLog.detail}->'tanggal'),
+            'snapshotId', ${auditLog.detail}->'snapshotId',
+            'modeKerja', ${auditLog.detail}->'modeKerja',
+            'status', ${auditLog.detail}->'status',
+            'keterlambatanMenit', ${auditLog.detail}->'keterlambatanMenit',
+            'checkInSource', ${auditLog.detail}->'checkInSource'
+          ))
+          else ${auditLog.detail}
+        end`,
         ipAddress: auditLog.ipAddress,
         createdAt: auditLog.createdAt,
       })

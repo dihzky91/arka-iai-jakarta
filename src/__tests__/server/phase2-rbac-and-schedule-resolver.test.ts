@@ -131,11 +131,11 @@ describe("Fase 2 — Real RBAC D-05 (No admin bypass) & Real Schedule/Holiday Re
     const plainAdminAccess = await getAttendanceAccess();
     expect(plainAdminAccess?.canManageAttendanceGroups).toBe(false);
     expect(plainAdminAccess?.canViewAllAttendanceReport).toBe(false);
-    expect(plainAdminAccess?.canManageLegacyAbsensiConfig).toBe(true);
+    expect(plainAdminAccess?.canManageLegacyAbsensiConfig).toBe(false);
     await expect(requireExplicitCapability("absensi:report_all")).rejects.toThrow("Forbidden");
     await expect(requireExplicitCapability("absensi:manage")).rejects.toThrow("Forbidden");
 
-    // 2. Admin biasa dengan absensi:sync saja -> hanya legacy config, bukan Kelola Grup atau Semua Pegawai
+    // 2. Admin biasa dengan absensi:sync saja tidak bisa mengelola konfigurasi.
     setupAuthMock({
       userId: "u-admin-sync-only",
       role: "admin",
@@ -145,7 +145,7 @@ describe("Fase 2 — Real RBAC D-05 (No admin bypass) & Real Schedule/Holiday Re
       roleCaps: ["absensi:view", "absensi:sync"],
     });
     const syncAdminAccess = await getAttendanceAccess();
-    expect(syncAdminAccess?.canManageLegacyAbsensiConfig).toBe(true);
+    expect(syncAdminAccess?.canManageLegacyAbsensiConfig).toBe(false);
     expect(syncAdminAccess?.canManageAttendanceGroups).toBe(false);
     expect(syncAdminAccess?.canViewAllAttendanceReport).toBe(false);
     await expect(requireExplicitCapability("absensi:manage")).rejects.toThrow("Forbidden");

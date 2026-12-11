@@ -276,7 +276,7 @@ export function ClockInOutCard({
         return;
       }
 
-      setStatus((prev) => prev ? { ...prev, record: { id: res.data.id, jamMasuk: res.data.jamMasuk, jamPulang: null, status: res.data.status, modeKerja, keterlambatanMenit: res.data.keterlambatanMenit, jarakMasukMeter: res.data.jarakMeter, jarakPulangMeter: null, catatan: catatan.trim() || null } } : prev);
+      setStatus((prev) => prev ? { ...prev, record: { id: res.data.id, jamMasuk: res.data.jamMasuk, jamPulang: null, status: res.data.status, modeKerja, keterlambatanMenit: res.data.keterlambatanMenit } } : prev);
       showSuccess("in");
       toast.success(
         res.data.keterlambatanMenit > 0
@@ -315,7 +315,7 @@ export function ClockInOutCard({
         return;
       }
 
-      setStatus((prev) => prev?.record ? { ...prev, record: { ...prev.record, jamPulang: res.data.jamPulang, jarakPulangMeter: res.data.jarakMeter } } : prev);
+      setStatus((prev) => prev?.record ? { ...prev, record: { ...prev.record, jamPulang: res.data.jamPulang } } : prev);
       showSuccess("out");
       toast.success("Clock Out berhasil! Terima kasih atas kerja keras hari ini.");
       setCatatan("");
@@ -398,7 +398,6 @@ export function ClockInOutCard({
               </Badge>
             )}
             {rec && rec.keterlambatanMenit > 0 && <span className="text-xs text-amber-600">Terlambat {rec.keterlambatanMenit} mnt</span>}
-            {rec?.jarakPulangMeter != null && <span className="text-xs text-muted-foreground">{rec.jarakPulangMeter} m dari lokasi absensi saat pulang</span>}
           </div>
           {managed?.conflictReason && (
             <p className="mt-2 flex items-center justify-center gap-1 text-xs text-amber-600">

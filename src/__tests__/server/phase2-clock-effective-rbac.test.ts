@@ -359,7 +359,11 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
     expect(conflictDay.conflictReason).toBe("CHECKOUT_BEFORE_CHECKIN");
 
     // 5. R-04: Endpoint/action raw existing `listAbsensiKaryawan` tetap mengembalikan DingTalk linked & unlinked
-    requirePermissionMock.mockResolvedValue({ user: { id: "admin-1" } });
+    getAttendanceAccessMock.mockResolvedValue({
+      userId: "reporter-1",
+      isActive: true,
+      canViewAllAttendanceReport: true,
+    });
     const rawFixtureOutput = SYNTHETIC_RAW_ATTENDANCE_ROWS.filter(
       (r) => r.sumber === "dingtalk",
     );
@@ -522,7 +526,7 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
     const clockInTime = new Date("2026-12-10T15:05:00.000Z"); // 22:05 WIB
     vi.setSystemTime(clockInTime);
     writeAuditLogMock.mockRejectedValueOnce(new Error("Audit DB error"));
-    await expect(clockIn({ modeKerja: "wfo" })).rejects.toThrow("Audit DB error");
+    await expect(clockIn({ modeKerja: "wfo" })).rejects.toThrow("Gagal mencatat Clock In.");
     expect(arkaRows).toHaveLength(0);
 
     // 2. Dua clock-in paralel -> hanya 1 berhasil, 1 ditolak

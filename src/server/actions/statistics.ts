@@ -36,7 +36,7 @@ import {
   asc,
 } from "drizzle-orm";
 import type { Capability } from "@/lib/rbac/capabilities";
-import { getCurrentUserAccess, requireAnyCapability, requireCapability, requireSession } from "./auth";
+import { getAttendanceAccess, getCurrentUserAccess, requireAnyCapability, requireCapability, requireSession } from "./auth";
 
 export interface DashboardStats {
   totalSuratKeluar: number;
@@ -305,6 +305,7 @@ async function getPersuratanMetricsInternal(): Promise<PersuratanMetrics> {
 }
 
 export interface KepegawaianMetrics {
+  attendanceScope: "mine" | "all";
   absensiHadirHariIni: number;
   absensiTerlambatHariIni: number;
   absensiAlphaHariIni: number;
@@ -313,7 +314,7 @@ export interface KepegawaianMetrics {
 }
 
 /** @internal — tanpa auth check, untuk dipakai di unstable_cache */
-async function getKepegawaianMetricsInternal(): Promise<KepegawaianMetrics> {
+async function getKepegawaianMetricsInternal(attendanceUserId: string | null): Promise<KepegawaianMetrics> {
   const todayStr = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Jakarta",
     year: "numeric",
@@ -328,6 +329,9 @@ async function getKepegawaianMetricsInternal(): Promise<KepegawaianMetrics> {
   const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0)
     .toISOString()
     .slice(0, 10);
+  const attendanceScope = attendanceUserId === null
+    ? undefined
+    : eq(absensiKaryawan.userId, attendanceUserId);
 
   const [hadir, terlambat, alpha, cutiPending, cutiApproved] =
     await Promise.all([
@@ -336,6 +340,7 @@ async function getKepegawaianMetricsInternal(): Promise<KepegawaianMetrics> {
         .from(absensiKaryawan)
         .where(
           and(
+            attendanceScope,
             eq(absensiKaryawan.tanggal, todayStr),
             eq(absensiKaryawan.status, "hadir"),
           ),
@@ -345,6 +350,7 @@ async function getKepegawaianMetricsInternal(): Promise<KepegawaianMetrics> {
         .from(absensiKaryawan)
         .where(
           and(
+            attendanceScope,
             eq(absensiKaryawan.tanggal, todayStr),
             eq(absensiKaryawan.status, "terlambat"),
           ),
@@ -354,6 +360,7 @@ async function getKepegawaianMetricsInternal(): Promise<KepegawaianMetrics> {
         .from(absensiKaryawan)
         .where(
           and(
+            attendanceScope,
             eq(absensiKaryawan.tanggal, todayStr),
             eq(absensiKaryawan.status, "alpha"),
           ),
@@ -375,6 +382,7 @@ async function getKepegawaianMetricsInternal(): Promise<KepegawaianMetrics> {
     ]);
 
   return {
+    attendanceScope: attendanceUserId === null ? "all" : "mine",
     absensiHadirHariIni: hadir[0]?.count ?? 0,
     absensiTerlambatHariIni: terlambat[0]?.count ?? 0,
     absensiAlphaHariIni: alpha[0]?.count ?? 0,
@@ -905,7 +913,7 @@ const cachedPersuratanMetrics = unstable_cache(
 
 const cachedKepegawaianMetrics = unstable_cache(
   getKepegawaianMetricsInternal,
-  [DASHBOARD_TAGS.kepegawaian],
+  [DASHBOARD_TAGS.kepegawaian, "attendance-scope-v2"],
   { tags: [DASHBOARD_TAGS.kepegawaian], revalidate: 300 },
 );
 
@@ -996,7 +1004,10 @@ function hasAnyCapability(
 
 export async function getRoleDashboardData(): Promise<RoleDashboardData> {
   const session = await requireSession();
-  const access = await getCurrentUserAccess();
+  const [access, attendanceAccess] = await Promise.all([
+    getCurrentUserAccess(),
+    getAttendanceAccess(),
+  ]);
   if (!access) throw new Error("Forbidden");
 
   const userId = session.user.id;
@@ -1007,9 +1018,9 @@ export async function getRoleDashboardData(): Promise<RoleDashboardData> {
     allAccess || PERSURATAN_CAPS.every((cap) => capabilities.includes(cap));
   const canSuratMasuk = allAccess || capabilities.includes("surat_masuk:view");
   const canDisposisi = allAccess || capabilities.includes("disposisi:view");
-  const canKepegawaian =
-    allAccess || (capabilities.includes("absensi:view") &&
-      (capabilities.includes("cuti:approve") || capabilities.includes("saldo_cuti:view_all")));
+  const canKepegawaian = attendanceAccess?.isActive &&
+    (attendanceAccess.canViewAbsensi || attendanceAccess.canViewAllAttendanceReport) &&
+    (allAccess || capabilities.includes("cuti:approve") || capabilities.includes("saldo_cuti:view_all"));
   const canApproveCuti = allAccess || capabilities.includes("cuti:approve");
   const canSertifikat =
     allAccess || hasAnyCapability(capabilities, SERTIFIKAT_CAPS);
@@ -1030,7 +1041,9 @@ export async function getRoleDashboardData(): Promise<RoleDashboardData> {
     pendingBatches,
   ] = await Promise.all([
     canPersuratan ? cachedPersuratanMetrics() : Promise.resolve(null),
-    canKepegawaian ? cachedKepegawaianMetrics() : Promise.resolve(null),
+    canKepegawaian
+      ? cachedKepegawaianMetrics(attendanceAccess.canViewAllAttendanceReport ? null : userId)
+      : Promise.resolve(null),
     canSertifikat ? cachedSertifikatMetrics() : Promise.resolve(null),
     canKeuangan ? cachedKeuanganMetrics() : Promise.resolve(null),
     canPersuratan && (allAccess || capabilities.includes("pegawai:view"))

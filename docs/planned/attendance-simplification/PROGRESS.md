@@ -4,7 +4,9 @@
 | --- | --- | --- |
 | Audit baseline | Selesai | 11 Desember 2026, checkpoint 4ed33ec dan origin/main 91ab621. Git status awal bersih. Simulasi read-only three-way menemukan konflik Cuti. [Audit](CURRENT_STATE_AUDIT.md) |
 | Rancangan | Siap review pemilik | [Kebutuhan](BUSINESS_REQUIREMENTS.md), [dampak](TECHNICAL_IMPACT_ASSESSMENT.md), [arsitektur](PROPOSED_ARCHITECTURE.md), [database](DATABASE_IMPACT.md), [resource](RESOURCE_OPTIMIZATION.md), [rencana](IMPLEMENTATION_PLAN.md), [acceptance](ACCEPTANCE_CRITERIA.md), [keputusan](DECISION_LOG.md). |
-| Implementasi | Menunggu persetujuan | SS-04 sampai SS-08 mencakup kebijakan dan pilihan yang perlu keputusan. Bukti DB staging, perangkat dan scheduler tetap menjadi pekerjaan verifikasi fase lanjut. |
+| A1 — Integrasi main | Selesai · PASS WITH NOTES | Review Claude atas `95642da` selesai. [Review A1](execution/A1_REVIEW.md) |
+| A2 — Security Hardening | Siap independent review | Product Owner membuka A2. Codex menyerahkan AF-06/AF-07 dan hasil audit Honorarium kepada Claude. [Laporan A2](execution/A2_REPORT.md) |
+| B1 dan fase selanjutnya | Menunggu pembukaan | Inventory grant dan target DB, staging, perangkat, dan scheduler menunggu gate terkait. |
 
 Catatan scope 11 Desember 2026. Perubahan workspace berupa sepuluh dokumen rencana. Tidak ada perubahan application code, eksekusi SQL, merge atau deployment.
 
@@ -24,4 +26,16 @@ Product Owner membuka A1. Integrasi origin/main 91ab621 ke branch kerja dengan b
 
 ## Review A1 — 11 Desember 2026
 
-Review independen Claude atas commit 95642da selesai dengan putusan PASS WITH NOTES, A1 dapat ditutup. Integritas merge terverifikasi, Vitest 552/66 dan regresi terfokus 215/35 lulus, typecheck dan lint 0 error. Tidak ada temuan Critical/High atau blocker A2. Terbuka: R-01 (Medium, konfigurasi cuti lintas tahun, disarankan diperbaiki sebagai unit terpisah), R-02 sampai R-05 (Low, guard export Honorarium, celah tes, nama constraint FK). A2 belum dimulai dan menunggu persetujuan Product Owner. [Laporan review](execution/A1_REVIEW.md)
+Review independen Claude atas commit 95642da selesai dengan putusan PASS WITH NOTES. Integritas merge terverifikasi, Vitest 552/66 dan regresi terfokus 215/35 lulus, typecheck dan lint 0 error. A1 ditutup. [Laporan review](execution/A1_REVIEW.md)
+
+## Eksekusi A2 — 11 Desember 2026
+
+Product Owner membuka A2 setelah review A1. Rekap raw dan efektif memakai scope sesi atau `absensi:report_all`, detail lintas pegawai juga memerlukan `absensi:location_detail`, dan mutasi geofence memerlukan `absensi:manage`. Claude meninjau perubahan dan bukti AF-06/AF-07 pada branch kerja. Approval rollout production mengikuti inventory B1 dan gate release.
+
+Validasi Node 22.24.0 lulus untuk typecheck, lint (0 error dan 12 warning baseline), suite penuh 581/68, regresi terfokus 221/30, build production sintetis dan pemeriksaan diff.
+
+- R-01 dan bagian Cuti dari R-04 masuk hotfix Cuti lintas tahun terpisah. Pembukaan hotfix menunggu Product Owner.
+- R-02/R-03 telah diaudit. Keputusan akses Honorarium menunggu Product Owner.
+- R-05 masuk catatan inventory B1. R-06 ditutup melalui pembaruan tracker ini.
+
+[Laporan A2 dan handoff Claude](execution/A2_REPORT.md) · [Matriks resolusi](REVIEW_RESOLUTION_MATRIX.md)

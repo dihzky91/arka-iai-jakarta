@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, type DB, type DBTransaction } from "@/server/db";
@@ -14,12 +14,13 @@ import {
   type AttendanceSnapshotLocation,
 } from "@/server/db/schema";
 import {
-  getCurrentUserAccess,
+  getAttendanceAccess,
   requireSession,
 } from "@/server/actions/auth";
 import { revalidateDashboardTag } from "@/server/actions/statistics";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { writeAuditLog } from "@/server/lib/audit";
+import { requireGeofenceManagement } from "@/server/lib/geofence-access";
 import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
 import {
   calculateLateMinutes,
@@ -107,7 +108,7 @@ const clockOutSchema = z.object({
   catatan: z.string().trim().max(300).optional(),
 });
 
-export async function getAbsensiConfig(
+async function getAbsensiConfig(
   executor: DB | DBTransaction = db,
 ): Promise<AbsensiConfigData> {
   const [[row], locationRows] = await Promise.all([
@@ -151,19 +152,7 @@ const createLocationSchema = z.object({
 export async function addAbsensiLocation(
   input: z.infer<typeof createLocationSchema>,
 ) {
-  const session = await requireSession();
-  const access = await getCurrentUserAccess();
-  const canManage =
-    access?.isSuperAdmin ||
-    access?.capabilities.includes("absensi:manage") ||
-    access?.capabilities.includes("absensi:sync");
-
-  if (!canManage) {
-    return {
-      ok: false as const,
-      error: "Anda tidak memiliki izin menambah lokasi absensi.",
-    };
-  }
+  const session = await requireGeofenceManagement("legacy_location_create");
 
   const parsed = createLocationSchema.safeParse(input);
   if (!parsed.success) {
@@ -173,30 +162,22 @@ export async function addAbsensiLocation(
     };
   }
 
-  const [created] = await db
-    .insert(absensiLocations)
-    .values({
-      namaLokasi: parsed.data.namaLokasi,
-      lat: parsed.data.lat,
-      lng: parsed.data.lng,
-      radiusMeter: parsed.data.radiusMeter,
-      isActive: true,
-    })
-    .returning();
-
-  if (!created) {
-    return {
-      ok: false as const,
-      error: "Gagal menyimpan lokasi absensi.",
-    };
-  }
-
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "ABSENSI_LOCATION_CREATED",
-    entitasType: "absensi_location",
-    entitasId: String(created.id),
-    detail: { namaLokasi: parsed.data.namaLokasi },
+  const created = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(absensiLocations)
+      .values({ ...parsed.data, isActive: true })
+      .returning();
+    if (!row) throw new Error("Lokasi absensi tidak tersimpan.");
+    await writeAuditLog({
+      userId: session.user.id,
+      aksi: "ABSENSI_LOCATION_CREATED",
+      entitasType: "absensi_location",
+      entitasId: String(row.id),
+      detail: { radiusMeter: parsed.data.radiusMeter, isActive: true },
+    }, tx);
+    return row;
+  }).catch(() => {
+    throw new Error("Gagal menyimpan lokasi absensi.");
   });
 
   revalidatePath("/absensi");
@@ -204,28 +185,24 @@ export async function addAbsensiLocation(
 }
 
 export async function deleteAbsensiLocation(id: number) {
-  const session = await requireSession();
-  const access = await getCurrentUserAccess();
-  const canManage =
-    access?.isSuperAdmin ||
-    access?.capabilities.includes("absensi:manage") ||
-    access?.capabilities.includes("absensi:sync");
-
-  if (!canManage) {
-    return {
-      ok: false as const,
-      error: "Anda tidak memiliki izin menghapus lokasi absensi.",
-    };
+  const session = await requireGeofenceManagement("legacy_location_delete");
+  if (!Number.isSafeInteger(id) || id < 1 || id > 2_147_483_647) {
+    return { ok: false as const, error: "ID lokasi tidak valid." };
   }
 
-  await db.delete(absensiLocations).where(eq(absensiLocations.id, id));
-
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "ABSENSI_LOCATION_DELETED",
-    entitasType: "absensi_location",
-    entitasId: String(id),
-    detail: { id },
+  await db.transaction(async (tx) => {
+    const [deleted] = await tx.delete(absensiLocations)
+      .where(eq(absensiLocations.id, id))
+      .returning({ id: absensiLocations.id });
+    if (!deleted) return;
+    await writeAuditLog({
+      userId: session.user.id,
+      aksi: "ABSENSI_LOCATION_DELETED",
+      entitasType: "absensi_location",
+      entitasId: String(deleted.id),
+    }, tx);
+  }).catch(() => {
+    throw new Error("Gagal menghapus lokasi absensi.");
   });
 
   revalidatePath("/absensi");
@@ -277,19 +254,7 @@ function evaluateSnapshotLocations(
 export async function updateAbsensiConfig(
   input: z.infer<typeof updateConfigSchema>,
 ) {
-  const session = await requireSession();
-  const access = await getCurrentUserAccess();
-  const canManage =
-    access?.isSuperAdmin ||
-    access?.capabilities.includes("absensi:manage") ||
-    access?.capabilities.includes("absensi:sync");
-
-  if (!canManage) {
-    return {
-      ok: false as const,
-      error: "Anda tidak memiliki izin mengubah pengaturan absensi.",
-    };
-  }
+  const session = await requireGeofenceManagement("legacy_config_update");
 
   const parsed = updateConfigSchema.safeParse(input);
   if (!parsed.success) {
@@ -299,29 +264,33 @@ export async function updateAbsensiConfig(
     };
   }
 
-  const [existing] = await db.select().from(absensiConfig).limit(1);
-  if (existing) {
-    await db
-      .update(absensiConfig)
-      .set({
-        ...parsed.data,
-        updatedBy: session.user.id,
-        updatedAt: new Date(),
-      })
-      .where(eq(absensiConfig.id, existing.id));
-  } else {
-    await db.insert(absensiConfig).values({
-      ...parsed.data,
-      updatedBy: session.user.id,
-    });
-  }
-
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "ABSENSI_CONFIG_UPDATED",
-    entitasType: "absensi_config",
-    entitasId: String(existing?.id ?? "default"),
-    detail: parsed.data,
+  await db.transaction(async (tx) => {
+    // Serialisasi bootstrap ketika tabel konfigurasi belum berisi baris.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext('arka-legacy-absensi-config'))`);
+    const [existing] = await tx.select({ id: absensiConfig.id }).from(absensiConfig).limit(1);
+    const values = { ...parsed.data, updatedBy: session.user.id, updatedAt: new Date() };
+    const [saved] = existing
+      ? await tx.update(absensiConfig).set(values).where(eq(absensiConfig.id, existing.id))
+        .returning({ id: absensiConfig.id })
+      : await tx.insert(absensiConfig).values(values).returning({ id: absensiConfig.id });
+    if (!saved) throw new Error("Konfigurasi absensi tidak tersimpan.");
+    await writeAuditLog({
+      userId: session.user.id,
+      aksi: "ABSENSI_CONFIG_UPDATED",
+      entitasType: "absensi_config",
+      entitasId: String(saved.id),
+      detail: {
+        radiusMeter: parsed.data.radiusMeter,
+        wajibGpsWfo: parsed.data.wajibGpsWfo,
+        weekdayJamMasuk: parsed.data.weekdayJamMasuk,
+        weekdayJamPulang: parsed.data.weekdayJamPulang,
+        weekendJamMasuk: parsed.data.weekendJamMasuk,
+        weekendJamPulang: parsed.data.weekendJamPulang,
+        toleransiTerlambatMenit: parsed.data.toleransiTerlambatMenit,
+      },
+    }, tx);
+  }).catch(() => {
+    throw new Error("Gagal menyimpan pengaturan absensi.");
   });
 
   revalidatePath("/absensi");
@@ -366,9 +335,6 @@ export type TodayClockStatus = {
     status: string;
     modeKerja: "wfo" | "wfh" | "dinas_luar";
     keterlambatanMenit: number;
-    jarakMasukMeter: number | null;
-    jarakPulangMeter: number | null;
-    catatan: string | null;
   } | null;
   managed?: ManagedClockMeta;
 };
@@ -710,12 +676,14 @@ function getManagedBlockReason(
 }
 
 export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
-  const session = await requireSession();
+  const access = await getAttendanceAccess();
+  if (!access) throw new Error("Unauthorized");
+  if (!access.isActive) return null;
   const now = new Date();
 
   const [config, ctx] = await Promise.all([
     getAbsensiConfig(),
-    resolveActiveClockContext(session.user.id, now, db),
+    resolveActiveClockContext(access.userId, now, db),
   ]);
 
   const {
@@ -777,9 +745,6 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
         status: legacyArkaRow.status,
         modeKerja: legacyArkaRow.modeKerja,
         keterlambatanMenit: legacyArkaRow.keterlambatanMenit ?? 0,
-        jarakMasukMeter: legacyArkaRow.jarakMasukMeter,
-        jarakPulangMeter: legacyArkaRow.jarakPulangMeter,
-        catatan: legacyArkaRow.catatan,
       };
     }
   } else if (
@@ -799,16 +764,15 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
       status: effective.status ?? "hadir",
       modeKerja: effective.modeKerja,
       keterlambatanMenit: effective.lateMinutes,
-      jarakMasukMeter: effective.jarakMasukMeter,
-      jarakPulangMeter: effective.jarakPulangMeter,
-      catatan: effective.catatan,
     };
   }
 
   return {
     tanggal: workDate,
     shift,
-    config,
+    config: access.canManageLegacyAbsensiConfig
+      ? config
+      : { ...config, locations: config.locations.filter((loc) => loc.isActive) },
     record,
     managed: {
       isManaged,
@@ -1069,7 +1033,6 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
             modeKerja,
             status,
             keterlambatanMenit,
-            jarakMeter,
           },
         },
         tx,
@@ -1184,7 +1147,6 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
           modeKerja,
           status,
           keterlambatanMenit,
-          jarakMeter,
         },
       },
       tx,
@@ -1201,6 +1163,8 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
         jarakMeter,
       },
     };
+  }).catch(() => {
+    throw new Error("Gagal mencatat Clock In.");
   });
 
   if (!txResult.ok) return txResult;
@@ -1395,7 +1359,6 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
           detail: {
             workDate: targetWorkDate,
             snapshotId,
-            jarakMeter,
             checkInSource: effective.checkIn.source,
           },
         },
@@ -1486,7 +1449,7 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
         aksi: "ABSENSI_CLOCK_OUT",
         entitasType: "absensi_karyawan",
         entitasId: recordId,
-        detail: { tanggal: targetWorkDate, jarakMeter },
+        detail: { tanggal: targetWorkDate },
       },
       tx,
     );
@@ -1500,6 +1463,8 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
         jarakMeter,
       },
     };
+  }).catch(() => {
+    throw new Error("Gagal mencatat Clock Out.");
   });
 
   if (!txResult.ok) return txResult;

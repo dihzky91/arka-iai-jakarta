@@ -1,12 +1,5 @@
-import { NextResponse } from "next/server";
 import { getAbsensiStats } from "@/server/actions/absensi";
-
-function errorStatus(error: unknown): number {
-  const message = error instanceof Error ? error.message : String(error);
-  if (message === "Unauthorized") return 401;
-  if (message === "Forbidden") return 403;
-  return 500;
-}
+import { attendanceError, attendanceJson } from "../response";
 
 export async function GET(request: Request) {
   try {
@@ -17,14 +10,8 @@ export async function GET(request: Request) {
       tanggalSelesai: searchParams.get("tanggalSelesai") ?? undefined,
     });
 
-    return NextResponse.json({ ok: true, data: result });
+    return attendanceJson(result);
   } catch (error) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: error instanceof Error ? error.message : "Gagal mengambil statistik absensi.",
-      },
-      { status: errorStatus(error) },
-    );
+    return attendanceError(error, "Gagal mengambil statistik absensi.");
   }
 }

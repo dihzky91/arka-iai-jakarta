@@ -22,7 +22,7 @@ import {
   pengajuanCuti,
   users,
 } from "@/server/db/schema";
-import { getAttendanceAccess, requirePermission } from "@/server/actions/auth";
+import { getAttendanceAccess } from "@/server/actions/auth";
 import {
   effectiveAttendanceStatsSchema,
   listEffectiveAttendanceSchema,
@@ -37,7 +37,6 @@ export type AbsensiRow = {
   id: string;
   userId: string | null;
   namaUser: string | null;
-  dingtalkUserId: string | null;
   dingtalkNama: string | null;
   tanggal: string;
   jamMasuk: Date | null;
@@ -45,15 +44,37 @@ export type AbsensiRow = {
   status: string;
   modeKerja: string;
   keterlambatanMenit: number | null;
-  jarakMasukMeter: number | null;
-  jarakPulangMeter: number | null;
   sumber: string;
-  catatan: string | null;
 };
 
+async function requireAttendanceReadAccess() {
+  const access = await getAttendanceAccess();
+  if (!access) throw new Error("Unauthorized");
+  if (!access.isActive) throw new Error("Forbidden");
+  return access;
+}
+
+function resolveReportUserId(
+  access: Awaited<ReturnType<typeof requireAttendanceReadAccess>>,
+  scope: "mine" | "all",
+  requestedUserId?: string,
+): string | undefined {
+  if (requestedUserId != null && typeof requestedUserId !== "string") {
+    throw new Error("Forbidden");
+  }
+  if (scope === "all") {
+    if (!access.canViewAllAttendanceReport) throw new Error("Forbidden");
+    return requestedUserId || undefined;
+  }
+  if (!access.canViewAbsensi || (requestedUserId && requestedUserId !== access.userId)) {
+    throw new Error("Forbidden");
+  }
+  return access.userId;
+}
+
 /**
- * Rekap raw existing — mempertahankan kontrak respons, akses existing, dan data
- * historis DingTalk (termasuk row `user_id IS NULL`) sesuai D-04 & D-05.
+ * Rekap raw mengikutsertakan histori DingTalk. Baris tanpa pemilik hanya muncul
+ * dalam rekap lintas pegawai tanpa filter userId.
  */
 export async function listAbsensiKaryawan(opts?: {
   userId?: string;
@@ -63,7 +84,9 @@ export async function listAbsensiKaryawan(opts?: {
   page?: number;
   pageSize?: number;
 }) {
-  await requirePermission("absensi", "view");
+  const access = await requireAttendanceReadAccess();
+  const scope = access.canViewAllAttendanceReport ? "all" : "mine";
+  const userId = resolveReportUserId(access, scope, opts?.userId);
 
   const page = Math.max(1, opts?.page ?? 1);
   const pageSize = Math.min(500, Math.max(1, opts?.pageSize ?? 50));
@@ -71,7 +94,7 @@ export async function listAbsensiKaryawan(opts?: {
 
   const conditions: ReturnType<typeof eq>[] = [];
 
-  if (opts?.userId) conditions.push(eq(absensiKaryawan.userId, opts.userId));
+  if (userId !== undefined) conditions.push(eq(absensiKaryawan.userId, userId));
   if (opts?.status)
     conditions.push(
       eq(
@@ -96,7 +119,6 @@ export async function listAbsensiKaryawan(opts?: {
         id: absensiKaryawan.id,
         userId: absensiKaryawan.userId,
         namaUser: users.namaLengkap,
-        dingtalkUserId: absensiKaryawan.dingtalkUserId,
         dingtalkNama: absensiKaryawan.dingtalkNama,
         tanggal: absensiKaryawan.tanggal,
         jamMasuk: absensiKaryawan.jamMasuk,
@@ -104,10 +126,7 @@ export async function listAbsensiKaryawan(opts?: {
         status: absensiKaryawan.status,
         modeKerja: absensiKaryawan.modeKerja,
         keterlambatanMenit: absensiKaryawan.keterlambatanMenit,
-        jarakMasukMeter: absensiKaryawan.jarakMasukMeter,
-        jarakPulangMeter: absensiKaryawan.jarakPulangMeter,
         sumber: absensiKaryawan.sumber,
-        catatan: absensiKaryawan.catatan,
       })
       .from(absensiKaryawan)
       .leftJoin(users, eq(absensiKaryawan.userId, users.id))
@@ -140,11 +159,13 @@ export async function getAbsensiStats(opts?: {
   tanggalMulai?: string;
   tanggalSelesai?: string;
 }): Promise<AbsensiStats> {
-  await requirePermission("absensi", "view");
+  const access = await requireAttendanceReadAccess();
+  const scope = access.canViewAllAttendanceReport ? "all" : "mine";
+  const userId = resolveReportUserId(access, scope, opts?.userId);
 
   const conditions: ReturnType<typeof eq | typeof gte | typeof lte>[] = [];
 
-  if (opts?.userId) conditions.push(eq(absensiKaryawan.userId, opts.userId));
+  if (userId !== undefined) conditions.push(eq(absensiKaryawan.userId, userId));
   if (opts?.tanggalMulai)
     conditions.push(gte(absensiKaryawan.tanggal, opts.tanggalMulai));
   if (opts?.tanggalSelesai)
@@ -182,6 +203,39 @@ export async function getAbsensiStats(opts?: {
   return stats;
 }
 
+export async function getAttendanceLocationDetail(recordId: string) {
+  const access = await requireAttendanceReadAccess();
+  if (!access.canViewAbsensi && !access.canViewOtherAttendanceLocation) {
+    throw new Error("Forbidden");
+  }
+  if (typeof recordId !== "string" || !recordId.trim() || recordId.length > 256) {
+    throw new Error("Not Found");
+  }
+
+  const [detail] = await db
+    .select({
+      tanggal: absensiKaryawan.tanggal,
+      latMasuk: absensiKaryawan.latMasuk,
+      lngMasuk: absensiKaryawan.lngMasuk,
+      jarakMasukMeter: absensiKaryawan.jarakMasukMeter,
+      latPulang: absensiKaryawan.latPulang,
+      lngPulang: absensiKaryawan.lngPulang,
+      jarakPulangMeter: absensiKaryawan.jarakPulangMeter,
+      catatan: absensiKaryawan.catatan,
+    })
+    .from(absensiKaryawan)
+    .where(and(
+      eq(absensiKaryawan.id, recordId),
+      access.canViewOtherAttendanceLocation
+        ? undefined
+        : eq(absensiKaryawan.userId, access.userId),
+    ))
+    .limit(1);
+
+  if (!detail) throw new Error("Not Found");
+  return detail;
+}
+
 // ─── FASE 2 (F2.3): REKAP ABSENSI EFEKTIF BEROTORISASI (MINE / ALL) ──────────
 
 export interface EffectiveAttendanceRowDto {
@@ -212,7 +266,6 @@ export interface EffectiveAttendanceRowDto {
   modeKerja: string;
   lateMinutes: number;
   conflictReason: string | null;
-  catatan: string | null;
 }
 
 export interface EffectiveAttendanceStatsDto {
@@ -288,7 +341,6 @@ function mapEffectiveDayToDto(
     modeKerja: d.modeKerja,
     lateMinutes: d.lateMinutes,
     conflictReason: d.conflictReason,
-    catatan: d.catatan,
   };
 }
 
@@ -415,21 +467,10 @@ function accumulateStats(
 export async function getEffectiveAttendanceStats(
   input: unknown,
 ): Promise<EffectiveAttendanceStatsDto> {
-  const access = await getAttendanceAccess();
-  if (!access) throw new Error("Unauthorized");
-  if (!access.isActive) throw new Error("Forbidden");
-
+  const access = await requireAttendanceReadAccess();
   const parsed = effectiveAttendanceStatsSchema.parse(input);
   const { scope, from, to } = parsed;
-
-  if (scope === "mine") {
-    if (!access.canViewAbsensi) throw new Error("Forbidden");
-    if (parsed.userId && parsed.userId !== access.userId) {
-      throw new Error("Forbidden");
-    }
-  } else if (!access.canViewAllAttendanceReport) {
-    throw new Error("Forbidden");
-  }
+  const userId = resolveReportUserId(access, scope, parsed.userId);
 
   const startMs = parseIsoDateInJakarta(from).getTime();
   const endMs = parseIsoDateInJakarta(to).getTime();
@@ -444,7 +485,7 @@ export async function getEffectiveAttendanceStats(
   const targetUsers = await loadEffectiveTargetUsers({
     scope,
     selfUserId: access.userId,
-    filterUserId: parsed.userId,
+    filterUserId: userId,
     from,
     to,
   });
@@ -493,29 +534,10 @@ export async function getEffectiveAttendanceStats(
 export async function listEffectiveAttendance(
   input: unknown,
 ): Promise<EffectiveAttendanceListResponse> {
-  const access = await getAttendanceAccess();
-  if (!access) {
-    throw new Error("Unauthorized");
-  }
-  if (!access.isActive) {
-    throw new Error("Forbidden");
-  }
-
+  const access = await requireAttendanceReadAccess();
   const parsed = listEffectiveAttendanceSchema.parse(input);
   const { scope, from, to, page, pageSize, includeStats } = parsed;
-
-  if (scope === "mine") {
-    if (!access.canViewAbsensi) {
-      throw new Error("Forbidden");
-    }
-    if (parsed.userId && parsed.userId !== access.userId) {
-      throw new Error("Forbidden");
-    }
-  } else {
-    if (!access.canViewAllAttendanceReport) {
-      throw new Error("Forbidden");
-    }
-  }
+  const userId = resolveReportUserId(access, scope, parsed.userId);
 
   const startMs = parseIsoDateInJakarta(from).getTime();
   const endMs = parseIsoDateInJakarta(to).getTime();
@@ -530,7 +552,7 @@ export async function listEffectiveAttendance(
   const targetUsers = await loadEffectiveTargetUsers({
     scope,
     selfUserId: access.userId,
-    filterUserId: parsed.userId,
+    filterUserId: userId,
     from,
     to,
   });

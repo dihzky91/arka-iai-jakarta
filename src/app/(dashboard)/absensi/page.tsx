@@ -40,12 +40,14 @@ export default async function Page({
       description="Clock In/Out harian dan rekap kehadiran karyawan."
     >
       <AbsensiManager
+        key={`${session.user.id}:${access?.canViewAllAttendanceReport}:${access?.canViewOtherAttendanceLocation}`}
         currentUserId={session.user.id}
         initialClockStatus={clockStatus}
         initialWorkDate={params.date ?? null}
         canManageConfig={Boolean(access?.canManageLegacyAbsensiConfig)}
         canManageAttendanceGroups={Boolean(access?.canManageAttendanceGroups)}
         canViewAllReport={Boolean(access?.canViewAllAttendanceReport)}
+        canViewOtherLocation={Boolean(access?.canViewOtherAttendanceLocation)}
         canRequestCorrection={canRequestCorrection}
         canApproveCorrection={canApproveCorrection}
         canManageCorrection={canManageCorrection}
