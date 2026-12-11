@@ -1,3 +1,5 @@
+> **Historis.** Klasifikasi awal sebelum review. Resolusi final ada di [Review Resolution Matrix](REVIEW_RESOLUTION_MATRIX.md).
+
 # Dampak teknis
 
 Status tabel adalah rekomendasi. Bukti detail ada pada [audit](CURRENT_STATE_AUDIT.md).

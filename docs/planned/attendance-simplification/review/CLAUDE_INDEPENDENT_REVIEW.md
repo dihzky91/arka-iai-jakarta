@@ -1,3 +1,5 @@
+> **Rekam review historis.** Keputusan dan alokasi yang berlaku ada di [Decision Log](../DECISION_LOG.md), [matriks resolusi](../REVIEW_RESOLUTION_MATRIX.md) dan [Implementation Tasks](../IMPLEMENTATION_TASKS.md).
+
 # Independent Review — Smart Attendance Simplification
 
 **Reviewer:** Claude (Independent Architecture Review, Frontend, UI/UX)

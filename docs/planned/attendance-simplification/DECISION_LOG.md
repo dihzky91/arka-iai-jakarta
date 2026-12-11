@@ -1,15 +1,28 @@
-# Log keputusan
+# Keputusan final
 
-| ID | Status | Keputusan atau pertanyaan |
-| --- | --- | --- |
-| SS-01 | Disetujui dalam brief | Jam default, grup utama/multi-lokasi, override dan effective date termasuk hari berjalan. Jam aktual dan penilaian masuk dipertahankan, pulang sesi terbuka dapat berubah. Ini merevisi tujuan kebijakan D-05 lama yang memakai minimal besok dan frozen expectation. |
-| SS-02 | Disetujui dalam brief | WFO radius server, WFH/Dinas Luar independen per sisi, tanpa approval clock, referensi Penugasan opsional, koreksi satu tingkat tanpa self-approval, empat reminder dan push global dipertahankan. |
-| SS-03 | Rekomendasi teknis | Ganti roster draft/publish dengan override individual. Pertahankan histori terbit dan perilaku unresolved sampai tersedia mapping yang terbukti. |
-| SS-04 | Terbuka pemilik | Off-day Dinas Luar, precedence override terhadap libur/cuti, hasil bila jam pulang baru sudah lewat atau hari menjadi off, dan kebijakan lokasi/akurasi GPS saat sesi berjalan atau permission gagal. Usul off-day mengikuti override eksplisit dan sesi terbuka bisa ditutup. |
-| SS-05 | Terbuka pemilik | Batas koreksi, request legacy/off-day dan jalur approver tidak aktif. Usul 30 hari existing sampai kebijakan baru disetujui, reassignment berizin dengan histori. |
-| SS-06 | Terbuka pemilik + platform | Pilih provider peta/geocode, izin pemrosesan lokasi, tingkat presisi yang disimpan/dikirim, retensi dan role yang boleh membaca. Leaflet reuse dan uji Geoapify sintetis adalah rekomendasi. |
-| SS-07 | Terbuka pemilik + platform | Cadence/jitter/retry, expiry per tahap, izin parsial, pilot, metrik dan scheduler global. Usul on-demand dengan offset existing, tahap pre-in expire di jam masuk dan tahap lain due +10 menit sebagai titik awal review. |
-| SS-08 | Terbuka pemilik + operator | Persetujuan fase implementasi, baseline integrasi ke main, target migrasi per lingkungan, cohort, rollback dan cleanup. |
-| SS-09 | Asumsi model | Sekitar 13 pegawai, 30 hari per bulan, contoh compute 0,25 CU. Plan, usage, caller cron dan state production belum diinventarisasi. |
+Disetujui Product Owner pada 11 Desember 2026 dari review dan brief rekonsiliasi.
 
-Keputusan legacy D-01 sampai D-08 dan bukti persetujuannya tetap dirujuk melalui [tracker sebelumnya](../attendance-notifications/PROGRESS.md).
+| ID | Kontrak |
+| --- | --- |
+| PO-01 | Off-day tanpa approval dengan penanda khusus. |
+| PO-02 | Off/libur memakai override individu, cuti approved tetap berlaku. |
+| PO-03 | Edit sekarang/besok/tanggal tertentu dan jam pulang sesi terbuka mengikuti jadwal baru. |
+| PO-04 | WFO wajib fix dan radius server. WFH/Dinas Luar wajib catatan dan mendukung status lokasi tidak terverifikasi. |
+| PO-05 | Koreksi pengajuan maksimum 30 hari kalender, satu tingkat, histori dan anti-self-approval. |
+| PO-06 | Pengelola berizin dapat reassign approver dengan audit. |
+| PO-07 | Offset −15/+30/+5/+30, expiry dan satu event per tahap. |
+| PO-08 | GPS hanya untuk aksi absensi, koordinat dibatasi. |
+| OD-01 | Ambang akurasi WFO awal 50 m, configurable oleh admin berwenang, geofence server dan uji perangkat. GPS gagal berbeda dari di luar radius. |
+| OD-02 | Smart Validation dengan preview, konfirmasi dan alasan jika akhir ≤ clock-in aktual, server recheck, mutasi boleh diteruskan setelah konfirmasi. Audit dan reminder jadwal terbaru, fakta aktual dan keterlambatan tetap. |
+| OD-03 | Submit saat approver adalah pemohon. Admin menunjuk pengganti, tanpa self-approval. |
+| OD-04 | Hadir di Luar Jadwal, tanpa perubahan hari kerja reguler atau lembur otomatis. |
+| OD-05 | Autocomplete dan reverse tetap target, Leaflet reuse, retensi koordinat 12 bulan, purge metadata rekonstruktif dan non-blocking. Provider dan mekanisme retensi perlu verifikasi. |
+| OD-06 | Prioritas Hostinger, alternatif gratis, cakupan dinamis tanpa perubahan operator per shift, spike dan benchmark sebelum pemilihan. |
+| OD-07 | Verifikasi kepatuhan organisasi, status terbuka. |
+| OD-08 | Ukur after() post-commit dan recovery durable queue serta reliability global sebelum aktivasi. |
+| OD-09 | Pertahankan partial leave dan reminder periode wajib tersisa. |
+| OD-10 | Self dan admin berizin khusus untuk detail lokasi, tanpa mass export default, enforce server. |
+
+**Rekonsiliasi teknis** memakai kolom nullable existing sebagai pilihan awal, satu resolver, snapshot split, correction pending dengan approver nullable, geocoding sesudah commit dan scheduler on-demand sebagai kandidat. [Final Architecture](FINAL_ARCHITECTURE.md) · [Matriks review](REVIEW_RESOLUTION_MATRIX.md)
+
+**Validasi terbuka** meliputi platform/terms, metadata retensi dan backup, batas sesi off-day lama, grant detail lokasi, status prod schema/ledger, cadence/SLO dan mekanisme queued reminder ketika due bergeser. Approval kebijakan di atas tidak membuka eksekusi implementasi atau lingkungan. D-05 historis direvisi oleh PO-01–03. [Tracker historis](../attendance-notifications/PROGRESS.md)

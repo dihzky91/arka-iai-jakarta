@@ -1,3 +1,5 @@
+> **Rekam review historis.** Keputusan dan alokasi yang berlaku ada di [Decision Log](../DECISION_LOG.md), [matriks resolusi](../REVIEW_RESOLUTION_MATRIX.md) dan [Implementation Tasks](../IMPLEMENTATION_TASKS.md).
+
 # Simplification Recommendations
 
 Arsitektur target hasil revisi atas [PROPOSED_ARCHITECTURE](../PROPOSED_ARCHITECTURE.md). Prinsip: *Simple by Default, Smart When Needed*. Setiap rekomendasi merujuk temuan di [ARCHITECTURE_FINDINGS](ARCHITECTURE_FINDINGS.md). Nama tabel/kolom adalah usulan desain. Codex menetapkan DDL final.

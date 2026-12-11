@@ -207,3 +207,7 @@ Bagian dari §3.4 tab "Perlu Persetujuan", mengikuti pola [CutiApproval](../../.
 | U-12 | `prefers-reduced-motion` dihormati di skeleton, overlay dan transisi. |
 | U-13 | Keyboard-only: clock, form koreksi, pencarian lokasi dan override dapat diselesaikan. |
 | U-14 | Tidak ada koordinat pegawai pada daftar atau ekspor. |
+
+## Amandemen final
+
+Amandemen ini berlaku untuk kontrak layar di atas. WFO default akurasi maksimum 50 m yang dapat diubah pengelola. Gagal fix/izin atau akurasi rendah memakai state terpisah dari di luar radius. Preview Smart Validation menunjukkan kasus akhir baru ≤ waktu masuk aktual, dengan konfirmasi eksplisit, alasan dan refresh saat preview stale. Jadwal, Clock dan Rekap memakai label “Hadir di Luar Jadwal” tanpa implikasi lembur. Riwayat pribadi dapat menampilkan detail lokasi sendiri, termasuk hasil reverse dan fallback, sementara detail pegawai lain membutuhkan grant lokasi khusus di server. Report_all atau manage sendiri tidak memberi akses koordinat. Tidak ada ekspor koordinat massal. Approver kosong menampilkan “Menunggu penetapan approver” dan antrean admin. Autocomplete tetap tersedia dengan input manual sebagai fallback. Gunakan adaptive header, safe area, token tema dan pola fokus ARKA. [Kontrak final](../FINAL_ARCHITECTURE.md)

@@ -14,3 +14,11 @@
 | AC-10 | Inventory environment, checksum dan replay/backfill idempotent, FK/index/EXPLAIN, rollback, perbandingan cohort. Ukur CU dan missed/duplicate events terhadap target pilot yang disetujui. |
 
 Jalankan lint, typecheck, suite Vitest existing dan build dengan Node sesuai engines. Bukti Postgres, PWA fisik dan scheduler merupakan gate tersendiri. [Suite dan matriks awal](../attendance-notifications/TESTING.md)
+
+## Bukti tambahan keputusan final
+
+- AC-02 mencakup jam akhir sama/lebih awal dari aktual, preview stale saat race, konfirmasi ulang, satu commit grup, audit alasan, durasi aktual dan clock-out tetap dapat diselesaikan.
+- AC-03 mencakup ambang configurable 50 m, lokasi unavailable dan denied dibedakan dari di luar radius, dan WFH/Dinas Luar tanpa fix dengan catatan.
+- AC-05 off-day selalu dapat dicatat tanpa approval, tanpa pertambahan hari kerja atau lembur. AC-06 window 30 hari berlaku pada submit, pending tanpa approver, reassign admin, reject basis stale.
+- AC-07 uji partial leave dan jadwal custom di luar jendela umum, snapshot read-only, pergeseran jadwal setelah enqueue, restart, recovery dan race sebelum push.
+- AC-09 uji self, grant detail lokasi, rekap agregat sanitasi, grant legacy sync gagal mutasi, serta purge 12 bulan tanpa kehilangan histori. [Security](SECURITY_HARDENING_PLAN.md)

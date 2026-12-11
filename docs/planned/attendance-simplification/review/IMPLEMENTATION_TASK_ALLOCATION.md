@@ -1,3 +1,5 @@
+> **Rekam review historis.** Keputusan dan alokasi yang berlaku ada di [Decision Log](../DECISION_LOG.md), [matriks resolusi](../REVIEW_RESOLUTION_MATRIX.md) dan [Implementation Tasks](../IMPLEMENTATION_TASKS.md).
+
 # Implementation Task Allocation
 
 Agent tersedia: **Codex** (Technical Lead, Architecture, Database, Integration, Final Review), **DeepSeek** (Backend, Business Logic, Automated Testing), **Claude** (Frontend, UI/UX). Gemini tidak tersedia. Alokasi ini menggantikan bagian "Gemini mengambil satu unit" di [IMPLEMENTATION_PLAN](../IMPLEMENTATION_PLAN.md).

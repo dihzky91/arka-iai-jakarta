@@ -16,3 +16,7 @@ Sumber baseline meliputi README, SYSTEM, dan paket historis [README](../attendan
 | Lokasi | Browser Geolocation pada clock, Leaflet dengan tile OSM, pencarian Nominatim pada dialog lokasi legacy. Alur master lokasi dan pilihan mode per sisi perlu penyesuaian. [Clock UI](../../../src/components/absensi/ClockInOutCard.tsx) · [Map](../../../src/components/absensi/OfficeLocationMapPicker.tsx) · [Dialog](../../../src/components/absensi/AbsensiConfigDialog.tsx) |
 | Penugasan | Jenis `lainnya` dan workflow sendiri, belum menjadi referensi per sisi clock. [Actions](../../../src/server/actions/penugasan.ts) |
 | Deployment | Repo hanya mengaktifkan Git deployment main. Tidak ada daftar cron di Git. Pemanggil eksternal dan konfigurasi aktual belum diverifikasi. [Vercel](../../../vercel.json) · [Cron lama](../../../src/app/api/cron/route.ts) |
+
+## Koreksi baseline setelah review
+
+Commit review 02e9dbc menambah enam dokumen dan tidak mengubah checkpoint aplikasi. Managed membatasi edit minimal besok dan saat window belum terbuka. Snapshot mengambil prioritas dan menyimpan ekspektasi pulang, serta dapat dibuat oleh reminder. Lokasi tersalin per versi grup. Seed kompatibilitas memakai config legacy dengan fallback 09.00–18.00 weekday dan 09.00–17.00 weekend. Pre-in existing −5 menit. Lokasi, koreksi dan reminder target dirinci dalam [matriks](REVIEW_RESOLUTION_MATRIX.md).

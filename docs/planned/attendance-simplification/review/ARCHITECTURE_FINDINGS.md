@@ -1,3 +1,5 @@
+> **Rekam review historis.** Keputusan dan alokasi yang berlaku ada di [Decision Log](../DECISION_LOG.md), [matriks resolusi](../REVIEW_RESOLUTION_MATRIX.md) dan [Implementation Tasks](../IMPLEMENTATION_TASKS.md).
+
 # Architecture Findings
 
 Baseline: `refactor/attendance-simplification` @ `dd39c63`, pembanding `origin/main` @ `91ab621`. Referensi baris berlaku untuk HEAD kecuali disebut lain. Label **[pre-existing]** berarti perilaku sama juga ada di `origin/main`.

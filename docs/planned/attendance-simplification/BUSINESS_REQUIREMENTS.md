@@ -14,3 +14,7 @@
 | BR-08 | Web Push global, preferences, perangkat, worker, queue dan keamanan tetap tersedia bagi modul ARKA. |
 
 Keputusan kebijakan yang masih dibutuhkan tercatat pada [Decision Log](DECISION_LOG.md).
+
+## Amandemen final 11 Desember 2026
+
+PO-01–08 dan OD-01–10 mengikat BR di atas. Off-day tanpa approval dengan label Hadir di Luar Jadwal, tanpa hitungan hari reguler/lembur otomatis. Smart Validation wajib preview dan konfirmasi beralasan untuk akhir ≤ clock-in. GPS WFO valid dengan ambang awal 50 m terkonfigurasi. GPS gagal dapat disimpan sebagai lokasi tidak terverifikasi untuk WFH/Dinas Luar. Detail lokasi milik sendiri atau admin khusus dan koordinat mentah disimpan 12 bulan. Koreksi maksimal 30 hari dan masih bisa diajukan ketika approver adalah pemohon. Cuti approved tetap berlaku, termasuk periode partial leave. [Keputusan lengkap](DECISION_LOG.md)

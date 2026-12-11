@@ -1,3 +1,5 @@
+> **Rekam review historis.** Keputusan dan alokasi yang berlaku ada di [Decision Log](../DECISION_LOG.md), [matriks resolusi](../REVIEW_RESOLUTION_MATRIX.md) dan [Implementation Tasks](../IMPLEMENTATION_TASKS.md).
+
 # Risk Register
 
 Skala: Likelihood (L) dan Impact (I) 1–5. Skor = L × I. **≥15 Critical**, 10–14 High, 5–9 Medium, ≤4 Low. Skor adalah penilaian reviewer, bukan pengukuran.

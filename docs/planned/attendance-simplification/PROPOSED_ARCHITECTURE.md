@@ -1,3 +1,5 @@
+> **Historis.** Digantikan oleh [Final Architecture](FINAL_ARCHITECTURE.md). Keputusan tentang penanganan edit kontradiktif, off-day, akses dan scheduler mengikuti [Decision Log](DECISION_LOG.md).
+
 # Arsitektur usulan
 
 ## Jadwal
