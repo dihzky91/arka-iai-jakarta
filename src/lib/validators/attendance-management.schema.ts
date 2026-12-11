@@ -151,6 +151,9 @@ export const saveAttendanceGroupVersionDraftSchema = z
 
 export const publishAttendanceGroupVersionSchema = z.object({
   versionId: z.string().trim().min(1),
+  reason: z.string().trim().min(3).max(500).optional(),
+  previewToken: z.string().trim().min(1).optional(),
+  confirmed: z.boolean().optional(),
 });
 
 // ─── MEMBERSHIPS ──────────────────────────────────────────────────────────────
@@ -321,3 +324,55 @@ export const effectiveAttendanceStatsSchema = z
       });
     }
   });
+
+
+// ─── GROUP-LEVEL SMART VALIDATION ─────────────────────────────────────────────
+
+const groupChangeCommon = {
+  reason: z
+    .string()
+    .trim()
+    .min(3, "Alasan minimal 3 karakter.")
+    .max(500),
+  previewToken: z.string().trim().min(1).optional(),
+  confirmed: z.boolean().optional(),
+};
+
+export const attendanceGroupChangeSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("group_version_publish"),
+    versionId: z.string().trim().min(1),
+    ...groupChangeCommon,
+  }),
+  z.object({
+    kind: z.literal("group_holiday"),
+    groupId: z.string().trim().min(1),
+    workDate: isoDateSchema,
+    holidayKind: z.enum(["off", "working_override", "delete"]),
+    label: z.string().trim().min(1).max(200).optional(),
+    ...groupChangeCommon,
+  }),
+  z.object({
+    kind: z.literal("membership_assign"),
+    userId: z.string().trim().min(1),
+    groupId: z.string().trim().min(1),
+    effectiveFrom: isoDateSchema,
+    effectiveTo: isoDateSchema.nullable().optional(),
+    ...groupChangeCommon,
+  }),
+  z.object({
+    kind: z.literal("membership_end"),
+    userId: z.string().trim().min(1),
+    membershipId: z.string().trim().min(1),
+    effectiveTo: isoDateSchema,
+    ...groupChangeCommon,
+  }),
+  z.object({
+    kind: z.literal("roster_publish"),
+    groupId: z.string().trim().min(1),
+    fromDate: isoDateSchema,
+    toDate: isoDateSchema,
+    userIds: z.array(z.string().trim().min(1)).optional(),
+    ...groupChangeCommon,
+  }),
+]);

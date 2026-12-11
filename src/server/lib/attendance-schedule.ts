@@ -1101,6 +1101,7 @@ async function loadResolverData(params: {
   purpose: AttendanceSchedulePurpose;
   executor: ScheduleExecutor;
   extraShiftVersionIds?: readonly string[];
+  extraGroupIds?: readonly string[];
 }): Promise<ResolverData> {
   const { userIds, dates, now, purpose, executor } = params;
   const data: ResolverData = {
@@ -1331,7 +1332,9 @@ async function loadResolverData(params: {
     }
   }
 
-  const groupIdList = Array.from(groupIds);
+  const groupIdList = Array.from(
+    new Set([...groupIds, ...(params.extraGroupIds ?? [])].filter(Boolean)),
+  );
   const [versionRows, groupHolidayRows, rosterRows] =
     groupIdList.length > 0
       ? await Promise.all([
@@ -1765,6 +1768,172 @@ export async function resolveAttendanceScheduleWithOverridePreview(params: {
         shiftVersionId: mutation.shiftVersionId,
       });
     }
+  }
+
+  return evaluateAll({
+    data,
+    userIds: uniqueUsers,
+    dates: uniqueDates,
+    now,
+    purpose: "live",
+  });
+}
+
+
+export interface AttendanceGroupVersionOverride {
+  groupId: string;
+  id: string;
+  effectiveFrom: string;
+  scheduleType: AttendanceScheduleType;
+  allowedModes: AttendanceMode[] | null;
+  requireWfoGps: boolean;
+  respectNationalHoliday: boolean;
+  respectCollectiveLeave: boolean;
+  fixed: ReadonlyArray<{ isoWeekday: number; shiftVersionId: string | null }>;
+  locations?: readonly AttendanceSnapshotLocation[];
+  /** Hapus versi published lain pada `effectiveFrom` yang sama (supersede). */
+  supersedeSameDate?: boolean;
+}
+
+export interface AttendanceMembershipPreviewRow {
+  id: string;
+  groupId: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  groupCode: string | null;
+  groupName: string | null;
+}
+
+export interface AttendanceResolverDataOverride {
+  overrides?: readonly ScheduleOverrideMutation[];
+  groupHolidays?: ReadonlyArray<{
+    groupId: string;
+    workDate: string;
+    /** `null` menghapus libur grup. */
+    kind: string | null;
+    label?: string;
+  }>;
+  groupVersions?: readonly AttendanceGroupVersionOverride[];
+  membershipReplacements?: ReadonlyArray<{
+    userId: string;
+    memberships: readonly AttendanceMembershipPreviewRow[];
+  }>;
+  rosterDays?: ReadonlyArray<{
+    groupId: string;
+    userId: string;
+    workDate: string;
+    shiftVersionId: string | null;
+  }>;
+}
+
+/**
+ * Resolusi read-only dengan mutasi data hipotetis (override, group version,
+ * membership, group holiday, roster) di memori. Dipakai preview Smart
+ * Validation grup dan dipakai bersama oleh seluruh jenis mutasi.
+ */
+export async function resolveAttendanceScheduleWithDataOverride(params: {
+  userIds: readonly string[];
+  dates: readonly string[];
+  override: AttendanceResolverDataOverride;
+  now?: Date;
+  executor?: ScheduleExecutor;
+}): Promise<Map<string, ResolvedAttendanceSchedule>> {
+  const executor = params.executor ?? db;
+  const now = params.now ?? new Date();
+  const uniqueUsers = Array.from(new Set(params.userIds.filter(Boolean)));
+  const uniqueDates = Array.from(new Set(params.dates.filter(Boolean))).sort();
+  if (uniqueUsers.length === 0 || uniqueDates.length === 0) return new Map();
+  assertCanonicalDates(uniqueDates);
+
+  const extraGroupIds = [
+    ...(params.override.groupVersions ?? []).map((v) => v.groupId),
+    ...(params.override.membershipReplacements ?? []).flatMap((m) =>
+      m.memberships.map((x) => x.groupId),
+    ),
+  ];
+  const extraShiftVersionIds = [
+    ...(params.override.groupVersions ?? []).flatMap((v) =>
+      v.fixed.map((f) => f.shiftVersionId),
+    ),
+    ...(params.override.rosterDays ?? []).map((r) => r.shiftVersionId),
+  ].filter((id): id is string => Boolean(id));
+
+  const data = await loadResolverData({
+    userIds: uniqueUsers,
+    dates: uniqueDates,
+    now,
+    purpose: "live",
+    executor,
+    extraGroupIds,
+    extraShiftVersionIds,
+  });
+
+  for (const mutation of params.override.overrides ?? []) {
+    const key = scheduleKey(mutation.userId, mutation.workDate);
+    if (mutation.kind === null) data.overridesByKey.delete(key);
+    else
+      data.overridesByKey.set(key, {
+        kind: mutation.kind,
+        shiftVersionId: mutation.shiftVersionId,
+      });
+  }
+
+  for (const holiday of params.override.groupHolidays ?? []) {
+    const key = `${holiday.groupId}:${holiday.workDate}`;
+    if (holiday.kind === null) data.groupHolidayByKey.delete(key);
+    else
+      data.groupHolidayByKey.set(key, {
+        kind: holiday.kind,
+        label: holiday.label ?? "Override",
+      });
+  }
+
+  for (const version of params.override.groupVersions ?? []) {
+    const existing = data.versionsByGroup.get(version.groupId) ?? [];
+    const retained = existing.filter(
+      (row) =>
+        row.id !== version.id &&
+        !(version.supersedeSameDate && String(row.effectiveFrom) === version.effectiveFrom),
+    );
+    const row: GroupVersionRow = {
+      id: version.id,
+      groupId: version.groupId,
+      effectiveFrom: version.effectiveFrom,
+      scheduleType: version.scheduleType,
+      allowedModes: version.allowedModes,
+      requireWfoGps: version.requireWfoGps,
+      respectNationalHoliday: version.respectNationalHoliday,
+      respectCollectiveLeave: version.respectCollectiveLeave,
+    };
+    data.versionsByGroup.set(version.groupId, [...retained, row]);
+    for (const fixed of version.fixed) {
+      data.fixedByVersionDay.set(`${version.id}:${fixed.isoWeekday}`, {
+        shiftVersionId: fixed.shiftVersionId,
+      });
+    }
+    data.locationsByVersion.set(version.id, [...(version.locations ?? [])]);
+  }
+
+  for (const replacement of params.override.membershipReplacements ?? []) {
+    data.membershipsByUser.set(
+      replacement.userId,
+      replacement.memberships.map((row) => ({
+        id: row.id,
+        userId: replacement.userId,
+        groupId: row.groupId,
+        effectiveFrom: row.effectiveFrom,
+        effectiveTo: row.effectiveTo,
+        groupCode: row.groupCode,
+        groupName: row.groupName,
+      })),
+    );
+  }
+
+  for (const roster of params.override.rosterDays ?? []) {
+    data.rosterByKey.set(
+      `${roster.groupId}:${roster.userId}:${roster.workDate}`,
+      { shiftVersionId: roster.shiftVersionId },
+    );
   }
 
   return evaluateAll({
