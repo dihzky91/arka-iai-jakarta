@@ -23,6 +23,17 @@ Disetujui Product Owner pada 11 Desember 2026 dari review dan brief rekonsiliasi
 | OD-09 | Pertahankan partial leave dan reminder periode wajib tersisa. |
 | OD-10 | Self dan admin berizin khusus untuk detail lokasi, tanpa mass export default, enforce server. |
 
+## Keputusan Honorarium
+
+Disetujui Product Owner pada 11 Desember 2026, menindaklanjuti temuan R-02 dan R-03 dari [review A1](execution/A1_REVIEW.md). Implementasi masuk unit M2 yang belum disetujui untuk eksekusi.
+
+| ID | Kontrak |
+| --- | --- |
+| R-02 | Wajib View + Export. Ekspor Honorarium membutuhkan capability baca sesuai scope laporan dan capability export yang sesuai. |
+| R-03 | Pertahankan akses terbatas. `jadwal_ujian:view` tetap dapat membaca batch Honorarium untuk kebutuhan operasional, tetapi tidak otomatis memperoleh akses rekap finance atau ekspor. |
+
+## Rekonsiliasi
+
 **Rekonsiliasi teknis** memakai kolom nullable existing sebagai pilihan awal, satu resolver, snapshot split, correction pending dengan approver nullable, geocoding sesudah commit dan scheduler on-demand sebagai kandidat. [Final Architecture](FINAL_ARCHITECTURE.md) · [Matriks review](REVIEW_RESOLUTION_MATRIX.md)
 
 **Validasi terbuka** meliputi platform/terms, metadata retensi dan backup, batas sesi off-day lama, grant detail lokasi, status prod schema/ledger, cadence/SLO dan mekanisme queued reminder ketika due bergeser. Approval kebijakan di atas tidak membuka eksekusi implementasi atau lingkungan. D-05 historis direvisi oleh PO-01–03. [Tracker historis](../attendance-notifications/PROGRESS.md)

@@ -9,8 +9,8 @@ Bukti repo ditinjau terhadap source checkpoint 4ed33ec. Detail file, baris, sken
 | AF-03|absensi-clock.ts:928 dan 658|Terima PO-01/OD-04, satu sesi off-day, batas penutupan perlu prototipe.|Sabtu dan libur berhasil, tanpa reminder/impact payroll dan bisa pulang.|DeepSeek C2 | Direncanakan |
 | AF-04|schema.ts:3028 dan absensi-clock.ts:104,1280|Terima metadata per sisi, pilih nullable existing sebagai baseline. Risiko privasi dan row legacy.|Mode campuran, fix gagal dibedakan, raw parity dan purge.|DeepSeek C2 | Direncanakan |
 | AF-05|attendance-reminder-plan.ts:11 dan phase4-reminder-timing.test.ts:24|Terima. −5 existing diubah ke −15 pada jalur aktif dan fixture. Jaga expiry.|09.00 memberi 08.45, empat offset weekday/weekend dan retry.|DeepSeek D2 | Direncanakan |
-| AF-06 | `absensi.ts`, `auth.ts`, `statistics.ts`, `api/absensi` | Query self memakai ID dari sesi. Akses lintas pegawai memakai `report_all`, dengan `location_detail` untuk endpoint satu record. Rekap, agregat, cache dan audit umum memakai proyeksi tersanitasi. | Uji scope, request manipulatif, histori, proyeksi, cache dan akses lokasi satu record. [Bukti A2](execution/A2_REPORT.md) | Codex A2 | Siap independent review |
-| AF-07 | `geofence-access.ts`, `absensi-clock.ts`, `attendance-management.ts` | Mutasi konfigurasi legacy dan Location Pool memakai `manage` efektif. Audit sukses ditulis dalam transaksi dan penolakan tercatat tanpa payload lokasi. Inventory operator dan grant live menunggu B1. | Sync-only dan override revoke ditolak sebelum write, pengelola sah dan Super Admin aktif lulus. [Bukti A2](execution/A2_REPORT.md) | Codex A2 | Siap independent review |
+| AF-06 | `absensi.ts`, `auth.ts`, `statistics.ts`, `api/absensi` | Query self memakai ID dari sesi. Akses lintas pegawai memakai `report_all`, dengan `location_detail` untuk endpoint satu record. Rekap, agregat, cache dan audit umum memakai proyeksi tersanitasi. | Uji scope, request manipulatif, histori, proyeksi, cache dan akses lokasi satu record. [Bukti A2](execution/A2_REPORT.md) · [Review A2](execution/A2_REVIEW.md) | Codex A2 | Diverifikasi review independen, rollout menunggu B1 |
+| AF-07 | `geofence-access.ts`, `absensi-clock.ts`, `attendance-management.ts` | Mutasi konfigurasi legacy dan Location Pool memakai `manage` efektif. Audit sukses ditulis dalam transaksi dan penolakan tercatat tanpa payload lokasi. Inventory operator dan grant live menunggu B1. | Sync-only dan override revoke ditolak sebelum write, pengelola sah dan Super Admin aktif lulus. [Bukti A2](execution/A2_REPORT.md) · [Review A2](execution/A2_REVIEW.md) | Codex A2 | Diverifikasi review independen, rollout menunggu B1 |
 | AF-08|attendance-reminder-plan.ts:195 dan attendance-reminders.ts:653|Terima kelemahan reaktivasi dan biaya rebuild. Guard jalur lama jika dipakai sebelum cutover, kemudian hentikan dirty/horizon setelah shadow.|Shift bergeser melewati expiry lama, no loss lintas cutover.|DeepSeek D2 | Direncanakan |
 | AF-09|attendance-correction.ts:630–649|Terima. Stale base membatasi approve, reject menutup request dengan alasan.|Race change terhadap approve dan reject stale.|DeepSeek C3 | Direncanakan |
 | AF-10|attendance-correction.ts:297,603,883,945|Revisi OD-03. Pending nullable, admin reassign audit dan revisi akses approver lama.|Submit pemohon=approver, reassign, persetujuan oleh pihak lain.|DeepSeek C3 | Direncanakan |
@@ -65,9 +65,21 @@ Grace expiry, race setelah provider dipanggil, history drift dan penghematan inf
 
 | Finding | Resolusi | Status |
 | --- | --- | --- |
-| R-01 | Hotfix Cuti lintas tahun terpisah untuk menyelaraskan opsi approver dengan tahun tanggal mulai. | Menunggu pembukaan Product Owner |
-| R-02 | Negative matrix mencakup export-only, view-only, guard baca lanjutan dan audit PDF. Rekomendasi memerlukan keputusan Product Owner. | Audit A2 selesai |
-| R-03 | Role default memiliki `jadwal_pelatihan:view`. Role kustom ujian-only masih dapat membaca batch, dengan batasan rekap dan ekspor seperti dicatat di laporan. | Audit A2 selesai, kebijakan menunggu Product Owner |
-| R-04 | Regresi entry point A2 ditambahkan. Skenario submit Cuti dan rollback emit saat submit masuk cakupan hotfix R-01. | Bukti A2 siap review, gap Cuti terbuka |
+| R-01 | Hotfix Cuti lintas tahun terpisah untuk menyelaraskan opsi approver dengan tahun tanggal mulai. Unit M1. | M1 belum disetujui untuk eksekusi |
+| R-02 | Keputusan PO: ekspor wajib View + Export sesuai scope laporan. Kode saat ini masih mengizinkan ekspor dengan view saja dan audit PDF dengan export saja. Unit M2. | Kebijakan disetujui, M2 belum disetujui untuk eksekusi |
+| R-03 | Keputusan PO: `jadwal_ujian:view` tetap membaca batch tanpa rekap finance atau ekspor otomatis. M2 perlu menetapkan perlakuan kombinasinya dengan grant export, yang saat ini meloloskan Excel batch. | Kebijakan disetujui, M2 belum disetujui untuk eksekusi |
+| R-04 | Regresi entry point A2 ditambahkan dan direview. Skenario submit Cuti dan rollback emit saat submit masuk cakupan M1. | Bagian A2 selesai, gap Cuti terbuka di M1 |
 | R-05 | B1 perlu mencocokkan nama FK Cuti `konfigurasi_cuti_default_approver_tahap_2_id_fkey` dari DDL inline dengan `konfigurasi_cuti_default_approver_tahap_2_id_users_id_fk` dari Drizzle berdasarkan semantik constraint. | Dicatat untuk inventory B1 |
 | R-06 | Tracker menampilkan A1 selesai dan A2 siap review. Fallback approver Cuti tercatat dalam laporan review A1. | Selesai di tracker |
+
+## Disposisi temuan review A2
+
+| Finding | Ringkasan | Usulan unit | Status |
+| --- | --- | --- | --- |
+| N-01 | Penyebab error hilang dari log setelah masking. | Perbaikan sebelum rilis | Terbuka, Low |
+| N-02 | Log penolakan geofence tanpa ID aktor, penempatan lokasi grup tidak dicatat. | Perbaikan sebelum rilis | Terbuka, Low |
+| N-03 | `archiveAttendanceLocation` belum menyamarkan error driver. | Perbaikan sebelum rilis | Terbuka, Low |
+| N-04 | Atomisitas, redaksi audit dan predikat SQL belum punya tes permanen. | B1 | Terbuka, Low |
+| N-05 | Detail audit grup, redaksi fail-open untuk entitas baru, edge `report_all` tanpa view. | C1 | Info |
+
+Self-grant capability oleh admin biasa lewat `updateUserAccess` menunggu keputusan Product Owner. [Review A2](execution/A2_REVIEW.md)

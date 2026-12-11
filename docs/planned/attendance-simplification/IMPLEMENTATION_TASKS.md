@@ -14,3 +14,12 @@ Semua unit menunggu pembukaan tahap. File ownership berlaku dalam unit aktif. Un
 | D2 | On-demand/shadow. attendance-reminders, reminder-plan, route attendance-reminders setelah D1 | DeepSeek / Codex | D1 dan C3. Shadow, dedup lintas cutover, expiry, partial leave dan queued changes. | Ada missed/duplicate tak terjelaskan. |
 | E1 | Halaman/components absensi dan navigasi, adaptive header melalui kontrak layout existing | Claude / Codex | DTO dari A/C/D beku. Mobile/desk/dark/PWA, preview dan akses, autocomplete/reverse UI. Backend geocode hanya oleh Codex pada adapter/route terpisah setelah review provider. | DTO berubah, provider belum disetujui atau akses detail gagal. |
 | F1 | Runbook release, integrasi lintas modul, pilot dan observabilitas | Codex / Claude | A–E dan persetujuan operator. Automated, Postgres, physical PWA, security dan rollback siap. | Smoke, privacy, schema atau reliability gagal. |
+
+## Maintenance terpisah
+
+Kedua unit **belum mendapat persetujuan eksekusi**. Agent dan reviewer ditetapkan saat dibuka.
+
+| ID | Scope | Acceptance dan test | Stop condition |
+| --- | --- | --- | --- |
+| M1 | Cuti Cross-Year Configuration Fix (R-01, R-04). Opsi approver mengikuti tahun tanggal mulai. | Locked approver override, tahap 1 = tahap 2, fallback, label dan event key, rollback emit saat submit, lintas tahun. | Perubahan perilaku persetujuan di luar pemilihan konfigurasi tahun. |
+| M2 | Honorarium Access Hardening (R-02, R-03). Guard export, UI, Excel, PDF dan audit server. | Matriks view-only, export-only, View + Export dan ujian-only sesuai [Decision Log](DECISION_LOG.md). Inventaris pengguna yang saat ini export lewat view saja. | Perlakuan role terdampak belum diputuskan. |

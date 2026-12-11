@@ -5,7 +5,9 @@
 | Audit baseline | Selesai | 11 Desember 2026, checkpoint 4ed33ec dan origin/main 91ab621. Git status awal bersih. Simulasi read-only three-way menemukan konflik Cuti. [Audit](CURRENT_STATE_AUDIT.md) |
 | Rancangan | Siap review pemilik | [Kebutuhan](BUSINESS_REQUIREMENTS.md), [dampak](TECHNICAL_IMPACT_ASSESSMENT.md), [arsitektur](PROPOSED_ARCHITECTURE.md), [database](DATABASE_IMPACT.md), [resource](RESOURCE_OPTIMIZATION.md), [rencana](IMPLEMENTATION_PLAN.md), [acceptance](ACCEPTANCE_CRITERIA.md), [keputusan](DECISION_LOG.md). |
 | A1 — Integrasi main | Selesai · PASS WITH NOTES | Review Claude atas `95642da` selesai. [Review A1](execution/A1_REVIEW.md) |
-| A2 — Security Hardening | Siap independent review | Product Owner membuka A2. Codex menyerahkan AF-06/AF-07 dan hasil audit Honorarium kepada Claude. [Laporan A2](execution/A2_REPORT.md) |
+| A2 — Security Hardening | Selesai · PASS WITH NOTES · Rollout NOT READY | Review Claude atas `23d4d37` selesai tanpa security blocker. [Review A2](execution/A2_REVIEW.md) |
+| M1 — Hotfix Cuti lintas tahun (R-01, R-04) | Belum disetujui untuk eksekusi | [Review A1](execution/A1_REVIEW.md) |
+| M2 — Hardening akses Honorarium (R-02, R-03) | Belum disetujui untuk eksekusi | [Keputusan](DECISION_LOG.md) |
 | B1 dan fase selanjutnya | Menunggu pembukaan | Inventory grant dan target DB, staging, perangkat, dan scheduler menunggu gate terkait. |
 
 Catatan scope 11 Desember 2026. Perubahan workspace berupa sepuluh dokumen rencana. Tidak ada perubahan application code, eksekusi SQL, merge atau deployment.
@@ -39,3 +41,14 @@ Validasi Node 22.24.0 lulus untuk typecheck, lint (0 error dan 12 warning baseli
 - R-05 masuk catatan inventory B1. R-06 ditutup melalui pembaruan tracker ini.
 
 [Laporan A2 dan handoff Claude](execution/A2_REPORT.md) · [Matriks resolusi](REVIEW_RESOLUTION_MATRIX.md)
+
+## Review A2 — 11 Desember 2026
+
+Review keamanan independen Claude atas commit 23d4d37 selesai. Implementasi PASS WITH NOTES tanpa temuan Critical, High atau Medium, A2 ditutup. Rollout production NOT READY sampai inventory grant (B1), gate schema AF-01/AF-13 dan verifikasi staging selesai. `origin/main` masih memuat celah AF-06/AF-07. Vitest 581/68 dan regresi terfokus 221/30 lulus, typecheck dan lint 0 error, 10 tes negatif sementara pada Postgres in-memory lulus. Catatan Low N-01–N-04 diajukan untuk perbaikan sebelum rilis atau pada B1. [Laporan review](execution/A2_REVIEW.md)
+
+## Keputusan Honorarium dan unit maintenance — 11 Desember 2026
+
+Product Owner menyetujui kebijakan R-02 (View + Export wajib) dan R-03 (`jadwal_ujian:view` tetap dapat membaca batch, tanpa rekap finance atau ekspor otomatis). Rincian di [Decision Log](DECISION_LOG.md). Kode belum diubah. Dua unit maintenance terpisah dicatat dan **belum mendapat persetujuan eksekusi**:
+
+- **M1 — Cuti Cross-Year Configuration Fix** (R-01 dan R-04).
+- **M2 — Honorarium Access Hardening** (R-02 dan R-03).
