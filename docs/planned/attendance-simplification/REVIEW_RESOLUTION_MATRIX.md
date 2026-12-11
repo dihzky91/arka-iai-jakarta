@@ -79,7 +79,18 @@ Grace expiry, race setelah provider dipanggil, history drift dan penghematan inf
 | N-01 | Penyebab error hilang dari log setelah masking. | Perbaikan sebelum rilis | Terbuka, Low |
 | N-02 | Log penolakan geofence tanpa ID aktor, penempatan lokasi grup tidak dicatat. | Perbaikan sebelum rilis | Terbuka, Low |
 | N-03 | `archiveAttendanceLocation` belum menyamarkan error driver. | Perbaikan sebelum rilis | Terbuka, Low |
-| N-04 | Atomisitas, redaksi audit dan predikat SQL belum punya tes permanen. | B1 | Terbuka, Low |
+| N-04 | Atomisitas, redaksi audit dan predikat SQL belum punya tes permanen. | B1 | Tes Postgres permanen tersedia dan masuk checklist rilis |
 | N-05 | Detail audit grup, redaksi fail-open untuk entitas baru, edge `report_all` tanpa view. | C1 | Info |
 
-Self-grant capability oleh admin biasa lewat `updateUserAccess` menunggu keputusan Product Owner. [Review A2](execution/A2_REVIEW.md)
+Self-grant capability oleh admin biasa lewat `updateUserAccess` diterima Product Owner (A2-D1, [Decision Log](DECISION_LOG.md)). [Review A2](execution/A2_REVIEW.md)
+
+## Disposisi temuan review B1
+
+| Finding | Ringkasan | Status |
+| --- | --- | --- |
+| B-01 | Gate katalog belum mencatat selisih SQL terhadap `schema.ts` (23 CHECK, 6 urutan indeks, beda nama). | Prosedur memakai katalog hasil replay dan mencatat selisih. Verifikasi target masih terbuka. |
+| B-02 | Tes Postgres dilewati tanpa variabel fixture. | Checklist rilis mensyaratkan 11 lulus dan 0 dilewati. |
+| B-03 | `report_all` dan rollback update konfigurasi belum diuji di Postgres. | Dua tes Postgres ditambahkan. |
+| B-04 | Query ledger membatalkan pemeriksaan FK bila tabel ledger belum ada. | Query katalog dan ledger memakai blok terpisah. |
+
+[Review B1](execution/B1_REVIEW.md)

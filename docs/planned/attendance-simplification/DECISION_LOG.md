@@ -32,6 +32,15 @@ Disetujui Product Owner pada 11 Desember 2026, menindaklanjuti temuan R-02 dan R
 | R-02 | Wajib View + Export. Ekspor Honorarium membutuhkan capability baca sesuai scope laporan dan capability export yang sesuai. |
 | R-03 | Pertahankan akses terbatas. `jadwal_ujian:view` tetap dapat membaca batch Honorarium untuk kebutuhan operasional, tetapi tidak otomatis memperoleh akses rekap finance atau ekspor. |
 
+## Keputusan pasca review A2
+
+Disetujui Product Owner pada 11 Desember 2026, menindaklanjuti [review A2](execution/A2_REVIEW.md).
+
+| ID | Kontrak |
+| --- | --- |
+| A2-D1 | Perilaku existing diterima: admin biasa dengan `users:manage` tetap dapat memberi grant `absensi:report_all`, `absensi:location_detail` dan `absensi:manage`, termasuk kepada akunnya sendiri. Perubahan tetap tercatat di audit `UPDATE_USER_ACCESS`. |
+| A2-D2 | B1 dibuka. Operasi database, perubahan grant persisten, deployment dan konfigurasi production tetap memerlukan persetujuan lingkungan terpisah. |
+
 ## Rekonsiliasi
 
 **Rekonsiliasi teknis** memakai kolom nullable existing sebagai pilihan awal, satu resolver, snapshot split, correction pending dengan approver nullable, geocoding sesudah commit dan scheduler on-demand sebagai kandidat. [Final Architecture](FINAL_ARCHITECTURE.md) · [Matriks review](REVIEW_RESOLUTION_MATRIX.md)
