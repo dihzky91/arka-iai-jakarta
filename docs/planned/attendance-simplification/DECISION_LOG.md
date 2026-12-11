@@ -41,6 +41,15 @@ Disetujui Product Owner pada 11 Desember 2026, menindaklanjuti [review A2](execu
 | A2-D1 | Perilaku existing diterima: admin biasa dengan `users:manage` tetap dapat memberi grant `absensi:report_all`, `absensi:location_detail` dan `absensi:manage`, termasuk kepada akunnya sendiri. Perubahan tetap tercatat di audit `UPDATE_USER_ACCESS`. |
 | A2-D2 | B1 dibuka. Operasi database, perubahan grant persisten, deployment dan konfigurasi production tetap memerlukan persetujuan lingkungan terpisah. |
 
+## Keputusan Product Owner untuk B1
+
+| ID | Keputusan |
+| --- | --- |
+| B1-D1 | PO memilih restore terukur untuk S-02. Salinan branch Neon menjadi bukti baseline. Latihan pemulihan memakai arsip staging sintetis ke PostgreSQL terpisah dan mencatat durasi, usia snapshot, ledger, dan katalog. Cakupan restore ke Neon, ownership, ACL, volume nyata, dan batas waktu pulih masih terbuka. |
+| B1-D2 | Latihan rollback aplikasi dua generasi ditunda sampai menjelang rilis dan wajib lulus sebelum merge ke `main`. Artefak fallback harus tetap menutup AF-06/AF-07. Merge dan deployment tertahan sampai latihan lulus dan otorisasi rilis diberikan. |
+
+[Bukti dan status B1](execution/B1_FOLLOWUP.md) · [Tracker](PROGRESS.md)
+
 ## Rekonsiliasi
 
 **Rekonsiliasi teknis** memakai kolom nullable existing sebagai pilihan awal, satu resolver, snapshot split, correction pending dengan approver nullable, geocoding sesudah commit dan scheduler on-demand sebagai kandidat. [Final Architecture](FINAL_ARCHITECTURE.md) · [Matriks review](REVIEW_RESOLUTION_MATRIX.md)

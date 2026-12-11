@@ -53,3 +53,23 @@ Product Owner menyetujui kebijakan R-02 (View + Export wajib) dan R-03 (`jadwal_
 
 - **M1 — Cuti Cross-Year Configuration Fix** (R-01 dan R-04).
 - **M2 — Honorarium Access Hardening** (R-02 dan R-03).
+
+## Persiapan penutupan gate B1 — 11 Desember 2026
+
+Tindak lanjut B-01–B-04 pada commit `f4a2d85` memenuhi kriteria dokumen dan tes berdasarkan diff dan bukti review lokal. Pemetaan offline mengonfirmasi `DATABASE_URL` lokal berbentuk endpoint Neon pooled dengan nama database yang cocok dengan catatan Development. Identitas project/branch, isolasi Development, binding Preview/Production dan target staging masih menunggu konfirmasi PO. Prosedur inventory read-only, pembanding katalog dari replay SQL, rehearsal dan pengukuran CU tersedia untuk tahap setelah approval. Gate B1 dan rilis tetap terbuka. [Follow-up B1](execution/B1_FOLLOWUP.md)
+
+Inventaris read-only staging disetujui PO dan selesai pada `arka-pengembangan` / `neondb` (PostgreSQL 18.7). Terdapat 0 tabel di `public`; ledger dan FK Cuti belum ada. Gate menunggu persetujuan bootstrap baseline sintetis dan penetapan target restore terpisah. Binding Preview dan Production serta inventaris live masih terbuka. [Bukti staging](execution/B1_FOLLOWUP.md#inventaris-read-only-staging--11-desember-2026)
+
+Bootstrap baseline staging disetujui PO dan selesai pada `arka-pengembangan` / `neondb`. Verifikasi read-only membuktikan 143 tabel, satu akun sintetis nonaktif, serta FK Cuti tervalidasi. Gate menunggu target restore dan persetujuan rehearsal expand staging. [Bukti bootstrap](execution/B1_FOLLOWUP.md#bootstrap-baseline-staging--11-desember-2026)
+
+Rehearsal salinan baseline Neon dan expand staging 0084–0089 lulus. Branch restore cocok pada 3.351 entri katalog dan satu fixture, rollback 0086 serta penerapan ulang lulus, dan koneksi baru memverifikasi enam checksum serta empat rollout `off`. Smoke dan rollback aplikasi dua generasi, pengukuran CU, inventaris live, serta gate target production masih terbuka. [Hasil rehearsal](execution/B1_FOLLOWUP.md#rehearsal-restore-dan-expand-staging--11-desember-2026)
+
+Review Claude atas rehearsal: expand staging PASS WITH NOTES, bukti restore parsial (salinan branch). Temuan S-01–S-05 tercatat, tanpa Critical atau High. Gate B1 tetap terbuka dan production NOT READY. [Review rehearsal](execution/B1_REVIEW.md#review-rehearsal-restore-dan-expand-staging--11-desember-2026)
+
+Tindak lanjut review staging S-01–S-05 menambahkan runner tanpa credential, replay independen PostgreSQL 18 (0 selisih katalog), restore arsip sintetis terukur dari Neon ke loopback, peta beda baseline historis dan status approval terkini. Node 24.13.0 lulus 592/69, termasuk B1 11/11. Smoke Neon pooled membuktikan producer bersama dan concurrency konfigurasi pada fixture terbatas. Workflow modul/UI lengkap, fallback aman dua generasi, delta CU-hour, dan gate live masih terbuka. [Bukti review ulang](execution/B1_FOLLOWUP.md#tindak-lanjut-s-01s-05--bukti-untuk-review-ulang)
+
+Review ulang Claude: S-02–S-05 ditutup, S-01 ditutup dengan catatan. Catatan baru S-06 (rollback 0086 belum ada di runner) dan S-07 (build belum tercatat), keduanya Low. Gate B1 tetap terbuka dan production NOT READY. [Review ulang](execution/B1_REVIEW.md#review-ulang-tindak-lanjut-s-01s-05--11-desember-2026)
+
+S-06 rollback/retry 0086 di loopback PostgreSQL 18 dan S-07 build Node 24 dengan binding aman lulus. Bukti katalog disalin sebelum build. Smoke enam workflow kandidat pada Neon pooled dan kompatibilitas terbatas kode main lama pada schema expand lulus. B1-D1 mencatat pilihan restore terukur. B1-D2 menunda rollback aplikasi dua generasi sampai menjelang rilis dan menjadikannya gate wajib sebelum merge ke main atau deployment. B1 dan gate live tetap terbuka. [Bukti S-06/S-07](execution/B1_FOLLOWUP.md#tindak-lanjut-s-06-s-07-dan-workflow--bukti-review-ulang) · [Keputusan B1](DECISION_LOG.md#keputusan-product-owner-untuk-b1)
+
+Review Claude: S-06 dan S-07 ditutup, smoke workflow dan kompatibilitas terbatas diterima. Sisa B1: verifikasi live, inventaris grant dan konsumen, delta CU-hour, review akhir. Rollback dua generasi wajib sebelum merge (B1-D2). Production NOT READY. [Review](execution/B1_REVIEW.md#review-ulang-s-06-s-07-dan-workflow--11-desember-2026)
