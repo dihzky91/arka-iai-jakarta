@@ -26,6 +26,7 @@ import {
   ensureAttendanceDaySnapshot,
   resolveAttendanceSchedule,
 } from "@/server/lib/attendance-schedule";
+import { markAttendanceReminderScopeDirty } from "@/server/lib/attendance-reminders";
 import {
   buildCorrectionNotificationKey,
   computeAttendanceCorrectionRequestHash,
@@ -732,6 +733,14 @@ export async function decideAttendanceCorrection(input: unknown) {
         },
         tx,
       );
+
+      // F4.1: overlay koreksi approved langsung memengaruhi eligibility reminder.
+      await markAttendanceReminderScopeDirty(tx, {
+        workDates: [request.workDate],
+        userId: request.userId,
+        reason: "correction_approved",
+        now,
+      });
 
       return { ok: true as const, state: "disetujui" };
     }

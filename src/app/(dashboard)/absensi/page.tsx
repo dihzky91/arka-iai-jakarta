@@ -9,11 +9,16 @@ export const metadata: Metadata = {
   title: "Absensi Karyawan | ARKA",
 };
 
-export default async function Page() {
-  const [session, access, clockStatus] = await Promise.all([
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string }>;
+}) {
+  const [session, access, clockStatus, params] = await Promise.all([
     requireSession(),
     getAttendanceAccess(),
     getTodayClockStatus(),
+    searchParams,
   ]);
 
   const [canRequestCorrection, canApproveCorrection, canManageCorrection] =
@@ -37,6 +42,7 @@ export default async function Page() {
       <AbsensiManager
         currentUserId={session.user.id}
         initialClockStatus={clockStatus}
+        initialWorkDate={params.date ?? null}
         canManageConfig={Boolean(access?.canManageLegacyAbsensiConfig)}
         canManageAttendanceGroups={Boolean(access?.canManageAttendanceGroups)}
         canViewAllReport={Boolean(access?.canViewAllAttendanceReport)}

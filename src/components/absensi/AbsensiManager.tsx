@@ -37,6 +37,11 @@ import {
   listEffectiveAttendance,
   type EffectiveAttendanceListResponse,
 } from "@/server/actions/absensi";
+import {
+  getMonthIndexForWorkDate,
+  normalizeWorkDate,
+  pickVisibleFocusTarget,
+} from "@/lib/absensi-focus";
 
 const SCHEDULE_STATE_LABELS: Record<string, string> = {
   scheduled: "Terjadwal",
@@ -66,15 +71,23 @@ function formatWibTime(iso: string | null): string {
   }).format(new Date(iso));
 }
 
+/** Validasi `YYYY-MM-DD` sebagai tanggal kalender nyata. */
+function getFocusedMonth(workDate: string | null | undefined): Date {
+  const info = workDate ? getMonthIndexForWorkDate(workDate) : null;
+  return info ? new Date(info.year, info.monthIndex, 1) : new Date();
+}
+
 function EffectiveAttendancePanel({
   canViewAllReport,
   refreshKey,
+  focusedWorkDate,
 }: {
   canViewAllReport: boolean;
   refreshKey: number;
+  focusedWorkDate?: string | null;
 }) {
   const [scope, setScope] = useState<"mine" | "all">("mine");
-  const [month, setMonth] = useState(() => new Date());
+  const [month, setMonth] = useState(() => getFocusedMonth(focusedWorkDate));
   const [page, setPage] = useState(1);
   const [data, setData] = useState<EffectiveAttendanceListResponse | null>(
     null,
@@ -135,6 +148,30 @@ function EffectiveAttendancePanel({
   useEffect(() => {
     void loadData();
   }, [loadData, refreshKey]);
+
+  // F4.2-REV-03: target tanggal bisa berubah dalam bulan yang sama; pindahkan
+  // bulan/halaman ke tanggal tujuan dan gulirkan baris yang difokuskan.
+  useEffect(() => {
+    if (!focusedWorkDate) return;
+    const info = getMonthIndexForWorkDate(focusedWorkDate);
+    if (!info) return;
+    setMonth((prev) =>
+      prev.getFullYear() === info.year && prev.getMonth() === info.monthIndex
+        ? prev
+        : new Date(info.year, info.monthIndex, 1),
+    );
+    setPage(1);
+  }, [focusedWorkDate]);
+
+  useEffect(() => {
+    if (!focusedWorkDate || loading) return;
+    const selector = `[data-focused-work-date="${focusedWorkDate}"]`;
+    const elements = Array.from(
+      document.querySelectorAll<HTMLElement>(selector),
+    );
+    const target = pickVisibleFocusTarget(elements);
+    target?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [focusedWorkDate, data, loading]);
 
   return (
     <div className="space-y-4">
@@ -241,69 +278,79 @@ function EffectiveAttendancePanel({
 
           {/* Mobile cards */}
           <div className="space-y-2.5 md:hidden">
-            {data.rows.map((row) => (
-              <div
-                key={`${row.userId}-${row.workDate}`}
-                className="space-y-2 rounded-xl border border-border/60 bg-card p-3.5 shadow-xs"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium">{row.namaUser}</p>
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      {row.workDate} ·{" "}
-                      {row.schedule.shiftName ??
-                        SCHEDULE_STATE_LABELS[row.schedule.state] ??
-                        row.schedule.state}
+            {data.rows.map((row) => {
+              const isFocused = row.workDate === focusedWorkDate;
+              return (
+                <div
+                  key={`${row.userId}-${row.workDate}`}
+                  data-focused-work-date={
+                    isFocused ? row.workDate : undefined
+                  }
+                  className={`space-y-2 rounded-xl border bg-card p-3.5 shadow-xs ${
+                    isFocused
+                      ? "border-primary ring-2 ring-primary/50"
+                      : "border-border/60"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-medium">{row.namaUser}</p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {row.workDate} ·{" "}
+                        {row.schedule.shiftName ??
+                          SCHEDULE_STATE_LABELS[row.schedule.state] ??
+                          row.schedule.state}
+                      </p>
+                    </div>
+                    <Badge variant={row.status ? "default" : "secondary"}>
+                      {row.status
+                        ? (STATUS_LABELS[row.status] ?? row.status)
+                        : (SCHEDULE_STATE_LABELS[row.schedule.state] ?? "—")}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 px-2.5 py-2 text-xs">
+                    <div>
+                      <span className="block text-muted-foreground">
+                        Masuk{" "}
+                        {row.checkIn.source
+                          ? `(${row.checkIn.source === "arka" ? "ARKA" : "Manual"})`
+                          : ""}
+                      </span>
+                      <span className="font-semibold tabular-nums">
+                        {formatWibTime(row.checkIn.at)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="block text-muted-foreground">
+                        Pulang{" "}
+                        {row.checkOut.source
+                          ? `(${row.checkOut.source === "arka" ? "ARKA" : "Manual"})`
+                          : ""}
+                      </span>
+                      <span className="font-semibold tabular-nums">
+                        {formatWibTime(row.checkOut.at)}
+                      </span>
+                    </div>
+                  </div>
+                  {row.conflictReason && (
+                    <p className="flex items-center gap-1 text-xs text-amber-600">
+                      <AlertTriangle className="h-3.5 w-3.5" />
+                      Konflik: {row.conflictReason}
                     </p>
-                  </div>
-                  <Badge variant={row.status ? "default" : "secondary"}>
-                    {row.status
-                      ? (STATUS_LABELS[row.status] ?? row.status)
-                      : (SCHEDULE_STATE_LABELS[row.schedule.state] ?? "—")}
-                  </Badge>
+                  )}
+                  {effectiveScope === "mine" && (
+                    <Button asChild size="sm" variant="outline" className="w-full">
+                      <Link
+                        href={`/absensi/koreksi/baru?date=${row.workDate}`}
+                      >
+                        <CalendarClock className="mr-1.5 h-3.5 w-3.5" />
+                        Ajukan Koreksi
+                      </Link>
+                    </Button>
+                  )}
                 </div>
-                <div className="grid grid-cols-2 gap-2 rounded-lg bg-muted/40 px-2.5 py-2 text-xs">
-                  <div>
-                    <span className="block text-muted-foreground">
-                      Masuk{" "}
-                      {row.checkIn.source
-                        ? `(${row.checkIn.source === "arka" ? "ARKA" : "Manual"})`
-                        : ""}
-                    </span>
-                    <span className="font-semibold tabular-nums">
-                      {formatWibTime(row.checkIn.at)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="block text-muted-foreground">
-                      Pulang{" "}
-                      {row.checkOut.source
-                        ? `(${row.checkOut.source === "arka" ? "ARKA" : "Manual"})`
-                        : ""}
-                    </span>
-                    <span className="font-semibold tabular-nums">
-                      {formatWibTime(row.checkOut.at)}
-                    </span>
-                  </div>
-                </div>
-                {row.conflictReason && (
-                  <p className="flex items-center gap-1 text-xs text-amber-600">
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    Konflik: {row.conflictReason}
-                  </p>
-                )}
-                {effectiveScope === "mine" && (
-                  <Button asChild size="sm" variant="outline" className="w-full">
-                    <Link
-                      href={`/absensi/koreksi/baru?date=${row.workDate}`}
-                    >
-                      <CalendarClock className="mr-1.5 h-3.5 w-3.5" />
-                      Ajukan Koreksi
-                    </Link>
-                  </Button>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Desktop table */}
@@ -322,8 +369,18 @@ function EffectiveAttendancePanel({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {data.rows.map((row) => (
-                  <TableRow key={`${row.userId}-${row.workDate}`}>
+                {data.rows.map((row) => {
+                  const isFocused = row.workDate === focusedWorkDate;
+                  return (
+                    <TableRow
+                      key={`${row.userId}-${row.workDate}`}
+                      data-focused-work-date={
+                        isFocused ? row.workDate : undefined
+                      }
+                      className={
+                        isFocused ? "bg-primary/5 ring-1 ring-primary/50" : undefined
+                      }
+                    >
                     <TableCell className="whitespace-nowrap tabular-nums">
                       {row.workDate}
                     </TableCell>
@@ -392,7 +449,8 @@ function EffectiveAttendancePanel({
                       )}
                     </TableCell>
                   </TableRow>
-                ))}
+                  );
+                })}
               </TableBody>
             </Table>
           </div>
@@ -433,6 +491,7 @@ function EffectiveAttendancePanel({
 export function AbsensiManager({
   currentUserId: _currentUserId,
   initialClockStatus,
+  initialWorkDate,
   canManageConfig = false,
   canManageAttendanceGroups = false,
   canViewAllReport = false,
@@ -442,6 +501,7 @@ export function AbsensiManager({
 }: {
   currentUserId: string;
   initialClockStatus: TodayClockStatus | null;
+  initialWorkDate?: string | null;
   canManageConfig?: boolean;
   canManageAttendanceGroups?: boolean;
   canViewAllReport?: boolean;
@@ -450,6 +510,18 @@ export function AbsensiManager({
   canManageCorrection?: boolean;
 }) {
   const [refreshKey, setRefreshKey] = useState(0);
+  const [focusedWorkDate, setFocusedWorkDate] = useState<string | null>(() =>
+    normalizeWorkDate(initialWorkDate),
+  );
+  const [activeTab, setActiveTab] = useState("effective");
+
+  useEffect(() => {
+    const normalized = normalizeWorkDate(initialWorkDate);
+    setFocusedWorkDate(normalized);
+    // F4.2-REV-03: perubahan URL dengan work date membuka tab Rekap agar baris
+    // tujuan benar-benar dirender, meski pengguna sedang di tab lain.
+    if (normalized) setActiveTab("effective");
+  }, [initialWorkDate]);
 
   return (
     <div className="space-y-4">
@@ -498,7 +570,7 @@ export function AbsensiManager({
         </div>
       )}
 
-      <Tabs defaultValue="effective">
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList className="flex h-auto flex-wrap justify-start gap-1">
           <TabsTrigger value="effective">
             <UserCheck className="mr-2 h-4 w-4" />
@@ -522,6 +594,7 @@ export function AbsensiManager({
           <EffectiveAttendancePanel
             canViewAllReport={canViewAllReport}
             refreshKey={refreshKey}
+            focusedWorkDate={focusedWorkDate}
           />
         </TabsContent>
 

@@ -16,6 +16,7 @@ import { getKonfigurasiCutiInternal } from "@/server/lib/saldo-cuti";
 import { requireAnyCapability, requirePermission, requireSession } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
 import { recordHolidaySourceHistory } from "@/server/lib/attendance-holidays";
+import { markAttendanceReminderScopeDirty } from "@/server/lib/attendance-reminders";
 import {
   konfigurasiCutiSchema,
   generateSaldoSchema,
@@ -700,6 +701,12 @@ export async function createCutiBersama(input: unknown) {
       tx,
     );
 
+    // F4.1-REV-04: cuti bersama baru mengubah eligibility reminder tanggal ini.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: [tanggal],
+      reason: "shared_holiday_upserted",
+    });
+
     await writeAuditLog(
       {
         userId: session.user.id,
@@ -771,6 +778,12 @@ export async function deleteCutiBersama(id: number) {
       ],
       tx,
     );
+
+    // F4.1-REV-04: tanggal yang kembali menjadi hari kerja perlu dibangun ulang.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: [record.tanggal],
+      reason: "shared_holiday_deleted",
+    });
 
     await writeAuditLog(
       {

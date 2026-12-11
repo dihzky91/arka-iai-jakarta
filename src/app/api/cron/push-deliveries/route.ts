@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { processPushDeliveries } from "@/server/lib/push-delivery";
+import { evaluateAttendanceReminderPushGuard } from "@/server/lib/attendance-reminders";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +14,12 @@ export async function GET(request: Request) {
   }
 
   try {
-    const metrics = await processPushDeliveries();
+    const metrics = await processPushDeliveries({
+      preSendGuard: async (context) => {
+        if (context.type !== "absensi_reminder") return { allow: true };
+        return evaluateAttendanceReminderPushGuard({ eventId: context.eventId });
+      },
+    });
     console.info("[cron/push-deliveries] batch completed", metrics);
     return NextResponse.json({ ok: true, metrics }, { status: 200 });
   } catch (error) {

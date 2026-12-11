@@ -36,7 +36,7 @@ import {
   doShiftIntervalsOverlap,
   normalizeTimeToHHmm,
 } from "@/lib/absensi-utils";
-import { addDaysToIsoDate } from "@/lib/utils";
+import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
 import {
   acquireAttendanceDayLock,
   findOverlappingMembership,
@@ -45,6 +45,10 @@ import {
   validateFutureEffectiveDate,
   validateShiftWindowNotOpen,
 } from "@/server/lib/attendance-schedule";
+import {
+  ATTENDANCE_REMINDER_HORIZON_DAYS,
+  markAttendanceReminderScopeDirty,
+} from "@/server/lib/attendance-reminders";
 import {
   archiveAttendanceLocationSchema,
   archiveAttendanceShiftSchema,
@@ -68,6 +72,22 @@ function revalidateAttendancePaths() {
   revalidatePath("/absensi/kelola");
   revalidatePath("/dashboard");
   revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+}
+
+/**
+ * Tanggal horizon reminder mulai `startIso` (dipangkas ke hari ini..horizon).
+ * Dipakai untuk menandai cakupan terdampak mutasi jadwal ke rebuild batch.
+ */
+function horizonDatesFrom(startIso: string, now = new Date()): string[] {
+  const today = getTodayIsoInJakarta(now);
+  const horizonEnd = addDaysToIsoDate(today, ATTENDANCE_REMINDER_HORIZON_DAYS);
+  let cursor = startIso > today ? startIso : today;
+  const dates: string[] = [];
+  while (cursor <= horizonEnd && dates.length <= ATTENDANCE_REMINDER_HORIZON_DAYS + 1) {
+    dates.push(cursor);
+    cursor = addDaysToIsoDate(cursor, 1);
+  }
+  return dates;
 }
 
 /**
@@ -1197,6 +1217,13 @@ export async function publishAttendanceGroupVersion(input: unknown) {
       tx,
     );
 
+    // F4.1: tandai horizon terdampak untuk rebuild reminder (transaksi sama).
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: horizonDatesFrom(ver.effectiveFrom, postLockNow),
+      reason: "group_version_published",
+      now: postLockNow,
+    });
+
     return { ok: true as const, versionId: ver.id };
   });
 
@@ -1367,6 +1394,14 @@ export async function assignAttendanceGroupMembership(input: unknown) {
       tx,
     );
 
+    // F4.1: keanggotaan baru mengubah eligibility reminder sejak `effectiveFrom`.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: horizonDatesFrom(effectiveFrom, postLockNow),
+      userId,
+      reason: "membership_assigned",
+      now: postLockNow,
+    });
+
     return { ok: true as const, membershipId };
   });
 
@@ -1503,6 +1538,14 @@ export async function endAttendanceGroupMembership(input: unknown) {
       },
       tx,
     );
+
+    // F4.1: pengakhiran keanggotaan mengubah eligibility sejak `effectiveTo`.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: horizonDatesFrom(effectiveTo, postLockNow),
+      userId: membership.userId,
+      reason: "membership_ended",
+      now: postLockNow,
+    });
 
     return { ok: true as const };
   });
@@ -1692,6 +1735,22 @@ export async function saveAttendanceRosterDraft(input: unknown) {
       },
       tx,
     );
+
+    // F4.1: draft roster dapat mengubah jadwal efektif tanggal terkait.
+    const rosterDirtyByUser = new Map<string, string[]>();
+    for (const entry of entries) {
+      const list = rosterDirtyByUser.get(entry.userId) ?? [];
+      list.push(entry.workDate);
+      rosterDirtyByUser.set(entry.userId, list);
+    }
+    for (const [dirtyUserId, workDates] of rosterDirtyByUser) {
+      await markAttendanceReminderScopeDirty(tx, {
+        workDates,
+        userId: dirtyUserId,
+        reason: "roster_draft_saved",
+        now: postLockNow,
+      });
+    }
 
     return { ok: true as const, savedCount: entries.length };
   });
@@ -2006,6 +2065,22 @@ export async function publishAttendanceRoster(input: unknown) {
       tx,
     );
 
+    // F4.1: roster terbit mengubah jadwal efektif tanggal terkait.
+    const publishedDirtyByUser = new Map<string, string[]>();
+    for (const draft of drafts) {
+      const list = publishedDirtyByUser.get(draft.userId) ?? [];
+      list.push(draft.workDate);
+      publishedDirtyByUser.set(draft.userId, list);
+    }
+    for (const [dirtyUserId, workDates] of publishedDirtyByUser) {
+      await markAttendanceReminderScopeDirty(tx, {
+        workDates,
+        userId: dirtyUserId,
+        reason: "roster_published",
+        now: postLockNow,
+      });
+    }
+
     return {
       ok: true as const,
       publishedCount: drafts.length,
@@ -2182,6 +2257,13 @@ export async function upsertAttendanceGroupHoliday(input: unknown) {
       tx,
     );
 
+    // F4.1: libur/override grup mengubah eligibility seluruh anggota pada tanggal tersebut.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: [workDate],
+      reason: "group_holiday_upserted",
+      now: postLockNow,
+    });
+
     return { ok: true as const };
   });
 
@@ -2283,6 +2365,13 @@ export async function deleteAttendanceGroupHoliday(input: unknown) {
       },
       tx,
     );
+
+    // F4.1: penghapusan libur/override mengubah eligibility pada tanggal tersebut.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: [workDate],
+      reason: "group_holiday_deleted",
+      now: postLockNow,
+    });
 
     return { ok: true as const };
   });

@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
+import { addDaysToIsoDate } from "@/lib/utils";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Card,
@@ -72,6 +73,7 @@ import {
   createAttendanceShift,
   createAttendanceShiftVersion,
   deleteAttendanceGroupHoliday,
+  endAttendanceGroupMembership,
   listAttendanceGroups,
   listAttendanceHolidayOverview,
   listAttendanceLocations,
@@ -218,6 +220,10 @@ export function AttendanceManagement({
 
   // Membership form
   const [memberUserId, setMemberUserId] = useState(eligibleUsers[0]?.id ?? "");
+  const [endingMembership, setEndingMembership] = useState<
+    { id: string; userName: string; minimumDate: string } | null
+  >(null);
+  const [membershipEndDate, setMembershipEndDate] = useState("");
   const [memberEffectiveFrom, setMemberEffectiveFrom] =
     useState(defaultEffectiveFrom);
 
@@ -442,6 +448,29 @@ export function AttendanceManagement({
       }
       toast.success("Anggota grup berhasil dijadwalkan.");
       refreshAll();
+    });
+  };
+
+  const handleEndMembership = () => {
+    if (!endingMembership || membershipEndDate < endingMembership.minimumDate) {
+      return;
+    }
+    startTransition(async () => {
+      try {
+        const res = await endAttendanceGroupMembership({
+          membershipId: endingMembership.id,
+          effectiveTo: membershipEndDate,
+        });
+        if (!res.ok) {
+          toast.error(res.error);
+          return;
+        }
+        toast.success("Tanggal akhir keanggotaan berhasil disimpan.");
+        setEndingMembership(null);
+        refreshAll();
+      } catch {
+        toast.error("Gagal menyimpan perubahan keanggotaan.");
+      }
     });
   };
 
@@ -1250,7 +1279,7 @@ export function AttendanceManagement({
                             {selectedGroup.memberships.map((m) => (
                               <div
                                 key={m.id}
-                                className="flex items-center justify-between rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs"
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs"
                               >
                                 <span className="font-medium">
                                   {m.userName}
@@ -1259,6 +1288,31 @@ export function AttendanceManagement({
                                   {m.effectiveFrom} →{" "}
                                   {m.effectiveTo ?? "Seterusnya"}
                                 </span>
+                                {!m.effectiveTo && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isPending}
+                                    onClick={() => {
+                                      const nextDate = addDaysToIsoDate(
+                                        m.effectiveFrom,
+                                        1,
+                                      );
+                                      const minimumDate =
+                                        nextDate > defaultEffectiveFrom
+                                          ? nextDate
+                                          : defaultEffectiveFrom;
+                                      setMembershipEndDate(minimumDate);
+                                      setEndingMembership({
+                                        id: m.id,
+                                        userName: m.userName,
+                                        minimumDate,
+                                      });
+                                    }}
+                                  >
+                                    Akhiri Keanggotaan
+                                  </Button>
+                                )}
                               </div>
                             ))}
                           </div>
@@ -1885,6 +1939,56 @@ export function AttendanceManagement({
               Buat Grup
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(endingMembership)}
+        onOpenChange={(open) => {
+          if (!open && !isPending) setEndingMembership(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Akhiri Keanggotaan</DialogTitle>
+            <DialogDescription>
+              {endingMembership?.userName} keluar dari grup mulai tanggal yang
+              dipilih. Riwayat keanggotaan tetap tersimpan.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              handleEndMembership();
+            }}
+          >
+            <div className="space-y-1.5">
+              <Label htmlFor="membership-end-date">Tanggal akhir efektif</Label>
+              <Input
+                id="membership-end-date"
+                type="date"
+                min={endingMembership?.minimumDate}
+                value={membershipEndDate}
+                onChange={(event) => setMembershipEndDate(event.target.value)}
+                disabled={isPending}
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={isPending}
+                onClick={() => setEndingMembership(null)}
+              >
+                Batal
+              </Button>
+              <Button type="submit" disabled={isPending}>
+                Akhiri Keanggotaan
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 

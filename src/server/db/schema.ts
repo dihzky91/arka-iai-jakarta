@@ -669,6 +669,7 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "cuti_status",
   "absensi_correction_requested",
   "absensi_correction_status",
+  "absensi_reminder",
   "system",
 ]);
 
@@ -889,6 +890,9 @@ export const notificationPreferences = pgTable("notification_preferences", {
     .default(true)
     .notNull(),
   inAppAbsensiCorrectionStatus: boolean("in_app_absensi_correction_status")
+    .default(true)
+    .notNull(),
+  inAppAbsensiReminder: boolean("in_app_absensi_reminder")
     .default(true)
     .notNull(),
   inAppSystem: boolean("in_app_system").default(true).notNull(),
@@ -3677,6 +3681,110 @@ export type AttendanceCorrectionEvent =
   typeof attendanceCorrectionEvents.$inferSelect;
 export type AttendanceCorrectionEffective =
   typeof attendanceCorrectionEffective.$inferSelect;
+
+// ─── ATTENDANCE REMINDER (F4) ────────────────────────────────────────────────
+
+/**
+ * Ledger job reminder absensi per `(userId, workDate, stage)`.
+ * Stage: `in_before`, `in_followup`, `out_after`, `out_followup`.
+ * State: `pending`, `leased`, `emitted`, `suppressed`, `expired`.
+ * Unik per `(user_id, work_date, stage)`; job terminal tidak dibuka kembali.
+ */
+export const attendanceReminderJobs = pgTable(
+  "attendance_reminder_jobs",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workDate: date("work_date").notNull(),
+    stage: varchar("stage", { length: 20 }).notNull(),
+    snapshotId: text("snapshot_id").references(
+      () => attendanceDaySnapshots.id,
+      { onDelete: "set null" },
+    ),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    state: varchar("state", { length: 16 }).notNull().default("pending"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    claimToken: text("claim_token"),
+    lastReason: varchar("last_reason", { length: 64 }),
+    eventId: text("event_id").references(() => notificationEvents.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("attendance_reminder_jobs_user_date_stage_uidx").on(
+      t.userId,
+      t.workDate,
+      t.stage,
+    ),
+    index("attendance_reminder_jobs_due_idx")
+      .on(t.dueAt, t.id)
+      .where(sql`${t.state} = 'pending'`),
+    index("attendance_reminder_jobs_lease_idx")
+      .on(t.leaseUntil)
+      .where(sql`${t.state} = 'leased'`),
+    index("attendance_reminder_jobs_date_user_idx").on(t.workDate, t.userId),
+    check("attendance_reminder_jobs_expiry_chk", sql`${t.expiresAt} > ${t.dueAt}`),
+    check(
+      "attendance_reminder_jobs_state_chk",
+      sql`${t.state} IN ('pending','leased','emitted','suppressed','expired')`,
+    ),
+    check(
+      "attendance_reminder_jobs_stage_chk",
+      sql`${t.stage} IN ('in_before','in_followup','out_after','out_followup')`,
+    ),
+  ],
+);
+
+/**
+ * Watermark/cursor rekonsiliasi proyeksi horizon reminder (batch periodik).
+ */
+export const attendanceReminderReconciliation = pgTable(
+  "attendance_reminder_reconciliation",
+  {
+    jobKey: text("job_key").primaryKey(),
+    cursor: text("cursor"),
+    watermark: timestamp("watermark", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+);
+
+/**
+ * Penanda tanggal/user terdampak yang dibangun ulang secara batch.
+ * `user_id` null berarti seluruh anggota grup pada tanggal tersebut.
+ * Baris penanda dikonsumsi dan dihapus oleh proses rebuild.
+ */
+export const attendanceReminderDirtyDates = pgTable(
+  "attendance_reminder_dirty_dates",
+  {
+    id: text("id").primaryKey(),
+    workDate: date("work_date").notNull(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    reason: varchar("reason", { length: 64 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("attendance_reminder_dirty_dates_date_idx").on(t.workDate, t.userId),
+  ],
+);
+
+export type AttendanceReminderJob = typeof attendanceReminderJobs.$inferSelect;
+export type AttendanceReminderReconciliation =
+  typeof attendanceReminderReconciliation.$inferSelect;
+export type AttendanceReminderDirtyDate =
+  typeof attendanceReminderDirtyDates.$inferSelect;
 
 // â”€â”€â”€ PENGAJUAN LEMBUR (OVERTIME) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 

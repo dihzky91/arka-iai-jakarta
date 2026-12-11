@@ -87,6 +87,10 @@ function resolveInAppAndEmail(
       inApp: pref.inAppAbsensiCorrectionStatus,
       email: false,
     },
+    absensi_reminder: {
+      inApp: pref.inAppAbsensiReminder,
+      email: false,
+    },
     system: {
       inApp: pref.inAppSystem,
       email: pref.emailSystem,

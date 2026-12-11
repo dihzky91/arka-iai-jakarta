@@ -138,6 +138,12 @@ const NOTIFICATION_TYPE_ITEMS: Array<{
     inAppField: "inAppAbsensiCorrectionStatus",
   },
   {
+    key: "absensi_reminder",
+    label: "Pengingat Absensi",
+    description: "Pengingat masuk dan pulang sesuai jadwal shift Anda.",
+    inAppField: "inAppAbsensiReminder",
+  },
+  {
     key: "system",
     label: "Sistem",
     description: "Notifikasi operasional umum, pengumuman, chat, dan jadwal.",
@@ -213,6 +219,7 @@ export function NotifikasiPreferencesCard({ initial, initialPush }: Props) {
         inAppCutiStatus: state.inAppCutiStatus,
         inAppAbsensiCorrectionRequested: state.inAppAbsensiCorrectionRequested,
         inAppAbsensiCorrectionStatus: state.inAppAbsensiCorrectionStatus,
+        inAppAbsensiReminder: state.inAppAbsensiReminder,
         inAppSystem: state.inAppSystem,
         emailDisposisiBaru: state.emailDisposisiBaru,
         emailDisposisiDeadline: state.emailDisposisiDeadline,

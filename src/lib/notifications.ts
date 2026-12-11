@@ -18,6 +18,7 @@ export const NOTIFICATION_TYPES = [
   "cuti_status",
   "absensi_correction_requested",
   "absensi_correction_status",
+  "absensi_reminder",
   "system",
 ] as const satisfies readonly NotificationType[];
 
@@ -238,6 +239,14 @@ export const NOTIFICATION_META: Record<NotificationType, NotificationMeta> = {
     badgeLabel: "Status Koreksi",
     ctaLabel: "Lihat Koreksi",
   },
+  absensi_reminder: {
+    category: "kepegawaian",
+    categoryLabel: "Kepegawaian",
+    actionRequired: false,
+    priority: "action",
+    badgeLabel: "Pengingat Absensi",
+    ctaLabel: "Buka Absensi",
+  },
   system: {
     category: "system",
     categoryLabel: "Sistem",
@@ -307,6 +316,8 @@ export function getNotificationTargetUrl(
       return `/cuti?tab=mine&highlight=${encodeURIComponent(entitasId)}`;
     case "attendance_correction":
       return `/absensi/koreksi/${encodeURIComponent(entitasId)}`;
+    case "attendance_reminder":
+      return `/absensi?date=${encodeURIComponent(entitasId)}`;
     case "internal_chat":
       return `/chat?peer=${encodeURIComponent(entitasId)}`;
     case "tukar_jadwal":

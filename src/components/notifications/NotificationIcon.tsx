@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  AlarmClock,
   ArrowLeftRight,
   AtSign,
   Banknote,
@@ -96,6 +97,11 @@ const ICON_CONFIG: Record<NotificationType, {
     icon: CalendarOff,
     surfaceClassName: "bg-emerald-50 dark:bg-emerald-950/30",
     iconClassName: "text-emerald-600 dark:text-emerald-400",
+  },
+  absensi_reminder: {
+    icon: AlarmClock,
+    surfaceClassName: "bg-sky-50 dark:bg-sky-950/30",
+    iconClassName: "text-sky-600 dark:text-sky-400",
   },
   system: {
     icon: Settings,

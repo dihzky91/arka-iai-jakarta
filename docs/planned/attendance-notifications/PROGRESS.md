@@ -12,10 +12,94 @@
 | 3 Attendance Correction | F3.1 | Diterima (scope lokal) | Codex menutup F3.1-REV-01/REV-02 setelah memeriksa batas Server Action, guard `absensi:manage`, dan validator untuk instant yang sama. Verifikasi ulang pada Node `v24.13.0`: 440/440 Vitest, lint 0 error/12 warning existing, dan `git diff --check` lulus. Eksekusi dan verifikasi PostgreSQL untuk `0086` tetap mengikuti D-01. |
 | 3 Attendance Correction | F3.2 | Diterima (scope lokal) | Codex menutup F3.2-REV-01–04. Submit menggunakan jadwal yang sama untuk validasi, approver, dan snapshot; konflik insert membatalkan transaksi. Verifikasi ulang 473/473 Vitest (53 file) dan git diff --check lulus. Migrasi 0086/0087 dan konkurensi PostgreSQL menunggu D-01. |
 | 3 Attendance Correction | F3.3 | Diterima (scope lokal) | Review ulang Codex 2026-12-10 WIB menutup REV-05. Tanggal CTA menjadi nilai awal, hari ini WIB menjadi batas atas input, dan server tetap memvalidasi tanggal. 483/483 Vitest (56 file) dan git diff --check lulus. Penerimaan fase menunggu C-07 manual UI/browser/aksesibilitas serta verifikasi PostgreSQL dan migrasi 0086/0087 sesuai D-01. |
-| 4 Attendance Reminder | F4.1–F4.3 | Menunggu persetujuan | F1–F3, D-03/D-07, lalu bukti M-01–M-08. |
+| 4 Attendance Reminder | F4.1 | Selesai (verifikasi lokal dan migrasi Development) | REV-01–06 ditutup. Verifikasi ulang 528/528 Vitest (63 file) dan `git diff --check` lulus. D-01: `0088` diterapkan dan schema serta ledger terverifikasi di Development. Uji PostgreSQL untuk reaktivasi, snapshot, dan konkurensi dicatat pada F4.3. |
+| 4 Attendance Reminder | F4.2 | Diterima (scope lokal dan migrasi Development) | Codex menutup REV-01–03. Verifikasi ulang 547/547 Vitest (65 file) dan `git diff --check` lulus. D-01: `0089` diterapkan dan schema serta ledger terverifikasi di Development. Aktivasi scheduler mengikuti D-03. |
+| 4 Attendance Reminder | F4.3 | Dijeda setelah persiapan lokal | Dry-run dan skenario uji lokal tersedia. Uji PostgreSQL nyata, cadence dan kapasitas staging, serta uji UI/perangkat masih terbuka. Pengembangan dilanjutkan sesuai hasil review arsitektur dan proses bisnis oleh pemilik ARKA. |
+
+**Checkpoint Fase 4.3 (2026-12-11 WIB).** Pemilik ARKA menjeda pengembangan Attendance Notification pada posisi ini untuk comprehensive architecture and business process review. F4.1 dan F4.2 diterima untuk scope lokal. Migrasi `0088` dan `0089` sudah terverifikasi di Development. F4.3 memiliki dry-run dan skenario lokal, dengan uji reaktivasi, snapshot, rollback, konkurensi pada PostgreSQL nyata, cadence/kapasitas staging (M-07), serta UI dan perangkat (M-08) masih terbuka. Keputusan D-03 dan D-08 serta persetujuan lingkungan tetap berlaku.
+
+Verifikasi checkpoint pada Node `v24.13.0`: `npx tsc --noEmit --incremental false` exit 0, `npm run lint -- --no-cache` exit 0 (0 error, 12 warning existing), `npm test` dengan `DATABASE_URL` loopback exit 0 (547/547 tes, 65 file), dan `git diff --check` exit 0. Audit file tracked dan untracked mencakup 34 file kandidat. Pemeriksaan pola kredensial tidak menemukan kecocokan dan `.env.local` diabaikan oleh Git.
+
+**D-01 — Migrasi F4.2 di Development (2026-12-11 08:03 WIB).** Codex mencocokkan checksum ledger `0084`–`0088` dan dependensi schema pada koneksi Neon direct ke `arka-development` / `manajemen_surat_dev` (PostgreSQL 17.12). SQL aditif `0089_attendance_reminder_notification` dan entri `arka_feature_migrations` disimpan dalam satu transaksi menggunakan driver `pg` dengan batas tunggu lock 5 detik dan statement 30 detik. Verifikasi pasca-commit dan smoke baca lulus (exit 0): enum `absensi_reminder` tersedia, kolom `notification_preferences.in_app_absensi_reminder` bertipe boolean `NOT NULL DEFAULT true`, dan checksum ledger SHA-256 LF cocok (`b0d2973ffc7dfc8732863721fee0bdc4be56589355c5c59305a5261139ea2619`). Uji fungsional F4.3, staging, dan production tetap terbuka.
+
+**Penutupan review lokal F4.2 REV-03 (2026-12-11 WIB, working tree di atas `eac2f5a`).** Review source mengonfirmasi perubahan work date yang valid mengaktifkan tab Rekap Efektif terkontrol. Scroll memilih target dengan layout aktif. Regresi helper mencakup pemilihan baris desktop dan kartu mobile. `npm test` memakai `DATABASE_URL` loopback lulus (547/547, 65 file, exit 0). `git diff --check` lulus (exit 0). Verifikasi browser untuk navigasi tab, fokus baris, dan CTA perangkat tetap masuk M-08.
+
+**Review ulang Codex F4.2 REV-01–03 (2026-12-11 WIB).** REV-01 dan REV-02 ditutup untuk scope lokal setelah pemeriksaan waktu setelah lock, cek expiry sebelum emit, lag evaluasi, dan rentang proyeksi kemarin hingga horizon. REV-03 tetap terbuka. `document.querySelector` memilih kecocokan pertama, yaitu kartu mobile di dalam `md:hidden` meski tampilan desktop sedang aktif. Selain itu, tab rekap hanya dipilih lewat `defaultValue`, sehingga perubahan tanggal CTA pada halaman yang sedang membuka tab lain tidak membawa pengguna ke baris tujuan. Saat CTA berubah, aktifkan rekap pegawai dan pilih elemen yang terlihat pada viewport. Uji navigasi antartanggal dengan lebar desktop/mobile dan saat tab lain aktif. Tes helper tanggal belum mencakup perilaku ini.
+
+**Review Codex F4.2–F4.3 (2026-12-11 WIB, working tree di atas `eac2f5a`).** `npm test` dengan `DATABASE_URL` loopback lulus (542/542, 65 file, exit 0). `git diff --check` lulus. Eksekusi `0089` dan verifikasi DB/staging masih terbuka. Tes worker yang ada memeriksa helper dan routing; regresi di bawah perlu mencakup entry point worker atau halaman tujuan.
+
+- **F4.2-REV-01 (P1, M-01/M-07).** `processAttendanceReminderJobs` meneruskan waktu awal run ke seluruh evaluasi setelah rekonsiliasi dan claim. Jika batch melintasi expiry, evaluator masih dapat membuat snapshot dan inbox serta menandai `emitted` di luar window. Ambil waktu aktual per kandidat setelah lock relevan dan cek expiry kembali sebelum emit ketika evaluasi memakan waktu. Gunakan waktu evaluasi untuk metrik due-to-evaluated. Uji batch yang melintasi expiry dan kandidat yang menunggu lock.
+- **F4.2-REV-02 (P2, M-01/M-07).** Proyeksi worker dimulai hari ini WIB dan horizon periodik hanya insert. Saat worker pulih setelah tengah malam, tahap pulang shift work date kemarin yang belum diproyeksikan dapat terlewat walau window masih terbuka. Cakup work date kemarin saat pemulihan sesuai kontrak dan uji shift 22.00–06.00 dengan proyeksi awal gagal serta marker kosong.
+- **F4.2-REV-03 (P2, M-08).** URL CTA membawa work date, tetapi `EffectiveAttendancePanel` hanya mengambil tahun dan bulan untuk state awal. Tanggal berbeda pada bulan yang sama menghasilkan tampilan yang sama dan navigasi ke tanggal lain pada halaman yang sudah terbuka dapat mempertahankan state lama. Validasi tanggal kalender, fokuskan baris tanggal yang dituju, dan uji navigasi langsung serta antartanggal.
+
+**Perbaikan F4.2-REV-01–03 (2026-12-11 WIB, working tree di atas `eac2f5a`).** Ketiga temuan Codex ditutup pada scope lokal dan menunggu review ulang.
+
+- **REV-01 (P1).** `evaluateAttendanceReminderJob` kini mengambil waktu aktual setelah lock hari diperoleh (bukan waktu awal batch) ketika tidak ada waktu eksplisit. `processClaimedReminderJob` mengambil `evaluatedAt` setelah evaluasi dan memeriksa expiry sekali lagi tepat sebelum emit; bila lewat, job ditutup `expired` dengan `STAGE_EXPIRED` tanpa inbox/push. Metrik `maxDueLagMs` kini due-to-evaluated dari waktu evaluasi. Regresi: kandidat yang menunggu lock hingga melewati expiry berhenti tanpa snapshot/emit.
+- **REV-02 (P2).** `getAttendanceReminderProjectionRange` memproyeksikan kemarin..horizon sehingga tahap pulang shift malam work date kemarin tetap tercakup saat worker pulih setelah tengah malam. Proyeksi tetap idempoten (insert nonterminal), marker terdampak tetap jalur rebuild. Regresi: waktu `00:30 WIB` menghasilkan `from` kemarin.
+- **REV-03 (P2).** CTA `/absensi?date=…` kini memvalidasi tanggal kalender, menyinkronkan state saat prop tanggal berubah, memindahkan bulan/halaman ke target, menggulirkan, dan menyorot baris work date tujuan. Perubahan URL dengan work date juga mengaktifkan tab Rekap. Saat scroll, target dipilih dari elemen yang benar-benar terlihat (`getClientRects`), sehingga desktop memakai baris tabel dan mobile memakai kartu, bukan elemen tersembunyi. Dua tanggal pada bulan yang sama tetap dapat dibedakan. Regresi helper fokus dan pemilihan target tampak ditambahkan; verifikasi UI/perangkat nyata tetap tertunda.
+- **Verifikasi.** Node `v24.13.0`, `DATABASE_URL` loopback: `npm test` → exit 0, **547/547 tes di 65 file** (+5 regresi); `npx tsc --noEmit --incremental false` → exit 0; ESLint file terdampak → exit 0; `git diff --check` → exit 0. Eksekusi `0089`, PostgreSQL nyata, cadence staging, dan uji UI/perangkat tetap terbuka.
+
+**Penutupan verifikasi F4.1 (2026-12-11 WIB).** F4.1 ditutup berdasarkan hasil pengujian lokal, review source, dan verifikasi migrasi `0088` di Development. Uji perilaku reaktivasi, snapshot, rollback, dan konkurensi pada PostgreSQL nyata masih menunggu eksekusi dan masuk cakupan validasi F4.3.
+
+**Pembukaan lokal F4.2–F4.3 (2026-12-11 WIB).** Implementasi dimulai dari F4.2. F4.3 dapat menyiapkan pengujian dan fixture berdasarkan kriteria M-01–M-08. Uji reaktivasi, snapshot, dan konkurensi PostgreSQL F4.1 tetap dicatat sebagai pekerjaan verifikasi database. Eksekusi migrasi berikutnya dan pengujian staging mengikuti D-01, sedangkan pilihan dan konfigurasi scheduler mengikuti D-03. Pengujian kapasitas dan aktivasi pilot mengikuti keputusan D-08.
+
+**F4.2 — implementasi lokal selesai, siap review Codex (2026-12-11 WIB).** Base `eac2f5a` (`feature/attendance-notification`), working tree di atas base tanpa commit. Tidak ada SQL, staging, deployment, atau aktivasi scheduler yang dijalankan; working tree F4.1 yang sudah ada dipertahankan.
+
+- **Kontrak dan perilaku yang dipenuhi.**
+  - `GET /api/cron/attendance-reminders` memakai `Authorization: Bearer <CRON_SECRET>` tanpa sesi browser: 401 untuk auth gagal/kosong, 200 dengan metrik aman, 500 bila run gagal total. `?dryRun=1` mengevaluasi due tanpa emit/inbox/delivery.
+  - Claim job `pending` dengan `due_at <= now` memakai `FOR UPDATE SKIP LOCKED`, lease bertoken, commit singkat sebelum evaluasi; lease kedaluwarsa dikembalikan nonterminal. Urutan lock claim → lock hari → write mengikuti ARCHITECTURE.
+  - Evaluasi memakai jadwal aktual di bawah lock user/work date. Due/expiry dihitung ulang dari snapshot/resolver aktual, bukan proyeksi lama. `STAGE_NOT_DUE` akibat jadwal bergeser **dijadwalkan ulang** dengan due/expiry aktual dan tetap nonterminal. Alasan `NONWORK_OR_HOLIDAY_OR_REBUILD` tetap eksklusif jalur rekonsiliasi kalender.
+  - Eligible menulis event `attendance-reminder:<workDate>:<stage>`, inbox/push sesuai preferensi, `snapshot_id`, `event_id`, dan state `emitted` dalam satu transaksi. Retry/replay menghasilkan satu event logis. Suppressed/expired menyimpan alasan terminal tanpa emit.
+  - Worker push `/api/cron/push-deliveries` menjalankan guard terakhir untuk `absensi_reminder`: flag, user aktif, jadwal aktual, cuti/izin lokal, konflik, sisi yang sudah tercatat, dan expiry stage.
+  - CTA mengarah ke `/absensi?date=<workDate>`; halaman Absensi memfokuskan bulan/work date tersebut. Preferensi in-app `absensi_reminder` ditambahkan ke schema, resolver preferensi, aksi preferensi, ikon, dan kartu Pengaturan/Profil. Email ditandai belum didukung.
+  - Rekonsiliasi horizon memakai watermark 15 menit dan memproses marker tanggal terdampak lebih dulu; metrik mencatat claimed/emitted/duplicate/rescheduled/suppressed/expired/failed/due-lag tanpa PII.
+- **File berubah/baru.**
+  - Baru: `src/app/api/cron/attendance-reminders/route.ts`, `drizzle/migrations/0089_attendance_reminder_notification.sql`, `src/__tests__/server/phase4-reminder-worker.test.ts`, `src/__tests__/server/phase4-reminder-route.test.ts`.
+  - Utama: `src/server/lib/attendance-reminders.ts`, `src/lib/notifications.ts`, `src/server/lib/notification-preferences.ts`, `src/server/actions/notificationPreferences.ts`, `src/components/notifications/NotificationIcon.tsx`, `src/components/pengaturan/NotifikasiPreferencesCard.tsx`, `src/server/db/schema.ts`, `src/app/api/cron/push-deliveries/route.ts`, `src/app/(dashboard)/absensi/page.tsx`, `src/components/absensi/AbsensiManager.tsx`, serta penyesuaian hitungan tipe di `notification-engine.test.ts` dan `lib/notifications.test.ts`.
+- **SQL aditif (belum dieksekusi).** `0089_attendance_reminder_notification.sql` menambah enum `absensi_reminder` dan `notification_preferences.in_app_absensi_reminder` default `true`. Wajib sebelum kode dipakai; eksekusi mengikuti D-01 dan ledger `arka_feature_migrations`. `0088` tetap satu-satunya migrasi F4 yang sudah terpasang di Development.
+- **Verifikasi lokal.** Node `v24.13.0`, `DATABASE_URL` loopback invalid: `npm test` → exit 0, **542/542 tes di 65 file** (F4.1 528/528 di 63 file + 14 tes baru); `npx tsc --noEmit --incremental false` → exit 0; `npm run lint -- --no-cache` → exit 0 (0 error, 12 warning existing); `git diff --check` → exit 0.
+
+**F4.3 — persiapan lokal selesai, eksekusi lingkungan tertunda (2026-12-11 WIB).** Fixture sintetis `attendance-phase4.fixtures.ts` dipakai ulang tanpa PII/endpoint/secret. Dry-run dan matriks skenario:
+
+| ID | Cakupan lokal | Status |
+| --- | --- | --- |
+| M-01 | `phase4-reminder-timing.test.ts` (09:00–18:00, 22:00–06:00+1, 00:00, boundary due/expiry). | Lulus |
+| M-02 | `phase4-reminder-eligibility.test.ts` (sisi sudah tercatat via ARKA/manual/koreksi; DingTalk historis tidak menahan). | Lulus |
+| M-03 | `phase4-reminder-eligibility.test.ts` + `phase4-reminder-shared-holiday.test.ts` (libur, cuti bersama, override, cuti/izin penuh/sebagian, weekend). | Lulus |
+| M-04 | `phase4-reminder-reconcile.test.ts` + guard worker/route (serialisasi marker, retensi marker saat gagal, guard recheck sebelum push). | Simulasi lulus; PostgreSQL nyata tertunda |
+| M-05 | `phase4-reminder-rebuild.test.ts` (rebuild tanpa duplikat, leased/terminal dipertahankan, reaktivasi kalender, reschedule `STAGE_NOT_DUE`). | Lulus |
+| M-06 | `phase4-reminder-route.test.ts` + `evaluateAttendanceReminderJob({ dryRun: true })` (dry-run tanpa emit/snapshot). | Lulus |
+| M-07 | Route auth 401/200/500 dan metrik lag/state; cadence nyata per menit, throttling provider, backpressure, biaya Neon. | Lokal sebagian; staging tertunda |
+| M-08 | `phase4-reminder-worker.test.ts` (CTA `/absensi?date=`), ikon/kategori/badge, fokus work date di Absensi. | Lulus lokal; perangkat/UI manual tertunda |
+
+- **Uji PostgreSQL yang dipindahkan dari F4.1** tetap disiapkan sebagai skenario eksekusi database: (a) reaktivasi job `suppressed` kalender sebelum expiry lalu pemulihan satu job per tahap; (b) snapshot immutable dibuat tepat sekali saat eligible dan dipakai evaluator; (c) rollback transaksi rebuild/snapshot tanpa kehilangan marker; (d) konkurensi claim/lease `FOR UPDATE SKIP LOCKED`, dua worker overlap, dan race clock/koreksi sebelum enqueue. Simulasi lokal lulus, tetapi eksekusi pada PostgreSQL nyata (Development/staging) belum dijalankan dan menunggu D-01.
+- **Gap tersisa.** Eksekusi `0089`, uji PostgreSQL reaktivasi/snapshot/rollback/konkurensi, uji cadence scheduler per menit dan provider throttling (M-07), uji UI/perangkat (M-08), penerimaan staging F1–F3, serta keputusan D-03/D-08 belum tertutup. Tidak ada perubahan kontrak/UI/akses yang memerlukan keputusan baru; jika Codex meminta perubahan kontrak, bagian terdampak ditahan sampai review.
+
+**D-01 — Migrasi F4.1 di Development (2026-12-10 23:55 WIB).** Atas instruksi pemilik, Codex memakai koneksi Neon direct ke `arka-development` / `manajemen_surat_dev`, PostgreSQL 17.12. Preflight mencocokkan checksum ledger `0084`–`0087`, memeriksa tiga tabel dependensi, dan memastikan schema reminder belum ada. `0088_attendance_reminder` dan entri `arka_feature_migrations` disimpan dalam satu transaksi melalui driver `pg` dengan timeout lock 5 detik dan statement 30 detik. Verifikasi sebelum dan sesudah commit lulus (exit 0), mencakup tiga tabel, delapan indeks valid, sepuluh constraint tervalidasi, dan checksum ledger SHA-256 LF `804c21fddc9d827b1baabd0a53fce0a265c0d17bf2f4502c94e02ffa43b576be`. Uji fungsional, staging, dan production tetap terbuka.
+
+**Review ulang Codex F4.1 REV-06 (2026-12-10 WIB, working tree di atas `eac2f5a`).** Perencana menguji pemulihan empat tahap dengan ID job yang sama serta mempertahankan hasil terminal dan suppression kalender yang sudah kedaluwarsa. Review source mengonfirmasi update memakai guard ID, state `suppressed`, dan alasan kalender, lalu menyimpan jadwal tahap terbaru dan mengosongkan alasan. `npm test` dengan `DATABASE_URL` loopback lulus (528/528, 63 file, exit 0) pada Node `v24.13.0`. `git diff --check` lulus (exit 0). Uji reaktivasi melalui database dan konkurensi PostgreSQL mengikuti D-01. Untuk F4.2, alasan `NONWORK_OR_HOLIDAY_OR_REBUILD` khusus operasi rebuild. Hasil `STAGE_NOT_DUE` akibat perubahan jadwal perlu dijadwalkan ulang memakai window aktual tanpa menjadikannya hasil evaluasi terminal.
+
+**Review ulang Codex F4.1 REV-04–05 (2026-12-10 WIB, working tree di atas `eac2f5a`).** REV-04 dan REV-05 ditutup untuk scope lokal. Marker kalender ditulis dengan executor transaksi mutasi. Evaluator menghitung window tahap dari jadwal yang dibaca di bawah lock hari dan menyimpan snapshot dari hasil resolver yang sama. `npm test` dengan `DATABASE_URL` loopback lulus (exit 0, 524/524 di 63 file). `git diff --check` lulus (exit 0). Uji rollback dan snapshot dengan PostgreSQL nyata mengikuti D-01.
+
+- **F4.1-REV-06 (P2, M-05).** `planReminderRebuildActions` mengembalikan `suppress` untuk job pending saat tanggal menjadi libur, termasuk sebelum due. `applyRebuildActions` menyimpannya sebagai `suppressed` terminal. Jika libur dihapus sebelum due, rebuild menemukan job dengan key yang sama lalu mengembalikan `keep`. Pertahankan kemampuan rebuild memulihkan job yang hanya dinonaktifkan oleh rencana kalender sebelum evaluasi, sambil menjaga hasil evaluasi terminal. Uji urutan proyeksi hari kerja, tambah libur, konsumsi marker, hapus libur sebelum due, konsumsi marker lagi. Pastikan satu job per tahap kembali dapat dievaluasi dan job terminal yang sudah dievaluasi tetap dipertahankan.
+
+**Review ulang Codex F4.1 (2026-12-10 WIB, working tree di atas `eac2f5a`).** REV-01–03 ditutup pada scope lokal. Preflight menahan pembuatan snapshot untuk empat kondisi yang diuji. Marker menerima work date kemarin. Consumer mengambil lock sebelum membaca marker, memakai satu executor transaksi untuk rebuild dan penghapusan marker, serta mempertahankan marker bila penulisan gagal pada simulasi. Validasi lock dan rollback PostgreSQL mengikuti D-01.
+
+- **F4.1-REV-04 (P2, M-05).** Jalur mutasi libur nasional di `jadwal-otomatis/holidays.ts` dan cuti bersama di `saldoCuti.ts` mencatat histori lewat `recordHolidaySourceHistory` tanpa menandai tanggal untuk rebuild. Penambahan libur dapat membiarkan job lama pending sampai evaluasi. Penghapusan libur dapat meninggalkan tanggal kerja tanpa job sampai proyeksi periodik berjalan. Tambahkan marker dalam transaksi mutasi yang sama dan uji penambahan serta penghapusan pada kedua sumber, termasuk pembatalan transaksi.
+- **F4.1-REV-05 (P2, M-01/M-05).** Evaluator membaca jadwal aktual lewat snapshot, tetapi masih memakai `job.dueAt` dan `job.expiresAt` dari proyeksi. Jika shift bergeser sebelum marker diproses, pemanggilan dalam window lama dapat mengembalikan eligible di luar window baru. Validasi ulang window tahap berdasarkan jadwal aktual di bawah lock user/work date sebelum membuat snapshot baru atau mengembalikan eligible. Pertahankan preflight flag dan status akun, serta cakup jadwal yang bergeser dengan job lama dan marker belum diproses dalam regresi.
 | 5 Review dan rollout | F5.1–F5.3 | Menunggu persetujuan | F1–F4 diterima, staging burn-in dan persetujuan operation production. Bukti G-01–G-05. |
 
 Gunakan status `Menunggu persetujuan`, `Siap dikerjakan`, `Sedang dikerjakan`, `Siap review`, `Diterima`, atau `Tertahan`. Catat alasan/status fallback dan pekerjaan independen yang masih dapat berjalan bila satu keputusan tertahan. Persetujuan staging hanya berlaku pada staging. Perubahan scope maupun kebijakan yang belum disetujui perlu keputusan yang dicatat berikut bukti dan tanggal.
+
+**Verifikasi build checkpoint `eac2f5a` (2026-12-10 WIB).** `npm run build` pada Node `v24.13.0` dan Next.js `16.2.6` lulus (exit code 0) dengan `DATABASE_URL` loopback. TypeScript dan generasi halaman lulus, termasuk registrasi tiga route koreksi. Turbopack melaporkan satu warning file tracing pada route file dan action sertifikat. Bukti ini memenuhi pemeriksaan build lokal pada Node yang didukung. Uji staging, perangkat, konkurensi PostgreSQL, dan C-07 tetap terbuka.
+
+**Uji konkurensi awal F3 di Development (2026-12-10 WIB).** Pemilik menyetujui penggunaan `arka-development` untuk uji awal dengan fixture sintetis. Dua koneksi PostgreSQL direct pada `manajemen_surat_dev` mengonfirmasi blocking melalui `pg_blocking_pids`: insert pending kedua pada work date yang sama ditolak oleh partial unique index; reuse client request ID lintas work date ditolak oleh unique index; pembaca kedua dengan `FOR UPDATE` menunggu commit dan melihat status terminal dengan event dan overlay tersimpan. Pengujian SQL selesai dengan exit code 0 dan fixture dibersihkan. Bukti ini mencakup constraint dan lock PostgreSQL pada Development. Pengujian action end-to-end, rollback efek samping, race perubahan data efektif (C-05), C-07, dan penerimaan staging masih terbuka.
+
+**Kelola Absensi (2026-12-10 WIB).** Atas permintaan pemilik, daftar anggota grup menampilkan aksi **Akhiri Keanggotaan** untuk penugasan tanpa tanggal akhir. Dialog memakai aksi server existing dan batas tanggal efektif. Riwayat keanggotaan dipertahankan. ESLint komponen, tes regresi Fase 2 (10/10), dan `git diff --check` lulus.
+
+**Penutupan sesi uji koreksi (2026-12-10 WIB).** Pemilik menutup sesi uji manual dan meminta handoff persiapan Fase 4 untuk DeepSeek. UI Kelola Absensi dan penetapan anggota berhasil diakses pada Development. Versi grup dan keanggotaan uji berlaku 2026-12-11 WIB. Pengajuan, keputusan, dan verifikasi rekap efektif melalui aplikasi belum dijalankan. C-07 dan penerimaan staging tetap terbuka. Implementasi F4 menunggu pembukaan unit, termasuk keputusan D-07 dan D-03 sesuai dependensi.
+
+**Review persiapan F4.1 oleh Codex (2026-12-10 WIB).** Handoff mapping pada `eac2f5a` diterima untuk persiapan. Mutasi jadwal menandai cakupan terdampak dalam transaksi; proyeksi dilakukan lewat rekonsiliasi batch dengan horizon awal tujuh hari, mempertahankan job terminal. F4.1 mencakup struktur job, proyeksi dan eligibility awal. Wiring notifikasi dan scheduler ditinjau pada F4.2. Pembukaan coding dan keputusan D-07 masih menunggu persetujuan pemilik.
 
 ## Keputusan untuk persetujuan
 
@@ -37,6 +121,10 @@ Keputusan berstatus **Terbuka** kecuali jika konfirmasi dicatat pada barisnya. J
 **Pembukaan F3.1 lokal (2026-12-09 WIB).** Pemilik membuka F3.1 untuk DeepSeek sebagai Implementation Developer, dengan Codex sebagai Lead Software Architect dan Reviewer. Validasi dan penerimaan F1/F2 tetap terbuka. Izin ini mencakup perubahan kode, penyusunan file SQL, dan pengujian lokal tanpa menjalankan migrasi atau seed. Eksekusi SQL, operasi database staging/production, konfigurasi, dan deployment mengikuti persetujuan lingkungan. Serahkan hasil F3.1 ke Codex sebelum melanjutkan unit berikutnya.
 
 **D-01 — Migrasi koreksi di Development (2026-12-10 00:17 WIB).** Setelah pemilik mengonfirmasi target `arka-development` / `manajemen_surat_dev`, Codex memverifikasi database dan checksum ledger `0084`/`0085`, lalu menjalankan `0086_attendance_correction` dan `0087_attendance_correction_notification` berurutan dalam satu transaksi bersama ledger melalui koneksi Neon direct. Verifikasi pasca-commit menemukan tiga tabel koreksi, dua nilai enum notifikasi, dan dua kolom preferensi. SHA-256 ledger `0086`: `300459960a4ebea63ae3fcdb3e1e199fb8a4083cdad1ed48f12c2cac8e3165e3`; `0087`: `42dd6236114c6ea5f7fbd5bffb81c29a690dd05a48cf9e2c6637bae24321ddb2`. Staging, uji konkurensi PostgreSQL, dan C-07 tetap terbuka.
+
+**D-07 — Disetujui pemilik ARKA (2026-12-10 WIB).** Empat tahap jatuh tempo pada H−5 dan H+30 menit dari jam masuk, serta H+5 dan H+30 menit dari jam pulang. Tahap sebelum masuk kedaluwarsa saat jam masuk. Tiga tahap lain kedaluwarsa 10 menit setelah due. Job terminal tidak diulang. Izin sebagian hari menahan tahap untuk sisi yang waktu jadwalnya tercakup izin. Off/libur, cuti sehari penuh yang disetujui, serta izin atau sakit sehari penuh yang valid menahan semua tahap; libur dengan working override mengikuti jadwal efektif. Lembur dan penugasan tidak menggeser reminder. Jam efektif dari clock ARKA, manual lokal, atau koreksi yang disetujui menahan tahap terkait ketika sudah tercatat pada pemeriksaan terakhir sebelum pengiriman.
+
+**Pembukaan F4.1 lokal (2026-12-10 WIB).** Pemilik membuka F4.1 untuk DeepSeek sebagai Implementation Developer dengan Codex sebagai Lead Software Architect dan Reviewer. Cakupan izin meliputi kode, penyusunan file SQL, serta pengujian lokal. Validasi staging F1–F3 tetap terbuka. Eksekusi migrasi, seed, deployment, dan konfigurasi atau aktivasi scheduler mengikuti persetujuan lingkungannya. F4.2–F4.3 menunggu pembukaan berikutnya.
 
 ## Risiko prioritas dan mitigasi minimum
 
@@ -795,5 +883,142 @@ Verifikasi (perintah, exit code):
   - `git diff --check` -> 0
 Temuan tersisa: C-07 manual UI/browser/a11y menunggu staging; eksekusi `0086`/`0087` dan konkurensi PostgreSQL
   menunggu D-01.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+| 2026-12-10 | F4.1 (schema job/rekonsiliasi/penanda, proyeksi horizon, rebuild, eligibility D-07) | Siap review | Implementasi lokal F4.1 selesai tanpa eksekusi DDL/seed/deployment. 509/509 Vitest (60 file, +26 tes F4.1), typecheck lulus, lint 0 error/12 warning existing, `git diff --check` lulus. Migrasi `0088` belum dijalankan (D-01). Menunggu review Codex. |
+
+### Handoff F4.1 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 4 — F4.1 (Attendance Reminder: schema job/rekonsiliasi/penanda, proyeksi horizon 7 hari, rebuild batch, eligibility D-07)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa eksekusi DDL/seed/deployment
+Keputusan yang sudah disetujui (D-ID, pemberi persetujuan, tanggal):
+  - Persetujuan Fase 0, D-04, D-05, D-06 (2026-12-09) oleh Pemilik ARKA.
+  - D-07 disetujui Pemilik ARKA dan membuka implementasi lokal F4.1: tahap masuk −5/+30, pulang +5/+30; `in_before` expiry = jam masuk, tiga tahap lain due+10m; izin sebagian hari menahan sisi yang waktu jadwalnya tercakup; off/libur, cuti sehari penuh approved, izin/sakit sehari penuh valid = eksklusi; `working_override` mengikuti jadwal efektif; lembur/penugasan tidak menggeser; jam efektif ARKA/manual/koreksi menahan sisi yang sudah terpenuhi.
+  - D-01 (eksekusi SQL), D-03 (scheduler), D-08 masih Terbuka.
+Base SHA dan commit/diff: Base `eac2f5a`; perubahan F4.1 di working tree (belum commit). Perubahan lokal `PROGRESS.md` (build/konkurensi/Kelola/Penutupan) dan UI Akhiri Keanggotaan dipertahankan.
+File berubah:
+  - Baru: `drizzle/migrations/0088_attendance_reminder.sql`, `src/server/lib/attendance-reminder-plan.ts`, `src/server/lib/attendance-eligibility.ts`, `src/server/lib/attendance-reminders.ts`, `src/__tests__/fixtures/attendance-phase4.fixtures.ts`, `src/__tests__/server/phase4-reminder-{timing,eligibility,rebuild,dirty}.test.ts`
+  - Diubah: `src/server/db/schema.ts` (tabel `attendance_reminder_jobs`, `attendance_reminder_reconciliation`, `attendance_reminder_dirty_dates` + tipe), `src/server/actions/attendance-management.ts` (penanda rebuild pada publish versi, assign/end membership, draft/publish roster, upsert/delete libur), `src/server/actions/attendance-correction.ts` (penanda pada approve)
+Kontrak yang dipenuhi:
+  - Migrasi `0088` aditif: `attendance_reminder_jobs` (unique (user_id,work_date,stage), CHECK expiry>due, state/stage, partial index due `pending` & lease `leased`, index (work_date,user_id)), `attendance_reminder_reconciliation`, `attendance_reminder_dirty_dates`. Nomor 0088 bebas terhadap `main` (terakhir 0083) dan branch (0087).
+  - Timing: `in_before` due startsAt−5m/expiry startsAt; `in_followup` +30m/+10m; `out_after` endsAt+5m/+10m; `out_followup` endsAt+30m/+10m; shift malam memakai `endsAt` + `endDayOffset`.
+  - Proyeksi horizon 7 hari via `resolveAttendanceScheduleBatch` untuk cohort managed dengan flag `attendance_management` + `attendance_reminders` aktif; hanya state `scheduled` (working_override termasuk); insert idempoten `onConflictDoNothing`.
+  - Rebuild: `planReminderRebuildActions` mempertahankan job terminal (emitted/suppressed/expired) dan `leased`; update due/expiry job `pending` bila jadwal bergeser; suppress `pending` yang tidak lagi dijadwalkan hanya setelah resolver aktual mengonfirmasi. Penanda dikonsumsi/dihapus batch; watermark reconciliation diperbarui.
+  - Eligibility (urutan): flag/user aktif → holiday/nonwork → cuti approved sehari penuh → izin/sakit/cuti lokal sehari penuh → konflik sisi → sisi sudah tercatat (overlay > ARKA > manual) → izin sebagian hari per sisi (anchor startsAt/endsAt) → due/expiry. DingTalk tidak dipertimbangkan (resolver efektif mengecualikan D-04).
+  - `evaluateAttendanceReminderJob` memakai lock hari bersama + `ensureAttendanceDaySnapshot` + `resolveEffectiveAttendance`; tidak mengubah state/emit (milik F4.2).
+Acceptance yang dipenuhi dan ID test:
+  - M-01 (timing reguler/malam/midnight + expiry), M-02 (sisi terpenuhi ARKA/manual/koreksi; DingTalk tidak menahan), M-03 (off/libur/override/cuti/izin penuh & parsial; lembur/penugasan diabaikan), sebagian M-05 (rebuild idempoten & job terminal dipertahankan), sebagian M-06 (alasan flag/expiry) — 26 tes F4.1 lulus lokal.
+Verifikasi (perintah, exit code, versi runtime/browser):
+  - Runtime: Node `v24.13.0`, npm `11.13.0`
+  - `npx tsc --noEmit --incremental false` -> exit code `0`
+  - `npm run lint -- --no-cache` -> exit code `0` (0 error, 12 warning existing; 0 warning baru)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> exit code `0` (60 file, 509/509 test)
+  - `git diff --check` -> exit code `0`
+Bukti migrasi/EXPLAIN: `0088_attendance_reminder.sql` dibuat, BELUM dieksekusi; SHA-256 LF `804c21fddc9d827b1baabd0a53fce0a265c0d17bf2f4502c94e02ffa43b576be`. Tidak ada uji PostgreSQL/EXPLAIN pada unit ini (menunggu D-01).
+Temuan tersisa, risiko, atau bagian yang tertahan:
+  - `0088` belum dijalankan; uji constraint/index/konkurensi Postgres dan EXPLAIN due-queue menunggu D-01.
+  - F4.2 (route `GET /api/cron/attendance-reminders`, enqueue/emit `absensi_reminder`, guard push final, preferensi/CTA, cadence) dan F4.3 (dry-run staging/timing/capacity) belum dikerjakan. Enum `absensi_reminder` + kolom preferensi sengaja ditunda ke migration pendahulu F4.2.
+  - Data source izin sebagian hari diasumsikan dari row `absensi_karyawan` status izin/sakit yang memiliki jam (window = jamMasuk..jamPulang, default batas hari); mohon konfirmasi Codex bila ada representasi lain.
+  - D-03 (cadence scheduler 1 menit) dan penerimaan staging F1–F3/C-07 tetap terbuka.
+Reviewer, hasil review, dan tanggal: Menunggu review Codex
+```
+
+### Handoff Perbaikan F4.1-REV-01–REV-03 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 4 — F4.1 perbaikan review (preflight sebelum snapshot, lookback work date kemarin untuk shift malam, serialisasi consumer dirty)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa DDL/seed/deployment
+Keputusan yang dipakai: D-07 (disetujui pemilik), D-04/D-05/D-06. D-01/D-03 masih Terbuka.
+Base SHA dan commit/diff: Base `eac2f5a`; perbaikan F4.1-REV-01–03 di working tree (belum commit).
+Perbaikan:
+  - F4.1-REV-01: `evaluateAttendanceReminderJob` memeriksa rollout (`attendance_reminders` + `attendance_management`), status aktif user, dan waktu due/expiry SEBELUM `ensureAttendanceDaySnapshot`. Flag off -> FEATURE_DISABLED, akun nonaktif -> USER_INACTIVE, belum due -> STAGE_NOT_DUE, lewat expiry -> STAGE_EXPIRED; tidak ada snapshot baru.
+  - F4.1-REV-02: `markAttendanceReminderScopeDirty` memakai lookback 1 hari (`today-1..today+horizon`) sehingga work date kemarin untuk tahap pulang shift malam (mis. 22:00–06:00) ikut direkonsiliasi; dedup dan batas horizon tetap.
+  - F4.1-REV-03: `processAttendanceReminderDirtyDates` menjalankan konsumsi marker + rebuild dalam satu `db.transaction` dengan `pg_advisory_xact_lock('arka-attendance-reminder-reconciliation')`, sehingga consumer dengan scope tumpang tindih terserialisasi. Marker dihapus hanya setelah seluruh perubahan job tersimpan di tx yang sama; kegagalan rebuild me-rollback dan menyisakan marker untuk retry.
+File berubah:
+  - `src/server/lib/attendance-reminders.ts` (preflight evaluator, lookback marker, consumer terserialisasi + retry-safe)
+  - Baru: `src/__tests__/server/phase4-reminder-evaluator.test.ts` (5 tes), `src/__tests__/server/phase4-reminder-reconcile.test.ts` (3 tes)
+  - Diperbarui: `src/__tests__/server/phase4-reminder-dirty.test.ts` (lookback kemarin)
+Acceptance/test:
+  - REV-01: flag off / nonaktif / belum due / expired tidak memanggil `ensureAttendanceDaySnapshot`; jalur eligible membuat snapshot tepat sekali.
+  - REV-02: marker kemarin diterima, dua hari lalu & di luar horizon dibuang, dedup tetap.
+  - REV-03: lock diambil sebelum baca marker; marker dihapus setelah write; kegagalan write tidak menghapus marker; dua run tumpang tindih memproses tiap marker sekali (jobWrites 4, processed total 1).
+Verifikasi (perintah, exit code, versi runtime):
+  - Runtime: Node `v24.13.0`, npm `11.13.0`
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (62 file, 517/517 test)
+  - `git diff --check` -> 0
+Temuan tersisa:
+  - Serialisasi/retry diuji pada simulator transaksi serial; konkurensi PostgreSQL nyata (advisory lock + rollback) tetap menunggu D-01/staging.
+  - `0088` belum dieksekusi; route scheduler/enqueue F4.2 dan F4.3 belum dikerjakan.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+### Handoff Perbaikan F4.1-REV-04–REV-05 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 4 — F4.1 perbaikan review REV-04 & REV-05 (marker kalender bersama; validasi window jadwal aktual)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa DDL/seed/deployment
+Keputusan yang dipakai: D-07 (disetujui pemilik), D-04/D-05/D-06. D-01/D-03 masih Terbuka.
+Base SHA dan commit/diff: Base `eac2f5a`; perbaikan F4.1-REV-04–05 di working tree (belum commit).
+Perbaikan:
+  - F4.1-REV-04: mutasi kalender bersama kini menandai tanggal terdampak di transaksi yang sama via `markAttendanceReminderScopeDirty(tx, ...)`:
+      - `createGlobalHoliday` (rentang tanggal), `deleteGlobalHoliday`, `importGlobalHolidaysFromExistingClasses` (seluruh tanggal impor) di `src/server/actions/jadwal-otomatis/holidays.ts`;
+      - `createCutiBersama`, `deleteCutiBersama` di `src/server/actions/saldoCuti.ts`.
+    Tanggal yang kembali menjadi hari kerja (libur dihapus) langsung dibangun ulang; tidak menunggu proyeksi periodik.
+  - F4.1-REV-05: `evaluateAttendanceReminderJob` kini mengambil `acquireAttendanceDayLock`, meresolusi jadwal aktual (`resolveAttendanceSchedule`), lalu menghitung ulang due/expiry tahap (`computeReminderStagePlans`) SEBELUM membuat snapshot atau menyatakan eligible. Snapshot memakai `{ resolved }` dari jadwal yang sama. Hasil mengembalikan `dueAt`/`expiresAt` hasil rekomputasi; nonwork mengembalikan HOLIDAY/INVALID_OR_NONWORK tanpa snapshot; belum due/expired tidak membuat snapshot.
+File berubah:
+  - `src/server/lib/attendance-reminders.ts` (lock + resolve aktual + rekomputasi due/expiry; import `computeReminderStagePlans`/`resolveAttendanceSchedule`)
+  - `src/server/actions/jadwal-otomatis/holidays.ts`, `src/server/actions/saldoCuti.ts` (marker kalender bersama)
+  - Baru: `src/__tests__/server/phase4-reminder-shared-holiday.test.ts` (4 tes)
+  - Diperbarui: `src/__tests__/server/phase4-reminder-evaluator.test.ts` (+3 tes REV-05, total 8)
+Acceptance/test:
+  - REV-04: create/delete libur nasional dan create/delete cuti bersama memanggil marker dengan `tx` yang sama dan tanggal yang benar.
+  - REV-05: shift bergeser lebih lambat -> STAGE_NOT_DUE dengan due hasil rekomputasi; window aktual sudah tutup walau expiry proyeksi lama panjang -> STAGE_EXPIRED; jadwal aktual due lebih awal -> eligible dan snapshot memakai `{ resolved }` jadwal aktual.
+Verifikasi (perintah, exit code, versi runtime):
+  - Runtime: Node `v24.13.0`, npm `11.13.0`
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (63 file, 524/524 test)
+  - `git diff --check` -> 0
+Temuan tersisa:
+  - Eksekusi `0088` dan konkurensi PostgreSQL nyata (advisory lock, snapshot, marker) menunggu D-01/staging.
+  - F4.2 (route scheduler/enqueue/guard push) dan F4.3 belum dikerjakan.
+Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
+```
+
+### Handoff Perbaikan F4.1-REV-06 — DeepSeek ke Codex
+
+```text
+ID fase/tugas: Fase 4 — F4.1 perbaikan review REV-06 (rebuild memulihkan job yang hanya dinonaktifkan kalender)
+Status dan environment: Siap review · local workspace (`feature/attendance-notification`), tanpa DDL/seed/deployment
+Keputusan yang dipakai: D-07 (disetujui pemilik), D-04/D-05/D-06. D-01/D-03 masih Terbuka.
+Base SHA dan commit/diff: Base `eac2f5a`; perbaikan F4.1-REV-06 di working tree (belum commit).
+Perbaikan:
+  - `planReminderRebuildActions` kini membedakan `suppressed` yang berasal dari rencana kalender (rebuild) dengan hasil evaluasi terminal:
+      - const `CALENDAR_REBUILD_SUPPRESSION_REASON` = `NONWORK_OR_HOLIDAY_OR_REBUILD`;
+      - job `suppressed` dengan alasan kalender dan `now < expiresAt` menghasilkan aksi `reactivate` (kembali `pending` + due/expiry terbaru) saat tanggal kembali dijadwalkan;
+      - `suppressed` dengan alasan evaluasi lain, `emitted`, `expired`, dan `leased` tetap dipertahankan (terminal);
+      - job pending yang tidak lagi dijadwalkan tetap di-suppress dengan alasan kalender.
+  - `rebuildAttendanceReminderJobsForDates` memuat `last_reason`; `applyRebuildActions` menerapkan `reactivate` dengan guard `state='suppressed'` dan `last_reason` kalender; `updated` mencakup jumlah reaktivasi.
+File berubah:
+  - `src/server/lib/attendance-reminder-plan.ts` (alasan kalender, `lastReason`, aksi `reactivate`, parameter `now`)
+  - `src/server/lib/attendance-reminders.ts` (select `lastReason`, apply `reactivate`, pass `now`)
+  - `src/__tests__/server/phase4-reminder-rebuild.test.ts` (+4 tes REV-06, total 12)
+Acceptance/test:
+  - Urutan proyeksi hari kerja -> tambah libur (4 pending jadi suppressed kalender) -> hapus libur sebelum due -> satu job per tahap kembali `pending`.
+  - Job `suppressed` hasil evaluasi (alasan berbeda), `emitted`, dan `expired` tidak diaktifkan kembali.
+  - Job suppressed kalender yang sudah melewati expiry tidak diaktifkan kembali.
+Verifikasi (perintah, exit code, versi runtime):
+  - Runtime: Node `v24.13.0`, npm `11.13.0`
+  - `npx tsc --noEmit --incremental false` -> 0
+  - `npm run lint -- --no-cache` -> 0 (0 error, 12 warning existing)
+  - `$env:DATABASE_URL="postgresql://invalid:invalid@127.0.0.1:1/invalid"; npm test` -> 0 (63 file, 528/528 test)
+  - `git diff --check` -> 0
+Temuan tersisa:
+  - Reaktivasi diuji pada perencana rebuild murni; eksekusi `0088` dan konkurensi PostgreSQL nyata (update bersyarat, lock) menunggu D-01/staging.
+  - Kontrak F4.2 harus menulis suppression hasil evaluasi dengan alasan selain `NONWORK_OR_HOLIDAY_OR_REBUILD` agar tetap terminal.
 Reviewer, hasil review, dan tanggal: Menunggu review ulang Codex
 ```

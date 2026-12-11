@@ -14,6 +14,7 @@ import {
 import { requirePermission, requireSession } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
 import { recordHolidaySourceHistory } from "@/server/lib/attendance-holidays";
+import { markAttendanceReminderScopeDirty } from "@/server/lib/attendance-reminders";
 import { expandIsoDateRange } from "@/lib/jadwal-otomatis/scheduleSimulator";
 import { regenerateScheduleForKelas } from "./kelasOtomatis";
 
@@ -129,6 +130,13 @@ export async function createGlobalHoliday(input: unknown) {
       tx,
     );
 
+    // F4.1-REV-04: libur bersama memengaruhi eligibility reminder; tandai
+    // tanggal terdampak dalam transaksi yang sama.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: dates,
+      reason: "shared_holiday_upserted",
+    });
+
     await writeAuditLog(
       {
         userId: session.user.id,
@@ -187,6 +195,12 @@ export async function deleteGlobalHoliday(id: string) {
       ],
       tx,
     );
+
+    // F4.1-REV-04: tanggal yang kembali menjadi hari kerja perlu dibangun ulang.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: [deleted[0]!.date],
+      reason: "shared_holiday_deleted",
+    });
 
     await writeAuditLog(
       {
@@ -268,6 +282,12 @@ export async function importGlobalHolidaysFromExistingClasses() {
         })),
         tx,
       );
+
+      // F4.1-REV-04: tandai seluruh tanggal impor untuk rebuild reminder.
+      await markAttendanceReminderScopeDirty(tx, {
+        workDates: toInsert.map((item) => item.date),
+        reason: "shared_holiday_imported",
+      });
     }
 
     await writeAuditLog(
