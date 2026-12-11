@@ -105,6 +105,13 @@ Self-grant capability oleh admin biasa lewat `updateUserAccess` diterima Product
 | S-06 | Ditutup. | Rollback dan retry 0086 pada replay. |
 | S-07 | Ditutup berdasarkan laporan operator. | Bukti build Node 24 diterima. |
 
-Gate B1 tetap terbuka untuk binding dan inventaris live, keputusan RBAC, konsumen API, Usage atau pengecualian PO, dan review akhir. B1-D2 mewajibkan latihan rollback aplikasi dua generasi sebelum merge ke `main` atau deployment. [Asesmen gate](execution/B1_FINAL_REPORT.md) · [Review Claude](execution/B1_REVIEW.md)
+| Gate | Keputusan dan bukti berikutnya |
+| --- | --- |
+| B1-D2 | Mandatory release gate. Latihan rollback dua generasi yang mempertahankan AF-06/AF-07 wajib lulus sebelum merge ke `main` atau deployment. |
+| B1-D3 | Conditional GO disetujui. Status kontrak, fixture dan pembukaan implementasi ditetapkan di handoff C1. |
+| B1-D4 | Paket RO-DEV dan RO-PROD disiapkan. Binding, approval read-only per target, inventaris efektif RBAC, consumer eksternal dan drift aktual terbuka. |
+| B1-D5 | Prioritaskan Usage dashboard. Compute, CU-hour, headroom, active duration, scale-to-zero dan dampak Development terhadap Production menunggu data. |
+
+B1 tetap terbuka untuk bukti dan review akhir Claude. [Handoff C1](execution/C1_HANDOFF.md) · [Asesmen gate](execution/B1_FINAL_REPORT.md) · [Review Claude](execution/B1_REVIEW.md)
 
 [Review B1](execution/B1_REVIEW.md)

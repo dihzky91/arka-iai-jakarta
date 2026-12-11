@@ -79,3 +79,5 @@ Review Claude: S-06 dan S-07 ditutup, smoke workflow dan kompatibilitas terbatas
 B1-D3 memberi conditional GO setelah Codex mengonfirmasi kontrak dan fixture disposable. B1-D4 mengizinkan persiapan persetujuan read-only terpisah per target. B1-D5 memprioritaskan bukti Usage dan mensyaratkan persetujuan tambahan untuk benchmark atau rehearsal ulang. [Keputusan](DECISION_LOG.md#keputusan-product-owner-untuk-b1) · [Handoff C1](execution/C1_HANDOFF.md)
 
 C1 READY untuk DeepSeek. Codex memverifikasi 0083–0090 pada PostgreSQL 18.1 disposable dengan Node 24.13.0, seed berulang, 780 pasangan sintetis, constraint dan advisory lock dua sesi. Schema dan migration tetap milik Codex. B1 tetap terbuka dan B1-D2 wajib sebelum merge/deployment. [Bukti fixture dan kriteria C1](execution/C1_HANDOFF.md)
+
+Checkpoint C1 `ee2b1b28943900f2cdf505f5864fe620452f9287` didorong ke branch kerja. Paket B1 RO-DEV dan RO-PROD, inventaris binding/RBAC/API serta permintaan metadata Usage siap diajukan ke PO. Approval terpisah masih diperlukan per target. [Paket persetujuan B1](execution/B1_FINAL_REPORT.md#paket-persetujuan-read-only-b1-d4)
