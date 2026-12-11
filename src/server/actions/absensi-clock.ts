@@ -36,6 +36,12 @@ import {
   type ResolvedAttendanceSchedule,
 } from "@/server/lib/attendance-schedule";
 import {
+  AttendanceContextChangedError,
+  isRetryableAttendanceConflict,
+  lockAttendanceUserRows,
+  withAttendanceRetry,
+} from "@/server/lib/attendance-lock";
+import {
   resolveEffectiveAttendance,
   type AttendanceConflictReason,
   type AttendanceEvidenceSource,
@@ -831,40 +837,56 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
   const now = new Date();
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
 
-  const txResult = await db.transaction(async (tx) => {
-    const [userRow] = await tx
-      .select({ id: users.id, isActive: users.isActive })
-      .from(users)
-      .where(eq(users.id, session.user.id))
-      .limit(1);
+  const txResult = await withAttendanceRetry(
+    () =>
+      db.transaction(async (tx) => {
+        // Lock protokol deterministik: user row (NO KEY UPDATE) lalu day lock.
+        await lockAttendanceUserRows(tx, [session.user.id]);
+        const [userRow] = await tx
+          .select({ id: users.id, isActive: users.isActive })
+          .from(users)
+          .where(eq(users.id, session.user.id))
+          .limit(1);
 
-    if (!userRow || !userRow.isActive) {
-      return {
-        ok: false as const,
-        error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock In.",
-      };
-    }
+        if (!userRow || !userRow.isActive) {
+          return {
+            ok: false as const,
+            error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock In.",
+          };
+        }
 
-    const ctx = await resolveActiveClockContext(session.user.id, now, tx);
-    if (ctx.isClosingOpenLegacyCutover) {
-      return {
-        ok: false as const,
-        error:
-          "Anda masih memiliki Clock In legacy yang terbuka. Lakukan Clock Out terlebih dahulu.",
-      };
-    }
+        const ctx = await resolveActiveClockContext(session.user.id, now, tx);
+        if (ctx.isClosingOpenLegacyCutover) {
+          return {
+            ok: false as const,
+            error:
+              "Anda masih memiliki Clock In legacy yang terbuka. Lakukan Clock Out terlebih dahulu.",
+          };
+        }
 
-    const targetWorkDate = ctx.workDate;
+        const targetWorkDate = ctx.workDate;
 
-    // Lock hari kerja sebelum cek dedup, snapshot, dan write atomik
-    await acquireAttendanceDayLock(tx, session.user.id, targetWorkDate);
+        // Lock hari kerja sebelum cek dedup, snapshot, dan write atomik
+        await acquireAttendanceDayLock(tx, session.user.id, targetWorkDate);
 
-    // Re-evaluate jadwal di bawah lock
-    const schedule = await resolveAttendanceSchedule(
-      session.user.id,
-      targetWorkDate,
-      { now, executor: tx },
-    );
+        // Revalidasi konteks setelah lock untuk cohort managed (overnight).
+        if (ctx.schedule.state !== "legacy" && !ctx.isClosingOpenLegacyCutover) {
+          const rechecked = await resolveActiveClockContext(
+            session.user.id,
+            new Date(),
+            tx,
+          );
+          if (rechecked.workDate !== targetWorkDate) {
+            throw new AttendanceContextChangedError();
+          }
+        }
+
+        // Re-evaluate jadwal di bawah lock
+        const schedule = await resolveAttendanceSchedule(
+          session.user.id,
+          targetWorkDate,
+          { now, executor: tx },
+        );
 
     if (
       (modeKerja === "wfh" || modeKerja === "dinas_luar") &&
@@ -1164,7 +1186,9 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
         jarakMeter,
       },
     };
-  }).catch(() => {
+      }),
+    3,
+  ).catch(() => {
     throw new Error("Gagal mencatat Clock In.");
   });
 
@@ -1190,30 +1214,46 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
   const now = new Date();
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
 
-  const txResult = await db.transaction(async (tx) => {
-    const [userRow] = await tx
-      .select({ id: users.id, isActive: users.isActive })
-      .from(users)
-      .where(eq(users.id, session.user.id))
-      .limit(1);
+  const txResult = await withAttendanceRetry(
+    () =>
+      db.transaction(async (tx) => {
+        // Lock protokol deterministik: user row (NO KEY UPDATE) lalu day lock.
+        await lockAttendanceUserRows(tx, [session.user.id]);
+        const [userRow] = await tx
+          .select({ id: users.id, isActive: users.isActive })
+          .from(users)
+          .where(eq(users.id, session.user.id))
+          .limit(1);
 
-    if (!userRow || !userRow.isActive) {
-      return {
-        ok: false as const,
-        error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock Out.",
-      };
-    }
+        if (!userRow || !userRow.isActive) {
+          return {
+            ok: false as const,
+            error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock Out.",
+          };
+        }
 
-    const ctx = await resolveActiveClockContext(session.user.id, now, tx);
-    const targetWorkDate = ctx.workDate;
+        const ctx = await resolveActiveClockContext(session.user.id, now, tx);
+        const targetWorkDate = ctx.workDate;
 
-    await acquireAttendanceDayLock(tx, session.user.id, targetWorkDate);
+        await acquireAttendanceDayLock(tx, session.user.id, targetWorkDate);
 
-    const schedule = await resolveAttendanceSchedule(
-      session.user.id,
-      targetWorkDate,
-      { now, executor: tx },
-    );
+        // Revalidasi konteks setelah lock untuk cohort managed (overnight).
+        if (ctx.schedule.state !== "legacy" && !ctx.isClosingOpenLegacyCutover) {
+          const rechecked = await resolveActiveClockContext(
+            session.user.id,
+            new Date(),
+            tx,
+          );
+          if (rechecked.workDate !== targetWorkDate) {
+            throw new AttendanceContextChangedError();
+          }
+        }
+
+        const schedule = await resolveAttendanceSchedule(
+          session.user.id,
+          targetWorkDate,
+          { now, executor: tx },
+        );
 
     // ── Cabang MANAGED COHORT (bukan penutupan row legacy cutover) ─────────
     if (schedule.state !== "legacy" && !ctx.isClosingOpenLegacyCutover) {
@@ -1244,20 +1284,22 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
 
       const effectiveMode: AttendanceMode = effective.modeKerja ?? "wfo";
 
-      if (schedule.state !== "scheduled") {
-        return {
-          ok: false as const,
-          error: "Jadwal kerja aktif tidak tersedia untuk Clock Out.",
-        };
-      }
+      // Ekspektasi pulang & window mengikuti jadwal efektif (live), bukan snapshot
+      // lama. Sesi yang sudah dimulai tetap boleh ditutup walau jadwal berubah off.
+      const liveSchedule = await resolveAttendanceSchedule(
+        session.user.id,
+        targetWorkDate,
+        { now, executor: tx, purpose: "live" },
+      );
       if (
-        schedule.clockOutWindowEnd &&
-        now.getTime() > schedule.clockOutWindowEnd.getTime()
+        liveSchedule.state === "scheduled" &&
+        liveSchedule.clockOutWindowEnd &&
+        now.getTime() > liveSchedule.clockOutWindowEnd.getTime()
       ) {
         return {
           ok: false as const,
           error:
-            "Window Clock Out (+8 jam setelah akhir shift) telah berakhir.",
+            "Window Clock Out (+8 jam setelah akhir shift efektif) telah berakhir.",
         };
       }
 
@@ -1353,11 +1395,6 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
 
       // Finalisasi ekspektasi pulang live sekali (atomik di clock-out). Perubahan
       // jadwal berikutnya tidak lagi menulis snapshot karena marker sudah terisi.
-      const liveSchedule = await resolveAttendanceSchedule(
-        session.user.id,
-        targetWorkDate,
-        { now, executor: tx, purpose: "live" },
-      );
       await tx
         .update(attendanceDaySnapshots)
         .set({
@@ -1487,7 +1524,9 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
         jarakMeter,
       },
     };
-  }).catch(() => {
+      }),
+    3,
+  ).catch(() => {
     throw new Error("Gagal mencatat Clock Out.");
   });
 

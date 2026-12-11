@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import { db, type DB, type DBTransaction } from "@/server/db";
 import {
   absensiKaryawan,
+  attendanceCorrectionEffective,
   attendanceDaySnapshots,
   attendanceFixedWeekdays,
   attendanceGroupHolidays,
@@ -130,6 +131,18 @@ export interface ResolvedAttendanceSchedule {
   obligation: AttendanceObligation;
   leave: AttendanceLeaveStatus;
   requiredIntervals: readonly AttendanceRequiredInterval[];
+  /**
+   * Proyeksi sesi/checkout. Selalu diisi resolver; opsional hanya untuk
+   * kompatibilitas fixture lama.
+   */
+  sessionState?: "none" | "open" | "completed";
+  checkoutExpectedAt?: Date | null;
+  checkoutFinalizedAt?: Date | null;
+  checkoutExpectedSource?: "live" | "finalized" | "snapshot_fallback" | "none";
+  membershipConflict?: boolean;
+  /** Status leave terkini; terpisah dari `leave` yang bisa historis (snapshot). */
+  currentLeave?: AttendanceLeaveStatus;
+  currentRequiredIntervals?: readonly AttendanceRequiredInterval[];
 }
 
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
@@ -384,6 +397,21 @@ type LocalLeaveRow = {
   jamPulang: Date | null;
 };
 
+export interface ResolverSideFact {
+  at: Date | null;
+  source: "correction" | "arka" | "manual" | null;
+}
+
+export interface ResolverSessionFacts {
+  checkIn: ResolverSideFact;
+  checkOut: ResolverSideFact;
+}
+
+const EMPTY_SESSION_FACTS: ResolverSessionFacts = {
+  checkIn: { at: null, source: null },
+  checkOut: { at: null, source: null },
+};
+
 interface ResolverData {
   snapshots: Map<string, SnapshotRow>;
   enabledUsers: Set<string>;
@@ -398,6 +426,7 @@ interface ResolverData {
   overridesByKey: Map<string, OverrideRow>;
   cutiByUser: Map<string, Array<{ start: string; end: string }>>;
   localLeaveByKey: Map<string, LocalLeaveRow[]>;
+  factsByKey: Map<string, ResolverSessionFacts>;
 }
 
 function scheduleKey(userId: string, workDate: string): string {
@@ -510,9 +539,19 @@ function hydrateFromSnapshotRow(row: SnapshotRow): ResolvedAttendanceSchedule {
     holidayLabel: payload.holidayLabel ?? null,
     holidaySource: payload.holidaySource ?? null,
     scheduleSource: "snapshot",
-    obligation: "unknown",
+    obligation:
+      row.state === "scheduled"
+        ? startsAt && endsAt
+          ? "required"
+          : "none"
+        : row.state === "off" || row.state === "holiday"
+          ? "none"
+          : "unknown",
     leave: "none",
-    requiredIntervals: [],
+    requiredIntervals:
+      row.state === "scheduled" && startsAt && endsAt
+        ? [{ start: startsAt, end: endsAt }]
+        : [],
   };
 }
 
@@ -689,23 +728,6 @@ function membershipCovers(m: MembershipRow, workDate: string): boolean {
   return fromOk && toOk;
 }
 
-function pickMembership(
-  memberships: readonly MembershipRow[],
-  workDate: string,
-): MembershipRow | null {
-  let chosen: MembershipRow | null = null;
-  for (const m of memberships) {
-    if (!membershipCovers(m, workDate)) continue;
-    if (
-      !chosen ||
-      String(m.effectiveFrom ?? "") > String(chosen.effectiveFrom ?? "")
-    ) {
-      chosen = m;
-    }
-  }
-  return chosen;
-}
-
 function pickVersion(
   versions: readonly GroupVersionRow[],
   workDate: string,
@@ -728,6 +750,59 @@ interface EvaluateDayParams {
   data: ResolverData;
 }
 
+function coveringMemberships(
+  memberships: readonly MembershipRow[],
+  workDate: string,
+): MembershipRow[] {
+  return memberships.filter((m) => membershipCovers(m, workDate));
+}
+
+function deriveSessionState(
+  facts: ResolverSessionFacts,
+  snapshot: SnapshotRow | null,
+): "none" | "open" | "completed" {
+  if (facts.checkOut.at || snapshot?.checkoutFinalizedAt) return "completed";
+  if (facts.checkIn.at) return "open";
+  return "none";
+}
+
+function decorateSnapshotSchedule(params: {
+  snapshotSchedule: ResolvedAttendanceSchedule;
+  snapshot: SnapshotRow;
+  sessionState: "none" | "open" | "completed";
+  liveSchedule: ResolvedAttendanceSchedule | null;
+  currentLeave: AttendanceLeaveStatus;
+}): ResolvedAttendanceSchedule {
+  const { snapshotSchedule, snapshot, sessionState, liveSchedule, currentLeave } =
+    params;
+  const frozenExpected = snapshot.checkoutExpectedAt ?? snapshot.endsAt ?? null;
+  const expectedAt =
+    sessionState === "open" ? (liveSchedule?.endsAt ?? null) : frozenExpected;
+  const expectedSource: NonNullable<
+    ResolvedAttendanceSchedule["checkoutExpectedSource"]
+  > =
+    sessionState === "open"
+      ? expectedAt
+        ? "live"
+        : "none"
+      : snapshot.checkoutExpectedAt
+        ? "finalized"
+        : expectedAt
+          ? "snapshot_fallback"
+          : "none";
+  return {
+    ...snapshotSchedule,
+    sessionState,
+    checkoutExpectedAt: expectedAt,
+    checkoutFinalizedAt: snapshot.checkoutFinalizedAt ?? null,
+    checkoutExpectedSource: expectedSource,
+    membershipConflict: false,
+    currentLeave,
+    currentRequiredIntervals:
+      liveSchedule?.requiredIntervals ?? snapshotSchedule.requiredIntervals,
+  };
+}
+
 /**
  * Evaluator domain tunggal untuk single dan batch resolver. Menerapkan urutan
  * precedence: snapshot (purpose attendance) -> cohort/legacy -> membership ->
@@ -737,32 +812,89 @@ interface EvaluateDayParams {
 function evaluateScheduleDay(params: EvaluateDayParams): ResolvedAttendanceSchedule {
   const { userId, workDate, now, purpose, data } = params;
   const key = scheduleKey(userId, workDate);
+  const approvedFullDay = hasApprovedFullDayLeave(
+    data.cutiByUser.get(userId),
+    workDate,
+  );
+  const localLeave = deriveLocalLeaveContext(
+    data.localLeaveByKey.get(key) ?? [],
+    workDate,
+  );
+  const currentLeave = computeLeave(approvedFullDay, localLeave);
+  const facts = data.factsByKey.get(key) ?? EMPTY_SESSION_FACTS;
 
   // 1. Snapshot immutable menang untuk purpose `attendance`.
   if (purpose === "attendance") {
     const snapshot = data.snapshots.get(key);
     if (snapshot) {
-      const leave = computeLeave(
-        hasApprovedFullDayLeave(data.cutiByUser.get(userId), workDate),
-        deriveLocalLeaveContext(data.localLeaveByKey.get(key) ?? [], workDate),
-      );
-      return applyLeave(hydrateFromSnapshotRow(snapshot), leave);
+      const snapshotSchedule = hydrateFromSnapshotRow(snapshot);
+      const sessionState = deriveSessionState(facts, snapshot);
+      const liveSchedule =
+        sessionState === "open"
+          ? evaluateScheduleDay({ ...params, purpose: "live" })
+          : null;
+      return decorateSnapshotSchedule({
+        snapshotSchedule,
+        snapshot,
+        sessionState,
+        liveSchedule,
+        currentLeave: currentLeave.full
+          ? "full"
+          : currentLeave.windows.length > 0
+            ? "partial"
+            : "none",
+      });
     }
   }
 
-  const membership = pickMembership(data.membershipsByUser.get(userId) ?? [], workDate);
+  const covering = coveringMemberships(
+    data.membershipsByUser.get(userId) ?? [],
+    workDate,
+  );
   const featureEnabled = data.enabledUsers.has(userId);
 
   // 2. Legacy: cohort nonaktif atau tanpa membership.
-  if (!featureEnabled || !membership) {
-    return applyLeave(
-      buildLegacySchedule(workDate),
-      computeLeave(
-        false,
-        deriveLocalLeaveContext(data.localLeaveByKey.get(key) ?? [], workDate),
-      ),
-    );
+  if (!featureEnabled || covering.length === 0) {
+    const legacy = applyLeave(buildLegacySchedule(workDate), currentLeave);
+    return {
+      ...legacy,
+      sessionState: deriveSessionState(facts, null),
+      checkoutExpectedAt: legacy.endsAt ?? null,
+      checkoutFinalizedAt: null,
+      checkoutExpectedSource: legacy.endsAt ? "live" : "none",
+      membershipConflict: false,
+      currentLeave: legacy.leave,
+      currentRequiredIntervals: legacy.requiredIntervals,
+    };
   }
+
+  // 2b. Overlap membership -> konflik eksplisit, bukan memilih terbaru diam-diam.
+  if (covering.length > 1) {
+    const unresolved = applyLeave(
+      {
+        ...buildUnresolvedSchedule({
+          workDate,
+          membership: null,
+          groupVersion: null,
+        }),
+        scheduleSource: "unresolved",
+        obligation: "unknown",
+      },
+      currentLeave,
+    );
+    return {
+      ...unresolved,
+      membershipConflict: true,
+      sessionState: deriveSessionState(facts, null),
+      checkoutExpectedAt: null,
+      checkoutFinalizedAt: null,
+      checkoutExpectedSource: "none",
+      currentLeave: unresolved.leave,
+      currentRequiredIntervals: [],
+    };
+  }
+
+  const membership = covering[0]!;
 
   const groupVersion = pickVersion(
     data.versionsByGroup.get(membership.groupId) ?? [],
@@ -771,13 +903,20 @@ function evaluateScheduleDay(params: EvaluateDayParams): ResolvedAttendanceSched
 
   // 3. Managed tanpa versi grup published -> unresolved (bukan legacy).
   if (!groupVersion) {
-    return applyLeave(
+    const unresolved = applyLeave(
       buildUnresolvedSchedule({ workDate, membership, groupVersion: null }),
-      computeLeave(
-        false,
-        deriveLocalLeaveContext(data.localLeaveByKey.get(key) ?? [], workDate),
-      ),
+      currentLeave,
     );
+    return {
+      ...unresolved,
+      membershipConflict: false,
+      sessionState: deriveSessionState(facts, null),
+      checkoutExpectedAt: null,
+      checkoutFinalizedAt: null,
+      checkoutExpectedSource: "none",
+      currentLeave: unresolved.leave,
+      currentRequiredIntervals: [],
+    };
   }
 
   const scheduleType = groupVersion.scheduleType as AttendanceScheduleType;
@@ -929,11 +1068,18 @@ function evaluateScheduleDay(params: EvaluateDayParams): ResolvedAttendanceSched
     requiredIntervals: [],
   };
 
-  const leave = computeLeave(
-    hasApprovedFullDayLeave(data.cutiByUser.get(userId), workDate),
-    deriveLocalLeaveContext(data.localLeaveByKey.get(key) ?? [], workDate),
-  );
-  return applyLeave(resolved, leave);
+  const assessed = applyLeave(resolved, currentLeave);
+  const sessionState = deriveSessionState(facts, null);
+  return {
+    ...assessed,
+    sessionState,
+    checkoutExpectedAt: assessed.endsAt ?? null,
+    checkoutFinalizedAt: null,
+    checkoutExpectedSource: assessed.endsAt ? "live" : "none",
+    membershipConflict: false,
+    currentLeave: assessed.leave,
+    currentRequiredIntervals: assessed.requiredIntervals,
+  };
 }
 
 function hasApprovedFullDayLeave(
@@ -971,13 +1117,22 @@ async function loadResolverData(params: {
     overridesByKey: new Map(),
     cutiByUser: new Map(),
     localLeaveByKey: new Map(),
+    factsByKey: new Map(),
   };
 
   const minDate = dates[0]!;
   const maxDate = dates[dates.length - 1]!;
 
-  const [snapshotRows, enabledUsers, membershipRows, loadedHolidays, overrideRows, cutiRows, localLeaveRows] =
-    await Promise.all([
+  const [
+    snapshotRows,
+    enabledUsers,
+    membershipRows,
+    loadedHolidays,
+    overrideRows,
+    cutiRows,
+    attendanceFactRows,
+    correctionOverlayRows,
+  ] = await Promise.all([
       purpose === "attendance"
         ? executor
             .select()
@@ -1048,9 +1203,11 @@ async function loadResolverData(params: {
         ),
       executor
         .select({
+          id: absensiKaryawan.id,
           userId: absensiKaryawan.userId,
           tanggal: absensiKaryawan.tanggal,
           status: absensiKaryawan.status,
+          sumber: absensiKaryawan.sumber,
           jamMasuk: absensiKaryawan.jamMasuk,
           jamPulang: absensiKaryawan.jamPulang,
         })
@@ -1060,7 +1217,21 @@ async function loadResolverData(params: {
             inArray(absensiKaryawan.userId, userIds),
             inArray(absensiKaryawan.tanggal, dates),
             inArray(absensiKaryawan.sumber, ["arka", "manual"]),
-            inArray(absensiKaryawan.status, ["izin", "sakit", "cuti"]),
+          ),
+        ),
+      executor
+        .select({
+          userId: attendanceCorrectionEffective.userId,
+          workDate: attendanceCorrectionEffective.workDate,
+          side: attendanceCorrectionEffective.side,
+          correctedAt: attendanceCorrectionEffective.correctedAt,
+          approvalEventId: attendanceCorrectionEffective.approvalEventId,
+        })
+        .from(attendanceCorrectionEffective)
+        .where(
+          and(
+            inArray(attendanceCorrectionEffective.userId, userIds),
+            inArray(attendanceCorrectionEffective.workDate, dates),
           ),
         ),
     ]);
@@ -1092,12 +1263,72 @@ async function loadResolverData(params: {
     data.cutiByUser.set(c.userId, list);
   }
 
-  for (const row of localLeaveRows) {
+  const factsRowsByKey = new Map<
+    string,
+    Array<{
+      status: string;
+      sumber: string;
+      jamMasuk: Date | null;
+      jamPulang: Date | null;
+    }>
+  >();
+  for (const row of attendanceFactRows) {
     if (!row.userId) continue;
     const key = scheduleKey(row.userId, row.tanggal);
-    const list = data.localLeaveByKey.get(key) ?? [];
-    list.push({ status: row.status, jamMasuk: row.jamMasuk, jamPulang: row.jamPulang });
-    data.localLeaveByKey.set(key, list);
+    const list = factsRowsByKey.get(key) ?? [];
+    list.push({
+      status: row.status,
+      sumber: row.sumber,
+      jamMasuk: row.jamMasuk,
+      jamPulang: row.jamPulang,
+    });
+    factsRowsByKey.set(key, list);
+    if (row.status === "izin" || row.status === "sakit" || row.status === "cuti") {
+      const leaveList = data.localLeaveByKey.get(key) ?? [];
+      leaveList.push({
+        status: row.status,
+        jamMasuk: row.jamMasuk,
+        jamPulang: row.jamPulang,
+      });
+      data.localLeaveByKey.set(key, leaveList);
+    }
+  }
+
+  const overlayByKey = new Map<
+    string,
+    { in?: { at: Date }; out?: { at: Date } }
+  >();
+  for (const row of correctionOverlayRows) {
+    const key = scheduleKey(row.userId, row.workDate);
+    const overlay = overlayByKey.get(key) ?? {};
+    overlay[row.side === "in" ? "in" : "out"] = { at: row.correctedAt };
+    overlayByKey.set(key, overlay);
+  }
+
+  // Evidence sesi per sisi: approved correction -> ARKA -> manual.
+  for (const userId of userIds) {
+    for (const workDate of dates) {
+      const key = scheduleKey(userId, workDate);
+      const rows = factsRowsByKey.get(key) ?? [];
+      const arka = rows.find((row) => row.sumber === "arka") ?? null;
+      const manual = rows.find((row) => row.sumber === "manual") ?? null;
+      const overlay = overlayByKey.get(key);
+      const checkIn: ResolverSideFact = overlay?.in
+        ? { at: overlay.in.at, source: "correction" }
+        : arka?.jamMasuk
+          ? { at: arka.jamMasuk, source: "arka" }
+          : manual?.jamMasuk
+            ? { at: manual.jamMasuk, source: "manual" }
+            : { at: null, source: null };
+      const checkOut: ResolverSideFact = overlay?.out
+        ? { at: overlay.out.at, source: "correction" }
+        : arka?.jamPulang
+          ? { at: arka.jamPulang, source: "arka" }
+          : manual?.jamPulang
+            ? { at: manual.jamPulang, source: "manual" }
+            : { at: null, source: null };
+      data.factsByKey.set(key, { checkIn, checkOut });
+    }
   }
 
   const groupIdList = Array.from(groupIds);
@@ -1121,6 +1352,17 @@ async function loadResolverData(params: {
                 inArray(attendanceGroupVersions.groupId, groupIdList),
                 eq(attendanceGroupVersions.state, "published"),
                 lte(attendanceGroupVersions.effectiveFrom, maxDate),
+                // Batasi preload: versi baseline efektif di awal range + transisi
+                // dalam range. Hindari membaca seluruh histori per grup.
+                or(
+                  gte(attendanceGroupVersions.effectiveFrom, minDate),
+                  sql`${attendanceGroupVersions.effectiveFrom} = (
+                    SELECT MAX(v2.effective_from) FROM attendance_group_versions v2
+                    WHERE v2.group_id = ${attendanceGroupVersions.groupId}
+                      AND v2.state = 'published'
+                      AND v2.effective_from <= ${minDate}
+                  )`,
+                ),
               ),
             )
             .orderBy(desc(attendanceGroupVersions.effectiveFrom)),

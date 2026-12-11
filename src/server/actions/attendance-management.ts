@@ -51,6 +51,11 @@ import {
   previewScheduleOverride,
 } from "@/server/lib/attendance-schedule-override";
 import {
+  extractPgErrorCode,
+  isRetryableAttendanceConflict,
+  withAttendanceRetry,
+} from "@/server/lib/attendance-lock";
+import {
   ATTENDANCE_REMINDER_HORIZON_DAYS,
   markAttendanceReminderScopeDirty,
 } from "@/server/lib/attendance-reminders";
@@ -2405,6 +2410,7 @@ export async function previewAttendanceScheduleOverride(input: unknown) {
   const parsed = previewAttendanceScheduleOverrideSchema.safeParse(input);
   if (!parsed.success) {
     return {
+      success: false as const,
       ok: false as const,
       code: "INVALID_INPUT" as const,
       error:
@@ -2417,9 +2423,14 @@ export async function previewAttendanceScheduleOverride(input: unknown) {
     intent: parsed.data.intent,
   });
   if (!result.ok) {
-    return { ok: false as const, code: result.code, error: result.error };
+    return {
+      success: false as const,
+      ok: false as const,
+      code: result.code,
+      error: result.error,
+    };
   }
-  return { ok: true as const, data: result.data };
+  return { success: true as const, ok: true as const, data: result.data };
 }
 
 /**
@@ -2440,35 +2451,43 @@ export async function commitAttendanceScheduleOverride(input: unknown) {
 
   let txResult: Awaited<ReturnType<typeof commitScheduleOverrideInTx>>;
   try {
-    txResult = await db.transaction((tx) =>
-      commitScheduleOverrideInTx({
-        tx,
-        actorUserId: session.user.id,
-        token: parsed.data.token,
-        intent: parsed.data.intent,
-        confirmed: parsed.data.confirmed,
-      }),
+    txResult = await withAttendanceRetry(() =>
+      db.transaction((tx) =>
+        commitScheduleOverrideInTx({
+          tx,
+          actorUserId: session.user.id,
+          token: parsed.data.token,
+          intent: parsed.data.intent,
+          confirmed: parsed.data.confirmed,
+        }),
+      ),
     );
   } catch (error) {
-    const pgCode = (error as { code?: string } | null)?.code;
-    if (pgCode === "40001" || pgCode === "40P01" || pgCode === "55P03") {
+    const pgCode = extractPgErrorCode(error);
+    if (pgCode && isRetryableAttendanceConflict(error)) {
       console.error("[attendance] schedule override retryable conflict", pgCode);
       return {
+        success: false as const,
         ok: false as const,
         code: "RETRYABLE_CONFLICT" as const,
         error: "Konflik konkurensi saat menyimpan. Ulangi preview dan commit.",
       };
     }
-    console.error("[attendance] schedule override failed", error);
+    console.error("[attendance] schedule override failed", pgCode ?? "unknown");
     throw new Error("Gagal menyimpan perubahan jadwal absensi.");
   }
 
   if (!txResult.ok) {
-    return { ok: false as const, code: txResult.code, error: txResult.error };
+    return {
+      success: false as const,
+      ok: false as const,
+      code: txResult.code,
+      error: txResult.error,
+    };
   }
 
   revalidateAttendancePaths();
-  return { ok: true as const, data: txResult.data };
+  return { success: true as const, ok: true as const, data: txResult.data };
 }
 
 export async function listAttendanceEligibleUsers(): Promise<

@@ -41,6 +41,9 @@ const START = "2030-01-01";
 const DAY_COUNT = 60;
 const NOW = new Date("2026-12-11T00:00:00.000Z");
 
+// Fixture/CI harus menyediakan signing secret yang valid (≥16 karakter).
+process.env.ATTENDANCE_PREVIEW_SECRET ??= "c1-test-secret-0123456789abcdef";
+
 const hasFixture = Boolean(process.env.C1_PG_BIN);
 
 function buildDates(): string[] {

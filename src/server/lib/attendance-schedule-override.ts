@@ -1,14 +1,16 @@
 import "server-only";
 
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { db, type DB, type DBTransaction } from "@/server/db";
 import {
   absensiKaryawan,
+  attendanceCorrectionEffective,
   attendanceDaySnapshots,
   attendanceGroupHolidays,
   attendanceGroupMemberships,
   attendanceGroupVersions,
+  attendanceHolidaySourceHistory,
   attendanceScheduleOverrides,
   attendanceShifts,
   attendanceShiftVersions,
@@ -18,12 +20,15 @@ import {
   users,
 } from "@/server/db/schema";
 import {
-  acquireAttendanceDayLock,
   resolveAttendanceScheduleWithOverridePreview,
   type ResolvedAttendanceSchedule,
   type ScheduleExecutor,
   type ScheduleOverrideMutation,
 } from "@/server/lib/attendance-schedule";
+import {
+  lockAttendanceDayPairs,
+  lockAttendanceUserRows,
+} from "@/server/lib/attendance-lock";
 import { doShiftIntervalsOverlap } from "@/lib/absensi-utils";
 import { addDaysToIsoDate } from "@/lib/utils";
 import { writeAuditLog } from "@/server/lib/audit";
@@ -96,6 +101,7 @@ export interface ScheduleOverridePreview {
   intentHash: string;
   fingerprint: string;
   affected: ScheduleOverrideAffectedRow[];
+  noop: boolean;
   requiresConfirmation: boolean;
 }
 
@@ -113,16 +119,15 @@ interface AbsensiFactRow {
   jamPulang: Date | null;
   keterlambatanMenit: number | null;
   status: string;
+  sumber: string;
 }
 
 const PREVIEW_TTL_MS = 15 * 60 * 1000;
 
-function previewSecret(): string {
-  return (
-    process.env.ATTENDANCE_PREVIEW_SECRET ||
-    process.env.BETTER_AUTH_SECRET ||
-    "arka-c1-preview-dev-secret"
-  );
+function previewSecret(): string | null {
+  const secret =
+    process.env.ATTENDANCE_PREVIEW_SECRET ?? process.env.BETTER_AUTH_SECRET ?? "";
+  return secret.trim().length >= 16 ? secret : null;
 }
 
 function pairKey(pair: Pair): string {
@@ -276,11 +281,21 @@ async function resolveBeforeAfter(params: {
   return { before, after, dates };
 }
 
+export interface EffectiveSideFact {
+  at: Date | null;
+  source: "correction" | "arka" | "manual" | null;
+}
+
+export interface PairFacts {
+  checkIn: EffectiveSideFact;
+  checkOut: EffectiveSideFact;
+}
+
 async function loadFacts(
   executor: ScheduleExecutor,
   pairs: readonly Pair[],
 ): Promise<{
-  factsByKey: Map<string, AbsensiFactRow>;
+  factsByKey: Map<string, PairFacts>;
   snapshotsByKey: Map<
     string,
     {
@@ -295,7 +310,7 @@ async function loadFacts(
 }> {
   const userIds = Array.from(new Set(pairs.map((p) => p.userId)));
   const dates = Array.from(new Set(pairs.map((p) => p.workDate)));
-  const [factRows, snapshotRows] = await Promise.all([
+  const [factRows, snapshotRows, overlayRows] = await Promise.all([
     executor
       .select({
         id: absensiKaryawan.id,
@@ -305,13 +320,14 @@ async function loadFacts(
         jamPulang: absensiKaryawan.jamPulang,
         keterlambatanMenit: absensiKaryawan.keterlambatanMenit,
         status: absensiKaryawan.status,
+        sumber: absensiKaryawan.sumber,
       })
       .from(absensiKaryawan)
       .where(
         and(
           inArray(absensiKaryawan.userId, userIds),
           inArray(absensiKaryawan.tanggal, dates),
-          eq(absensiKaryawan.sumber, "arka"),
+          inArray(absensiKaryawan.sumber, ["arka", "manual"]),
         ),
       ),
     executor
@@ -332,13 +348,73 @@ async function loadFacts(
           inArray(attendanceDaySnapshots.workDate, dates),
         ),
       ),
+    executor
+      .select({
+        userId: attendanceCorrectionEffective.userId,
+        workDate: attendanceCorrectionEffective.workDate,
+        side: attendanceCorrectionEffective.side,
+        correctedAt: attendanceCorrectionEffective.correctedAt,
+        approvalEventId: attendanceCorrectionEffective.approvalEventId,
+      })
+      .from(attendanceCorrectionEffective)
+      .where(
+        and(
+          inArray(attendanceCorrectionEffective.userId, userIds),
+          inArray(attendanceCorrectionEffective.workDate, dates),
+        ),
+      ),
   ]);
 
-  const factsByKey = new Map<string, AbsensiFactRow>();
+  const rowsByKey = new Map<string, AbsensiFactRow[]>();
   for (const row of factRows) {
     if (!row.userId) continue;
-    factsByKey.set(pairKey({ userId: row.userId, workDate: row.tanggal }), row);
+    const key = pairKey({ userId: row.userId, workDate: row.tanggal });
+    const list = rowsByKey.get(key) ?? [];
+    list.push(row);
+    rowsByKey.set(key, list);
   }
+
+  const overlayByKey = new Map<
+    string,
+    {
+      in?: { at: Date; approvalEventId: string };
+      out?: { at: Date; approvalEventId: string };
+    }
+  >();
+  for (const row of overlayRows) {
+    const key = pairKey({ userId: row.userId, workDate: row.workDate });
+    const overlay = overlayByKey.get(key) ?? {};
+    overlay[row.side === "in" ? "in" : "out"] = {
+      at: row.correctedAt,
+      approvalEventId: row.approvalEventId,
+    };
+    overlayByKey.set(key, overlay);
+  }
+
+  const factsByKey = new Map<string, PairFacts>();
+  for (const pair of pairs) {
+    const key = pairKey(pair);
+    const rows = rowsByKey.get(key) ?? [];
+    const arka = rows.find((row) => row.sumber === "arka") ?? null;
+    const manual = rows.find((row) => row.sumber === "manual") ?? null;
+    const overlay = overlayByKey.get(key);
+    const checkIn: EffectiveSideFact = overlay?.in
+      ? { at: overlay.in.at, source: "correction" }
+      : arka?.jamMasuk
+        ? { at: arka.jamMasuk, source: "arka" }
+        : manual?.jamMasuk
+          ? { at: manual.jamMasuk, source: "manual" }
+          : { at: null, source: null };
+    const checkOut: EffectiveSideFact = overlay?.out
+      ? { at: overlay.out.at, source: "correction" }
+      : arka?.jamPulang
+        ? { at: arka.jamPulang, source: "arka" }
+        : manual?.jamPulang
+          ? { at: manual.jamPulang, source: "manual" }
+          : { at: null, source: null };
+    factsByKey.set(key, { checkIn, checkOut });
+  }
+
   const snapshotsByKey = new Map<
     string,
     {
@@ -363,7 +439,7 @@ function buildImpact(params: {
   pairs: readonly Pair[];
   before: Map<string, ResolvedAttendanceSchedule>;
   after: Map<string, ResolvedAttendanceSchedule>;
-  factsByKey: Map<string, AbsensiFactRow>;
+  factsByKey: Map<string, PairFacts>;
   snapshotsByKey: Map<string, { checkoutFinalizedAt: Date | null }>;
 }): ScheduleOverrideAffectedRow[] {
   const { pairs, before, after, factsByKey, snapshotsByKey } = params;
@@ -374,10 +450,10 @@ function buildImpact(params: {
     const afterSchedule = after.get(key);
     if (!beforeSchedule || !afterSchedule) continue;
 
-    const fact = factsByKey.get(key) ?? null;
+    const facts = factsByKey.get(key) ?? null;
     const snapshot = snapshotsByKey.get(key) ?? null;
-    const checkInAt = fact?.jamMasuk ?? null;
-    const checkOutAt = fact?.jamPulang ?? null;
+    const checkInAt = facts?.checkIn.at ?? null;
+    const checkOutAt = facts?.checkOut.at ?? null;
     const isFinalized =
       Boolean(snapshot?.checkoutFinalizedAt) || Boolean(checkOutAt);
     const hasOpenSession = Boolean(checkInAt) && !checkOutAt && !isFinalized;
@@ -426,21 +502,25 @@ interface ReadBasisInput {
   intentHash: string;
   pairs: readonly Pair[];
   before: Map<string, ResolvedAttendanceSchedule>;
-  factsByKey: Map<string, AbsensiFactRow>;
+  after: Map<string, ResolvedAttendanceSchedule>;
+  factsByKey: Map<string, PairFacts>;
   executor: ScheduleExecutor;
 }
 
 /**
  * Membangun basis baca kanonik yang menjadi sidik jari preview. Mencakup versi
- * grup/shift, membership, override, libur/cuti yang berpengaruh, snapshot, serta
- * jam aktual yang relevan.
+ * grup/shift, membership, override, libur/cuti yang berpengaruh, snapshot,
+ * evidence sesi per sisi (correction → ARKA → manual), holiday history, dan
+ * dampak before/after yang ditampilkan.
  */
 async function buildFingerprint(
   input: ReadBasisInput,
 ): Promise<string> {
-  const { actorUserId, intentHash, pairs, before, factsByKey, executor } = input;
+  const { actorUserId, intentHash, pairs, before, after, factsByKey, executor } = input;
   const userIds = Array.from(new Set(pairs.map((p) => p.userId))).sort();
   const dates = Array.from(new Set(pairs.map((p) => p.workDate))).sort();
+  const minDate = dates[0]!;
+  const maxDate = dates[dates.length - 1]!;
   const sortedPairs = [...pairs].sort((a, b) =>
     pairKey(a) < pairKey(b) ? -1 : pairKey(a) > pairKey(b) ? 1 : 0,
   );
@@ -453,6 +533,7 @@ async function buildFingerprint(
     localLeaveRows,
     nationalRows,
     cutiBersamaRows,
+    holidayHistoryRows,
   ] = await Promise.all([
     executor
       .select({
@@ -512,6 +593,8 @@ async function buildFingerprint(
         and(
           inArray(pengajuanCuti.userId, userIds),
           eq(pengajuanCuti.status, "disetujui"),
+          lte(pengajuanCuti.tanggalMulai, maxDate),
+          gte(pengajuanCuti.tanggalSelesai, minDate),
         ),
       )
       .orderBy(pengajuanCuti.userId, pengajuanCuti.tanggalMulai),
@@ -549,6 +632,18 @@ async function buildFingerprint(
       .from(cutiBersama)
       .where(inArray(cutiBersama.tanggal, dates))
       .orderBy(cutiBersama.tanggal),
+    executor
+      .select({
+        id: attendanceHolidaySourceHistory.id,
+        source: attendanceHolidaySourceHistory.source,
+        workDate: attendanceHolidaySourceHistory.workDate,
+        operation: attendanceHolidaySourceHistory.operation,
+        label: attendanceHolidaySourceHistory.label,
+        changedAt: attendanceHolidaySourceHistory.changedAt,
+      })
+      .from(attendanceHolidaySourceHistory)
+      .where(inArray(attendanceHolidaySourceHistory.workDate, dates))
+      .orderBy(attendanceHolidaySourceHistory.workDate, attendanceHolidaySourceHistory.id),
   ]);
 
   const groupIds = Array.from(new Set(membershipRows.map((m) => m.groupId))).sort();
@@ -588,6 +683,7 @@ async function buildFingerprint(
     new Set(
       [
         ...Array.from(before.values()).map((s) => s.shiftVersionId),
+        ...Array.from(after.values()).map((s) => s.shiftVersionId),
         ...overrideRows.map((o) => o.shiftVersionId),
       ].filter((id): id is string => Boolean(id)),
     ),
@@ -616,25 +712,29 @@ async function buildFingerprint(
     intentHash,
     pairs: sortedPairs.map(pairKey),
     schedules: sortedPairs.map((pair) => {
-      const schedule = before.get(pairKey(pair));
-      return schedule
-        ? {
-            key: pairKey(pair),
-            state: schedule.state,
-            scheduleSource: schedule.scheduleSource,
-            groupVersionId: schedule.groupVersionId,
-            shiftVersionId: schedule.shiftVersionId,
-            startsAt: iso(schedule.startsAt),
-            endsAt: iso(schedule.endsAt),
-            holidaySource: schedule.holidaySource,
-            obligation: schedule.obligation,
-            leave: schedule.leave,
-            requiredIntervals: schedule.requiredIntervals.map((i) => ({
-              start: i.start.toISOString(),
-              end: i.end.toISOString(),
-            })),
-          }
-        : { key: pairKey(pair), missing: true };
+      const project = (schedule: ResolvedAttendanceSchedule | undefined) =>
+        schedule
+          ? {
+              state: schedule.state,
+              scheduleSource: schedule.scheduleSource,
+              groupVersionId: schedule.groupVersionId,
+              shiftVersionId: schedule.shiftVersionId,
+              startsAt: iso(schedule.startsAt),
+              endsAt: iso(schedule.endsAt),
+              holidaySource: schedule.holidaySource,
+              obligation: schedule.obligation,
+              leave: schedule.leave,
+              requiredIntervals: schedule.requiredIntervals.map((i) => ({
+                start: i.start.toISOString(),
+                end: i.end.toISOString(),
+              })),
+            }
+          : null;
+      return {
+        key: pairKey(pair),
+        before: project(before.get(pairKey(pair))),
+        after: project(after.get(pairKey(pair))),
+      };
     }),
     overrides: overrideRows.map((row) => ({
       userId: row.userId,
@@ -680,11 +780,10 @@ async function buildFingerprint(
       .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
       .map(([key, fact]) => ({
         key,
-        id: fact.id,
-        jamMasuk: iso(fact.jamMasuk),
-        jamPulang: iso(fact.jamPulang),
-        keterlambatanMenit: fact.keterlambatanMenit,
-        status: fact.status,
+        checkInAt: iso(fact.checkIn.at),
+        checkInSource: fact.checkIn.source,
+        checkOutAt: iso(fact.checkOut.at),
+        checkOutSource: fact.checkOut.source,
       })),
     approvedCuti: cutiRows.map((row) => ({
       id: row.id,
@@ -714,6 +813,14 @@ async function buildFingerprint(
       kind: row.kind,
       label: row.label,
     })),
+    holidayHistory: holidayHistoryRows.map((row) => ({
+      id: row.id,
+      source: row.source,
+      workDate: row.workDate,
+      operation: row.operation,
+      label: row.label,
+      changedAt: iso(row.changedAt),
+    })),
   };
 
   return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
@@ -728,19 +835,45 @@ interface TokenPayload {
   exp: number;
 }
 
-function signPreviewToken(payload: TokenPayload): string {
+function signPreviewToken(payload: TokenPayload): string | null {
+  const secret = previewSecret();
+  if (!secret) return null;
   const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-  const signature = createHmac("sha256", previewSecret())
-    .update(body)
-    .digest("base64url");
+  const signature = createHmac("sha256", secret).update(body).digest("base64url");
   return `${body}.${signature}`;
+}
+
+function isTokenPayload(value: unknown): value is TokenPayload {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return (
+    record.v === 1 &&
+    typeof record.actor === "string" &&
+    record.actor.length > 0 &&
+    typeof record.intentHash === "string" &&
+    /^[0-9a-f]{64}$/.test(record.intentHash) &&
+    typeof record.fingerprint === "string" &&
+    /^[0-9a-f]{64}$/.test(record.fingerprint) &&
+    Array.isArray(record.pairs) &&
+    record.pairs.every((pair) => typeof pair === "string") &&
+    typeof record.exp === "number" &&
+    Number.isFinite(record.exp)
+  );
 }
 
 function verifyPreviewToken(token: string): TokenPayload | null {
   if (typeof token !== "string") return null;
-  const [body, signature] = token.split(".");
+  // Wajib tepat dua segmen; segmen ekstra/suffix ditolak.
+  const segments = token.split(".");
+  if (segments.length !== 2) return null;
+  const [body, signature] = segments;
   if (!body || !signature) return null;
-  const expected = createHmac("sha256", previewSecret()).update(body).digest();
+  if (!/^[A-Za-z0-9_-]+$/.test(body) || !/^[A-Za-z0-9_-]+$/.test(signature)) {
+    return null;
+  }
+  const secret = previewSecret();
+  if (!secret) return null;
+  const expected = createHmac("sha256", secret).update(body).digest();
   let provided: Buffer;
   try {
     provided = Buffer.from(signature, "base64url");
@@ -749,14 +882,14 @@ function verifyPreviewToken(token: string): TokenPayload | null {
   }
   if (provided.length !== expected.length) return null;
   if (!timingSafeEqual(provided, expected)) return null;
-  let payload: TokenPayload;
+  let parsed: unknown;
   try {
-    payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    parsed = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
   } catch {
     return null;
   }
-  if (payload.v !== 1) return null;
-  return payload;
+  if (!isTokenPayload(parsed)) return null;
+  return parsed;
 }
 
 async function validateOverridePrerequisites(params: {
@@ -984,6 +1117,7 @@ export async function previewScheduleOverride(params: {
     intentHash,
     pairs,
     before,
+    after,
     factsByKey,
     executor,
   });
@@ -998,6 +1132,17 @@ export async function previewScheduleOverride(params: {
     pairs: pairs.map(pairKey).sort(),
     exp: expiresAt.getTime(),
   });
+  if (!token) {
+    console.error(
+      "[attendance] preview signing secret tidak tersedia; preview ditolak (fail-closed).",
+    );
+    return {
+      ok: false,
+      code: "INVALID_INPUT",
+      error:
+        "Preview jadwal tidak tersedia: signing secret absensi belum dikonfigurasi.",
+    };
+  }
 
   return {
     ok: true,
@@ -1008,9 +1153,16 @@ export async function previewScheduleOverride(params: {
       intentHash,
       fingerprint,
       affected,
-      requiresConfirmation: affected.some((row) => row.requiresConfirmation),
+      noop: affected.every((row) => sameProjection(row.before, row.after)),
+      requiresConfirmation:
+        !affected.every((row) => sameProjection(row.before, row.after)) &&
+        affected.some((row) => row.requiresConfirmation),
     },
   };
+}
+
+function sameProjection(a: ScheduleProjection, b: ScheduleProjection): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
 
 async function applyOverrideMutations(params: {
@@ -1078,6 +1230,7 @@ export async function commitScheduleOverrideInTx(params: {
   intentHash: string;
   fingerprint: string;
   affected: ScheduleOverrideAffectedRow[];
+  noop: boolean;
 }>> {
   const { tx, actorUserId, token, intent } = params;
   const now = params.now ?? new Date();
@@ -1130,40 +1283,18 @@ export async function commitScheduleOverrideInTx(params: {
   const prereq = await validateOverridePrerequisites({ executor: tx, intent });
   if (!prereq.ok) return prereq;
 
-  // 1. Lock user row ascending (serialisasi penulis membership/jadwal).
+  // 1. Lock user rows ascending (FOR NO KEY UPDATE) sebelum day lock, sesuai
+  //    protokol deterministik bersama clock/group/membership writer.
   const userIds = Array.from(new Set(pairs.map((p) => p.userId))).sort();
-  await tx
-    .select({ id: users.id })
-    .from(users)
-    .where(inArray(users.id, userIds))
-    .orderBy(asc(users.id))
-    .for("update");
+  await lockAttendanceUserRows(tx, userIds);
 
   // 2. Day lock dedup & urut tanggal lalu userId, termasuk tetangga overnight.
-  const datePairs = Array.from(
-    new Map(
-      pairs
-        .flatMap((pair) => [
-          { userId: pair.userId, workDate: addDaysToIsoDate(pair.workDate, -1) },
-          pair,
-          { userId: pair.userId, workDate: addDaysToIsoDate(pair.workDate, 1) },
-        ])
-        .map((pair) => [pairKey(pair), pair] as const),
-    ).values(),
-  ).sort((a, b) =>
-    a.workDate < b.workDate
-      ? -1
-      : a.workDate > b.workDate
-        ? 1
-        : a.userId < b.userId
-          ? -1
-          : a.userId > b.userId
-            ? 1
-            : 0,
-  );
-  for (const pair of datePairs) {
-    await acquireAttendanceDayLock(tx, pair.userId, pair.workDate);
-  }
+  const datePairs = pairs.flatMap((pair) => [
+    { userId: pair.userId, workDate: addDaysToIsoDate(pair.workDate, -1) },
+    pair,
+    { userId: pair.userId, workDate: addDaysToIsoDate(pair.workDate, 1) },
+  ]);
+  await lockAttendanceDayPairs(tx, datePairs);
 
   // 3. Re-read di bawah lock dan bandingkan fingerprint.
   const { before, after } = await resolveBeforeAfter({
@@ -1177,6 +1308,7 @@ export async function commitScheduleOverrideInTx(params: {
     intentHash,
     pairs,
     before,
+    after,
     factsByKey,
     executor: tx,
   });
@@ -1188,12 +1320,6 @@ export async function commitScheduleOverrideInTx(params: {
     };
   }
 
-  const overlap = validateNoOverlap({
-    after,
-    mutations: overrideMutations(intent),
-  });
-  if (!overlap.ok) return overlap;
-
   const affected = buildImpact({
     pairs,
     before,
@@ -1201,6 +1327,21 @@ export async function commitScheduleOverrideInTx(params: {
     factsByKey,
     snapshotsByKey,
   });
+
+  // Replay/no-op: jika dampak before == after, jangan tulis ulang mutasi/audit.
+  if (affected.every((row) => sameProjection(row.before, row.after))) {
+    return {
+      ok: true,
+      data: { intentHash, fingerprint, affected, noop: true },
+    };
+  }
+
+  const overlap = validateNoOverlap({
+    after,
+    mutations: overrideMutations(intent),
+  });
+  if (!overlap.ok) return overlap;
+
   const requiresConfirmation = affected.some((row) => row.requiresConfirmation);
   if (requiresConfirmation && params.confirmed !== true) {
     return {
@@ -1258,6 +1399,6 @@ export async function commitScheduleOverrideInTx(params: {
 
   return {
     ok: true,
-    data: { intentHash, fingerprint, affected },
+    data: { intentHash, fingerprint, affected, noop: false },
   };
 }
