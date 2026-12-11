@@ -8,6 +8,7 @@ import {
   resolveAttendanceSchedule,
   resolveAttendanceScheduleBatch,
 } from "@/server/lib/attendance-schedule";
+import { commitScheduleOverrideInTx } from "@/server/lib/attendance-schedule-override";
 import {
   absensiKaryawan,
   attendanceDaySnapshots,
@@ -358,6 +359,271 @@ describe("C1 unified schedule resolver — scheduleSource / obligation / leave /
       expect(batched.endsAt?.toISOString() ?? null).toBe(
         single.endsAt?.toISOString() ?? null,
       );
+    }
+  });
+});
+
+
+describe("C1 remediation — historical, membership conflict, preview token", () => {
+  it("reports explicit membership conflict instead of silently picking latest", async () => {
+    const res = await resolve(
+      MONDAY,
+      baseMap({
+        memberships: [
+          {
+            id: "m-a",
+            userId: USER,
+            groupId: GROUP,
+            effectiveFrom: "2030-01-01",
+            effectiveTo: null,
+            groupCode: "GRP",
+            groupName: "Grup",
+          },
+          {
+            id: "m-b",
+            userId: USER,
+            groupId: "g-2",
+            effectiveFrom: "2029-01-01",
+            effectiveTo: null,
+            groupCode: "GRP2",
+            groupName: "Grup 2",
+          },
+        ],
+      }),
+    );
+    expect(res.membershipConflict).toBe(true);
+    expect(res.state).toBe("unresolved_roster");
+    expect(res.scheduleSource).toBe("unresolved");
+  });
+
+  it("keeps approved leave represented for legacy cohort", async () => {
+    const res = await resolve(
+      MONDAY,
+      baseMap({
+        memberships: [],
+        cuti: [
+          {
+            userId: USER,
+            tanggalMulai: "2030-01-01",
+            tanggalSelesai: "2030-01-31",
+          },
+        ],
+      }),
+    );
+    expect(res.state).toBe("legacy");
+    expect(res.leave).toBe("full");
+    expect(res.obligation).toBe("none");
+  });
+
+  it("does not let later leave mutate a completed snapshot assessment", async () => {
+    const snapshots = [
+      {
+        id: "snap-done",
+        userId: USER,
+        workDate: MONDAY,
+        state: "scheduled",
+        groupMembershipId: "m-1",
+        groupVersionId: VERSION,
+        shiftVersionId: WD,
+        startsAt: new Date("2030-01-07T02:00:00.000Z"),
+        endsAt: new Date("2030-01-07T09:00:00.000Z"),
+        checkoutExpectedAt: new Date("2030-01-07T08:00:00.000Z"),
+        checkoutFinalizedAt: new Date("2030-01-07T08:30:00.000Z"),
+        snapshot: {
+          version: 1,
+          workDate: MONDAY,
+          state: "scheduled",
+          groupId: GROUP,
+          groupCode: "GRP",
+          groupName: "Grup",
+          scheduleType: "fixed",
+          shiftCode: "WD",
+          shiftName: "Weekday",
+          startTime: "09:00",
+          endTime: "16:00",
+          endDayOffset: 0,
+          lateToleranceMinutes: 0,
+          allowedModes: ["wfo"],
+          requireWfoGps: true,
+          respectNationalHoliday: true,
+          respectCollectiveLeave: true,
+          locations: [],
+          holidayLabel: null,
+          holidaySource: null,
+          freezeAt: "2030-01-06T22:00:00.000Z",
+        },
+      },
+    ];
+    const res = await resolve(
+      MONDAY,
+      baseMap({
+        snapshots,
+        localLeave: [
+          {
+            id: "fact-done",
+            userId: USER,
+            tanggal: MONDAY,
+            status: "hadir",
+            sumber: "arka",
+            jamMasuk: new Date("2030-01-07T02:00:00.000Z"),
+            jamPulang: new Date("2030-01-07T08:30:00.000Z"),
+          },
+          {
+            userId: USER,
+            tanggal: MONDAY,
+            status: "izin",
+            jamMasuk: null,
+            jamPulang: null,
+          },
+        ],
+      }),
+    );
+    expect(res.sessionState).toBe("completed");
+    expect(res.obligation).toBe("required");
+    expect(res.leave).toBe("none");
+    expect(res.currentLeave).toBe("full");
+    expect(res.checkoutExpectedAt?.toISOString()).toBe("2030-01-07T08:00:00.000Z");
+    expect(res.checkoutExpectedSource).toBe("finalized");
+  });
+
+  it("uses live expected checkout for an open snapshot session", async () => {
+    const snapshots = [
+      {
+        id: "snap-open",
+        userId: USER,
+        workDate: MONDAY,
+        state: "scheduled",
+        groupMembershipId: "m-1",
+        groupVersionId: VERSION,
+        shiftVersionId: WD,
+        startsAt: new Date("2030-01-07T02:00:00.000Z"),
+        endsAt: new Date("2030-01-07T08:00:00.000Z"),
+        checkoutExpectedAt: null,
+        checkoutFinalizedAt: null,
+        snapshot: {
+          version: 1,
+          workDate: MONDAY,
+          state: "scheduled",
+          groupId: GROUP,
+          groupCode: "GRP",
+          groupName: "Grup",
+          scheduleType: "fixed",
+          shiftCode: "WD",
+          shiftName: "Weekday",
+          startTime: "09:00",
+          endTime: "15:00",
+          endDayOffset: 0,
+          lateToleranceMinutes: 0,
+          allowedModes: ["wfo"],
+          requireWfoGps: true,
+          respectNationalHoliday: true,
+          respectCollectiveLeave: true,
+          locations: [],
+          holidayLabel: null,
+          holidaySource: null,
+          freezeAt: "2030-01-06T22:00:00.000Z",
+        },
+      },
+    ];
+    const res = await resolve(
+      MONDAY,
+      baseMap({
+        snapshots,
+        localLeave: [
+          {
+            id: "fact-open",
+            userId: USER,
+            tanggal: MONDAY,
+            status: "hadir",
+            sumber: "arka",
+            jamMasuk: new Date("2030-01-07T02:00:00.000Z"),
+            jamPulang: null,
+          },
+        ],
+      }),
+    );
+    expect(res.sessionState).toBe("open");
+    expect(res.checkoutExpectedAt?.toISOString()).toBe("2030-01-07T09:00:00.000Z");
+    expect(res.checkoutExpectedSource).toBe("live");
+  });
+
+  it("distinguishes finalized null expected from legacy snapshot fallback", async () => {
+    const snapshots = [
+      {
+        id: "snap-null",
+        userId: USER,
+        workDate: MONDAY,
+        state: "scheduled",
+        groupMembershipId: "m-1",
+        groupVersionId: VERSION,
+        shiftVersionId: WD,
+        startsAt: new Date("2030-01-07T02:00:00.000Z"),
+        endsAt: new Date("2030-01-07T09:00:00.000Z"),
+        checkoutExpectedAt: null,
+        checkoutFinalizedAt: new Date("2030-01-07T09:30:00.000Z"),
+        snapshot: {
+          version: 1,
+          workDate: MONDAY,
+          state: "scheduled",
+          groupId: GROUP,
+          groupCode: "GRP",
+          groupName: "Grup",
+          scheduleType: "fixed",
+          shiftCode: "WD",
+          shiftName: "Weekday",
+          startTime: "09:00",
+          endTime: "16:00",
+          endDayOffset: 0,
+          lateToleranceMinutes: 0,
+          allowedModes: ["wfo"],
+          requireWfoGps: true,
+          respectNationalHoliday: true,
+          respectCollectiveLeave: true,
+          locations: [],
+          holidayLabel: null,
+          holidaySource: null,
+          freezeAt: "2030-01-06T22:00:00.000Z",
+        },
+      },
+    ];
+    const res = await resolve(
+      MONDAY,
+      baseMap({
+        snapshots,
+        localLeave: [
+          {
+            id: "fact-null",
+            userId: USER,
+            tanggal: MONDAY,
+            status: "hadir",
+            sumber: "arka",
+            jamMasuk: new Date("2030-01-07T02:00:00.000Z"),
+            jamPulang: new Date("2030-01-07T09:30:00.000Z"),
+          },
+        ],
+      }),
+    );
+    expect(res.sessionState).toBe("completed");
+    expect(res.checkoutExpectedAt).toBeNull();
+    expect(res.checkoutExpectedSource).toBe("none");
+  });
+
+  it("rejects malformed or extra-segment preview tokens", async () => {
+    const intent = {
+      mode: "off" as const,
+      userIds: [USER],
+      workDate: MONDAY,
+      reason: "Uji token",
+    };
+    for (const token of ["abc", "a.b.c", "!!!.???"]) {
+      const result = await commitScheduleOverrideInTx({
+        tx: {} as never,
+        actorUserId: USER,
+        token,
+        intent,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.code).toBe("PREVIEW_STALE");
     }
   });
 });

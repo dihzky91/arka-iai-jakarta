@@ -775,7 +775,12 @@ function decorateSnapshotSchedule(params: {
 }): ResolvedAttendanceSchedule {
   const { snapshotSchedule, snapshot, sessionState, liveSchedule, currentLeave } =
     params;
-  const frozenExpected = snapshot.checkoutExpectedAt ?? snapshot.endsAt ?? null;
+  const finalized = Boolean(snapshot.checkoutFinalizedAt);
+  // Marker finalisasi terisi dengan expected null berarti sesi ditutup ketika
+  // jadwal tidak punya akhir. Marker null (legacy) memakai fallback snapshot.
+  const frozenExpected = finalized
+    ? (snapshot.checkoutExpectedAt ?? null)
+    : (snapshot.endsAt ?? null);
   const expectedAt =
     sessionState === "open" ? (liveSchedule?.endsAt ?? null) : frozenExpected;
   const expectedSource: NonNullable<
@@ -785,8 +790,10 @@ function decorateSnapshotSchedule(params: {
       ? expectedAt
         ? "live"
         : "none"
-      : snapshot.checkoutExpectedAt
-        ? "finalized"
+      : finalized
+        ? snapshot.checkoutExpectedAt
+          ? "finalized"
+          : "none"
         : expectedAt
           ? "snapshot_fallback"
           : "none";
