@@ -32,13 +32,14 @@ import {
   cutiBersama,
   divisi,
   pengajuanCuti,
-  roleCapabilities,
   saldoCutiKompensasi,
   saldoCutiTahunan,
-  userCapabilityOverrides,
-  userRoles,
   users,
 } from "@/server/db/schema";
+import {
+  getEligibleApproverUsers,
+  resolveCutiApprovalRule,
+} from "@/server/lib/cuti-approvers";
 import {
   getCurrentUserAccess,
   requirePermission,
@@ -140,6 +141,8 @@ export type CutiFormOptions = {
     jumlahTahapApproval: number;
     labelTahap1: string;
     labelTahap2: string;
+    lockedApproverStep2: CutiUserOption | null;
+    isSelfLockedApprover2: boolean;
   };
   approvers: CutiUserOption[];
   colleagues: CutiUserOption[];
@@ -197,94 +200,6 @@ async function generateApprovalCode(tx: DBTransaction, tahun: number): Promise<s
 
 async function lockCutiRequester(tx: DBTransaction, userId: string) {
   await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
-}
-
-/**
- * Resolve daftar user aktif yang memiliki izin `cuti:approve` (atau Super Admin),
- * mengikuti aturan dynamic RBAC + override + fallback legacy role ARKA.
- */
-async function getEligibleApproverUsers(excludeUserId?: string): Promise<CutiUserOption[]> {
-  const [activeUsers, approveRoleCaps, allUserRoles, approveOverrides] = await Promise.all([
-    db
-      .select({
-        id: users.id,
-        namaLengkap: users.namaLengkap,
-        jabatan: users.jabatan,
-        divisiNama: divisi.nama,
-        role: users.role,
-        roleId: users.roleId,
-        isSuperAdmin: users.isSuperAdmin,
-      })
-      .from(users)
-      .leftJoin(divisi, eq(users.divisiId, divisi.id))
-      .where(eq(users.isActive, true))
-      .orderBy(asc(users.namaLengkap)),
-    db
-      .select({ roleId: roleCapabilities.roleId })
-      .from(roleCapabilities)
-      .where(eq(roleCapabilities.capability, "cuti:approve")),
-    db.select({ userId: userRoles.userId, roleId: userRoles.roleId }).from(userRoles),
-    db
-      .select({
-        userId: userCapabilityOverrides.userId,
-        effect: userCapabilityOverrides.effect,
-      })
-      .from(userCapabilityOverrides)
-      .where(eq(userCapabilityOverrides.capability, "cuti:approve")),
-  ]);
-
-  const roleIdsWithApprove = new Set(approveRoleCaps.map((r) => r.roleId));
-
-  const extraRolesByUser = new Map<string, number[]>();
-  for (const ur of allUserRoles) {
-    const arr = extraRolesByUser.get(ur.userId) ?? [];
-    arr.push(ur.roleId);
-    extraRolesByUser.set(ur.userId, arr);
-  }
-
-  const overrideByUser = new Map<string, string>();
-  for (const ov of approveOverrides) {
-    overrideByUser.set(ov.userId, ov.effect);
-  }
-
-  const result: CutiUserOption[] = [];
-
-  for (const u of activeUsers) {
-    if (excludeUserId && u.id === excludeUserId) continue;
-
-    let eligible = false;
-    if (u.isSuperAdmin) {
-      eligible = true;
-    } else {
-      const ov = overrideByUser.get(u.id);
-      if (ov === "grant") {
-        eligible = true;
-      } else if (ov === "revoke") {
-        eligible = false;
-      } else {
-        const dynamicRoleIds = [
-          ...(u.roleId ? [u.roleId] : []),
-          ...(extraRolesByUser.get(u.id) ?? []),
-        ];
-        if (dynamicRoleIds.length > 0) {
-          eligible = dynamicRoleIds.some((rid) => roleIdsWithApprove.has(rid));
-        } else {
-          eligible = u.role === "admin" || u.role === "pejabat";
-        }
-      }
-    }
-
-    if (eligible) {
-      result.push({
-        id: u.id,
-        namaLengkap: u.namaLengkap,
-        jabatan: u.jabatan,
-        divisiNama: u.divisiNama,
-      });
-    }
-  }
-
-  return result;
 }
 
 async function getCutiBersamaDatesForYears(years: number[], executor: DBTransaction | typeof db = db): Promise<string[]> {
@@ -391,12 +306,23 @@ export async function getCutiFormOptions(tahunInput?: number): Promise<CutiFormO
       divisiNama: u.divisiNama,
     }));
 
+  const rule = resolveCutiApprovalRule({
+    requesterId: session.user.id,
+    jumlahTahapApproval: config.jumlahTahapApproval,
+    labelTahap1: config.labelTahap1,
+    labelTahap2: config.labelTahap2,
+    defaultApproverTahap2Id: config.defaultApproverTahap2Id,
+    eligibleApprovers: approvers,
+  });
+
   return {
     konfigurasi: {
       tahun,
-      jumlahTahapApproval: config.jumlahTahapApproval,
-      labelTahap1: config.labelTahap1,
-      labelTahap2: config.labelTahap2,
+      jumlahTahapApproval: rule.effectiveTotalSteps,
+      labelTahap1: rule.effectiveLabelTahap1,
+      labelTahap2: rule.labelTahap2,
+      lockedApproverStep2: rule.lockedApproverStep2,
+      isSelfLockedApprover2: rule.isSelfLockedApprover2,
     },
     approvers,
     colleagues,
@@ -518,8 +444,16 @@ export async function createPengajuanCuti(input: unknown) {
     };
   }
 
-  // Validasi approver tahap 1 & 2 sesuai konfigurasi
-  const totalSteps = config.jumlahTahapApproval === 2 ? 2 : 1;
+  // Validasi approver tahap 1 & 2 sesuai konfigurasi (+ kunci tahap 2 & Opsi A self-requester)
+  const rule = resolveCutiApprovalRule({
+    requesterId: session.user.id,
+    jumlahTahapApproval: config.jumlahTahapApproval,
+    labelTahap1: config.labelTahap1,
+    labelTahap2: config.labelTahap2,
+    defaultApproverTahap2Id: config.defaultApproverTahap2Id,
+    eligibleApprovers,
+  });
+  const totalSteps = rule.effectiveTotalSteps;
   const eligibleMap = new Map(eligibleApprovers.map((a) => [a.id, a]));
 
   if (data.approverStep1Id === session.user.id) {
@@ -539,30 +473,41 @@ export async function createPengajuanCuti(input: unknown) {
 
   let approver2: CutiUserOption | null = null;
   if (totalSteps === 2) {
-    if (!data.approverStep2Id) {
-      return {
-        ok: false as const,
-        error: `Approver tahap 2 (${config.labelTahap2}) wajib dipilih.`,
-      };
-    }
-    if (data.approverStep2Id === session.user.id) {
-      return {
-        ok: false as const,
-        error: "Anda tidak dapat memilih diri sendiri sebagai approver tahap 2.",
-      };
-    }
-    if (data.approverStep2Id === data.approverStep1Id) {
-      return {
-        ok: false as const,
-        error: "Approver tahap 1 dan tahap 2 harus orang yang berbeda.",
-      };
-    }
-    approver2 = eligibleMap.get(data.approverStep2Id) ?? null;
-    if (!approver2) {
-      return {
-        ok: false as const,
-        error: "Approver tahap 2 yang dipilih tidak valid atau tidak memiliki izin approval.",
-      };
+    if (rule.lockedApproverStep2) {
+      if (approver1.id === rule.lockedApproverStep2.id) {
+        return {
+          ok: false as const,
+          error:
+            "Approver tahap 1 tidak boleh sama dengan approver tahap 2 yang sudah ditetapkan.",
+        };
+      }
+      approver2 = rule.lockedApproverStep2;
+    } else {
+      if (!data.approverStep2Id) {
+        return {
+          ok: false as const,
+          error: `Approver tahap 2 (${rule.labelTahap2}) wajib dipilih.`,
+        };
+      }
+      if (data.approverStep2Id === session.user.id) {
+        return {
+          ok: false as const,
+          error: "Anda tidak dapat memilih diri sendiri sebagai approver tahap 2.",
+        };
+      }
+      if (data.approverStep2Id === data.approverStep1Id) {
+        return {
+          ok: false as const,
+          error: "Approver tahap 1 dan tahap 2 harus orang yang berbeda.",
+        };
+      }
+      approver2 = eligibleMap.get(data.approverStep2Id) ?? null;
+      if (!approver2) {
+        return {
+          ok: false as const,
+          error: "Approver tahap 2 yang dipilih tidak valid atau tidak memiliki izin approval.",
+        };
+      }
     }
   }
 
@@ -655,7 +600,7 @@ export async function createPengajuanCuti(input: unknown) {
       {
         pengajuanCutiId: cutiId,
         stepOrder: 1,
-        stepLabel: config.labelTahap1,
+        stepLabel: rule.effectiveLabelTahap1,
         approverId: approver1.id,
         status: "menunggu" as const,
       },
@@ -664,7 +609,7 @@ export async function createPengajuanCuti(input: unknown) {
             {
               pengajuanCutiId: cutiId,
               stepOrder: 2,
-              stepLabel: config.labelTahap2,
+              stepLabel: rule.labelTahap2,
               approverId: approver2.id,
               status: "menunggu" as const,
             },
@@ -702,7 +647,7 @@ export async function createPengajuanCuti(input: unknown) {
         userId: approver1.id,
         type: "cuti_approval",
         title: "Pengajuan Cuti Menunggu Persetujuan",
-        message: `**${requester.namaLengkap}** mengajukan **${jenisLabel}** (${calc.workingDays} hari kerja, ${rentangLabel}) dan menunggu persetujuan Anda (${config.labelTahap1}).`,
+        message: `**${requester.namaLengkap}** mengajukan **${jenisLabel}** (${calc.workingDays} hari kerja, ${rentangLabel}) dan menunggu persetujuan Anda (${rule.effectiveLabelTahap1}).`,
         cutiId,
         eventKey: buildNotificationEventKey("cuti", cutiId, "step-1", "created-approver"),
       },

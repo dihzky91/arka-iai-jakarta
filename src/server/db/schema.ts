@@ -3965,6 +3965,10 @@ export const konfigurasiCuti = pgTable(
     labelTahap2: varchar("label_tahap_2", { length: 100 })
       .notNull()
       .default("HRD / Direktur Eksekutif"),
+    defaultApproverTahap2Id: text("default_approver_tahap_2_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
     updatedBy: text("updated_by").references(() => users.id),
     updatedAt: timestamp("updated_at").defaultNow(),
   },

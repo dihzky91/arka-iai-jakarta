@@ -13,6 +13,7 @@ import {
   divisi,
 } from "@/server/db/schema";
 import { getKonfigurasiCutiInternal } from "@/server/lib/saldo-cuti";
+import { getEligibleApproverUsers } from "@/server/lib/cuti-approvers";
 import { requireAnyCapability, requirePermission, requireSession } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
 import { recordHolidaySourceHistory } from "@/server/lib/attendance-holidays";
@@ -34,6 +35,11 @@ export async function getKonfigurasiCuti(tahun: number) {
   return getKonfigurasiCutiInternal(tahun);
 }
 
+export async function getEligibleApproversForConfig() {
+  await requirePermission("saldoCuti", "view");
+  return getEligibleApproverUsers();
+}
+
 export async function upsertKonfigurasiCuti(input: unknown) {
   const session = await requirePermission("saldoCuti", "manage");
 
@@ -50,7 +56,25 @@ export async function upsertKonfigurasiCuti(input: unknown) {
     jumlahTahapApproval,
     labelTahap1,
     labelTahap2,
+    defaultApproverTahap2Id,
   } = parsed.data;
+
+  const normalizedApproverTahap2Id =
+    jumlahTahapApproval === 2 ? (defaultApproverTahap2Id ?? null) : null;
+
+  if (normalizedApproverTahap2Id) {
+    const eligibleApprovers = await getEligibleApproverUsers();
+    const isEligible = eligibleApprovers.some(
+      (a) => a.id === normalizedApproverTahap2Id,
+    );
+    if (!isEligible) {
+      return {
+        ok: false as const,
+        error:
+          "Approver tahap 2 yang dipilih tidak aktif atau tidak memiliki izin approval cuti.",
+      };
+    }
+  }
 
   const [existing] = await db
     .select({ id: konfigurasiCuti.id })
@@ -68,6 +92,7 @@ export async function upsertKonfigurasiCuti(input: unknown) {
         jumlahTahapApproval,
         labelTahap1,
         labelTahap2,
+        defaultApproverTahap2Id: normalizedApproverTahap2Id,
         updatedBy: session.user.id,
         updatedAt: new Date(),
       })
@@ -81,6 +106,7 @@ export async function upsertKonfigurasiCuti(input: unknown) {
       jumlahTahapApproval,
       labelTahap1,
       labelTahap2,
+      defaultApproverTahap2Id: normalizedApproverTahap2Id,
       updatedBy: session.user.id,
     });
   }
@@ -90,7 +116,10 @@ export async function upsertKonfigurasiCuti(input: unknown) {
     aksi: "KONFIGURASI_CUTI_UPDATED",
     entitasType: "konfigurasi_cuti",
     entitasId: String(tahun),
-    detail: parsed.data,
+    detail: {
+      ...parsed.data,
+      defaultApproverTahap2Id: normalizedApproverTahap2Id,
+    },
   });
 
   revalidatePath("/cuti");

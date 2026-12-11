@@ -3,6 +3,7 @@
 import { and, asc, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import {
+  requireAnyCapability,
   requireCapability,
   requirePermission,
 } from "@/server/actions/auth";
@@ -198,9 +199,12 @@ export async function listHonorariumBatches(
 export async function listHonorariumBatchesPage(
   filters?: Partial<z.infer<typeof listBatchPageSchema>>,
 ): Promise<HonorariumBatchPage> {
-  await requirePermission("honorarium", "view")
-    .catch(() => requirePermission("jadwalUjian", "view"))
-    .catch(() => requireCapability("keuangan:view"));
+  await requireAnyCapability([
+    "honorarium:view",
+    "jadwal_pelatihan:view",
+    "jadwal_ujian:view",
+    "keuangan:view",
+  ]);
   const parsed = listBatchPageSchema.parse(filters ?? {});
 
   if (

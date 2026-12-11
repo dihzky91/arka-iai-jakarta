@@ -15,7 +15,7 @@ import {
   kelasPelatihan,
   programs,
 } from "@/server/db/schema";
-import { requirePermission } from "@/server/actions/auth";
+import { requireAnyCapability, requirePermission } from "@/server/actions/auth";
 import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
 
 const expertiseLevelSchema = z.enum(["basic", "middle", "senior"]);
@@ -92,7 +92,12 @@ export type InstructorRow = {
 };
 
 export async function listInstructors() {
-  await requirePermission("jadwalPelatihan", "view");
+  await requireAnyCapability([
+    "jadwal_pelatihan:view",
+    "jadwal_ujian:view",
+    "honorarium:view",
+    "keuangan:view",
+  ]);
 
   const rows = await db
     .select()
