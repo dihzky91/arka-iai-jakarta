@@ -8,7 +8,7 @@
 | A2 — Security Hardening | Selesai · PASS WITH NOTES · Rollout NOT READY | Review Claude atas `23d4d37` selesai tanpa security blocker. [Review A2](execution/A2_REVIEW.md) |
 | M1 — Hotfix Cuti lintas tahun (R-01, R-04) | Belum disetujui untuk eksekusi | [Review A1](execution/A1_REVIEW.md) |
 | M2 — Hardening akses Honorarium (R-02, R-03) | Belum disetujui untuk eksekusi | [Keputusan](DECISION_LOG.md) |
-| B1 — Inventory, expand dan rollback | Bukti lokal PASS WITH NOTES · gate target terbuka | B-01–B-04 ditindaklanjuti. Inventory live, staging dan ledger target menunggu bukti. [Laporan B1](execution/B1_REPORT.md) · [Review B1](execution/B1_REVIEW.md) |
+| B1 — Inventory, expand dan rollback | Bukti lokal PASS WITH NOTES · gate target terbuka | B-01–B-04 ditutup setelah review ulang (11 tes Postgres, suite 592/69). Inventory live, staging dan ledger target menunggu bukti. [Laporan B1](execution/B1_REPORT.md) · [Review B1](execution/B1_REVIEW.md) |
 | C1 dan fase selanjutnya | Menunggu pembukaan | Staging, perangkat, dan scheduler menunggu gate terkait. |
 
 Catatan scope 11 Desember 2026. Perubahan workspace berupa sepuluh dokumen rencana. Tidak ada perubahan application code, eksekusi SQL, merge atau deployment.

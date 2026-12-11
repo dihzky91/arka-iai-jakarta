@@ -88,9 +88,9 @@ Self-grant capability oleh admin biasa lewat `updateUserAccess` diterima Product
 
 | Finding | Ringkasan | Status |
 | --- | --- | --- |
-| B-01 | Gate katalog belum mencatat selisih SQL terhadap `schema.ts` (23 CHECK, 6 urutan indeks, beda nama). | Prosedur memakai katalog hasil replay dan mencatat selisih. Verifikasi target masih terbuka. |
-| B-02 | Tes Postgres dilewati tanpa variabel fixture. | Checklist rilis mensyaratkan 11 lulus dan 0 dilewati. |
-| B-03 | `report_all` dan rollback update konfigurasi belum diuji di Postgres. | Dua tes Postgres ditambahkan. |
-| B-04 | Query ledger membatalkan pemeriksaan FK bila tabel ledger belum ada. | Query katalog dan ledger memakai blok terpisah. |
+| B-01 | Gate katalog belum mencatat selisih SQL terhadap `schema.ts` (23 CHECK, 6 urutan indeks, beda nama). | Ditutup pada dokumen setelah review ulang. Verifikasi target masih terbuka. |
+| B-02 | Tes Postgres dilewati tanpa variabel fixture. | Ditutup. Checklist rilis mensyaratkan 11 lulus dan 0 dilewati. |
+| B-03 | `report_all` dan rollback update konfigurasi belum diuji di Postgres. | Ditutup. Dua tes Postgres diverifikasi. |
+| B-04 | Query ledger membatalkan pemeriksaan FK bila tabel ledger belum ada. | Ditutup. Blok terpisah diverifikasi. |
 
 [Review B1](execution/B1_REVIEW.md)

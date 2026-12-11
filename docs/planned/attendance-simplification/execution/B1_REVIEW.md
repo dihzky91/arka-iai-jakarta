@@ -79,3 +79,23 @@ Jika `public.arka_feature_migrations` belum ada, `SELECT` ledger membatalkan tra
 5. Rehearsal staging termasuk rollback aplikasi dua generasi.
 
 Karena `main` masih memuat celah AF-06/AF-07, usulan Codex untuk unit keamanan independen berbasis `main` layak dipertimbangkan bila expand schema tertunda. Perlu keputusan Product Owner.
+
+## Review ulang tindak lanjut — 11 Desember 2026
+
+Commit yang direview: `f4a2d85`. Bagian di atas menilai versi sebelum perbaikan.
+
+| Finding | Hasil review ulang | Status |
+| --- | --- | --- |
+| B-01 | Laporan B1 menetapkan katalog hasil replay SQL sebagai acuan, membandingkan definisi dan bukan nama, serta mencatat angka selisih yang sama dengan review. | Ditutup pada dokumen. Verifikasi target tetap terbuka. |
+| B-02 | Runbook mensyaratkan 11 tes lulus dan 0 dilewati. | Ditutup |
+| B-03 | Tes `report_all` (termasuk baris tanpa owner dan batas tanggal) serta rollback update konfigurasi yang sudah ada ditambahkan. | Ditutup |
+| B-04 | Preflight katalog dan query ledger dipisah. Blok preflight berhasil pada database dengan dan tanpa tabel ledger, blok ledger mengembalikan tujuh baris. | Ditutup |
+
+Verifikasi pada PostgreSQL 17.2 loopback: tes B1 11/11, suite penuh 592 tes / 69 file, typecheck dan ESLint file tes exit 0.
+
+Catatan Info:
+
+- Prosedur B-01 belum disertai query atau skrip untuk mengekstrak dan membandingkan katalog. Siapkan sebelum rehearsal staging agar hasilnya dapat diulang.
+- Tabel "Hasil verifikasi" di laporan B1 masih memuat angka lama (9 dan 590). Angka terbaru ada pada subbagian tindak lanjut.
+
+Kesimpulan tidak berubah: bukti lokal diterima, B1 belum dapat ditutup sampai gate target lulus, rollout production NOT READY.
