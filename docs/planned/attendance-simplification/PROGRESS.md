@@ -81,3 +81,7 @@ B1-D3 memberi conditional GO setelah Codex mengonfirmasi kontrak dan fixture dis
 C1 READY untuk DeepSeek. Codex memverifikasi 0083–0090 pada PostgreSQL 18.1 disposable dengan Node 24.13.0, seed berulang, 780 pasangan sintetis, constraint dan advisory lock dua sesi. Schema dan migration tetap milik Codex. B1 tetap terbuka dan B1-D2 wajib sebelum merge/deployment. [Bukti fixture dan kriteria C1](execution/C1_HANDOFF.md)
 
 Checkpoint C1 `ee2b1b28943900f2cdf505f5864fe620452f9287` didorong ke branch kerja. Paket B1 RO-DEV dan RO-PROD, inventaris binding/RBAC/API serta permintaan metadata Usage siap diajukan ke PO. Approval terpisah masih diperlukan per target. [Paket persetujuan B1](execution/B1_FINAL_REPORT.md#paket-persetujuan-read-only-b1-d4)
+
+## C1-REVIEW — 11 Desember 2026
+
+Review Codex terhadap implementasi DeepSeek `8d955d1ccf71af2c0038d7b5585d311b05affc6f` menghasilkan **FAIL / REMEDIATION REQUIRED**. Smart Validation grup, konsistensi historis, dan deadlock writer clock-out/edit menjadi acceptance blocker. DeepSeek memegang C1-R01–R05 pada branch implementasi. Codex memegang re-review, schema dan migration. C1 tetap terbuka dan C2 BLOCKED. B1 dan B1-D2 tetap menjadi gate rilis terpisah. [Temuan, hasil tes dan handoff remediation](execution/C1_REVIEW.md)

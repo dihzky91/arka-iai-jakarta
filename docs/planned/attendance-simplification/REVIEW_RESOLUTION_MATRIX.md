@@ -115,3 +115,15 @@ Self-grant capability oleh admin biasa lewat `updateUserAccess` diterima Product
 B1 tetap terbuka untuk bukti dan review akhir Claude. [Handoff C1](execution/C1_HANDOFF.md) · [Asesmen gate](execution/B1_FINAL_REPORT.md) · [Review Claude](execution/B1_REVIEW.md)
 
 [Review B1](execution/B1_REVIEW.md)
+
+### Technical review C1
+
+| ID | Severity dan disposisi | Owner remediation |
+| --- | --- | --- |
+| C1-01 | High, blocker. Group-level Smart Validation efektif hari ini tertahan guard existing. | DeepSeek, C1-R01 |
+| C1-02 | High, blocker. Ekspektasi checkout final belum diproyeksikan dan leave terkini menghitung ulang kewajiban historis. | DeepSeek, C1-R02 |
+| C1-03 | High, blocker. Deadlock clock-out dengan edit terkonfirmasi dan revalidasi konteks/affected set belum lengkap. | DeepSeek, C1-R03 |
+| C1-04 | Medium, terbuka. Secret/token, fingerprint, replay dan error contract perlu hardening. | DeepSeek, C1-R04 |
+| C1-05 | Medium, terbuka. Konflik membership, parity leave dan batas volume preload perlu dibuktikan. | DeepSeek, C1-R05 |
+
+Verdict **FAIL / REMEDIATION REQUIRED**. Codex meninjau ulang setelah DeepSeek menyerahkan diff dan bukti. Integrasi C1 dan C2 tertahan. [C1 Review](execution/C1_REVIEW.md)
