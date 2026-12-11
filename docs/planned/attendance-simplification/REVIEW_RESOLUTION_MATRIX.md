@@ -93,4 +93,18 @@ Self-grant capability oleh admin biasa lewat `updateUserAccess` diterima Product
 | B-03 | `report_all` dan rollback update konfigurasi belum diuji di Postgres. | Ditutup. Dua tes Postgres diverifikasi. |
 | B-04 | Query ledger membatalkan pemeriksaan FK bila tabel ledger belum ada. | Ditutup. Blok terpisah diverifikasi. |
 
+### Review rehearsal staging B1
+
+| ID | Status review terakhir | Cakupan tersisa |
+| --- | --- | --- |
+| S-01 | Ditutup dengan catatan reproduksibilitas. Tindak lanjut S-06 ditutup. | Bukti eksekusi lama mengikuti laporan operator. |
+| S-02 | Ditutup untuk restore arsip fixture sesuai B1-D1. | Restore ke Neon, ownership, ACL, volume nyata, dan target waktu pulih. |
+| S-03 | Ditutup pada dokumentasi. | Diff definisi katalog live dan risiko volume. |
+| S-04 | Ditutup. | Replay independen staging cocok. |
+| S-05 | Ditutup. | Status approval dan bukti staging diperbarui. |
+| S-06 | Ditutup. | Rollback dan retry 0086 pada replay. |
+| S-07 | Ditutup berdasarkan laporan operator. | Bukti build Node 24 diterima. |
+
+Gate B1 tetap terbuka untuk binding dan inventaris live, keputusan RBAC, konsumen API, Usage atau pengecualian PO, dan review akhir. B1-D2 mewajibkan latihan rollback aplikasi dua generasi sebelum merge ke `main` atau deployment. [Asesmen gate](execution/B1_FINAL_REPORT.md) · [Review Claude](execution/B1_REVIEW.md)
+
 [Review B1](execution/B1_REVIEW.md)
