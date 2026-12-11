@@ -111,6 +111,10 @@ function makeSchedule(
     locations: [],
     holidayLabel: null,
     holidaySource: null,
+    scheduleSource: "fixed",
+    obligation: "required",
+    leave: "none",
+    requiredIntervals: [],
     ...overrides,
   };
 }

@@ -85,3 +85,11 @@ Checkpoint C1 `ee2b1b28943900f2cdf505f5864fe620452f9287` didorong ke branch kerj
 ## C1-REVIEW — 11 Desember 2026
 
 Review Codex terhadap implementasi DeepSeek `8d955d1ccf71af2c0038d7b5585d311b05affc6f` menghasilkan **FAIL / REMEDIATION REQUIRED**. Smart Validation grup, konsistensi historis, dan deadlock writer clock-out/edit menjadi acceptance blocker. DeepSeek memegang C1-R01–R05 pada branch implementasi. Codex memegang re-review, schema dan migration. C1 tetap terbuka dan C2 BLOCKED. B1 dan B1-D2 tetap menjadi gate rilis terpisah. [Temuan, hasil tes dan handoff remediation](execution/C1_REVIEW.md)
+
+## Re-review C1 — 12 Desember 2026
+
+SHA remediasi `3fa8823294eaae9669b3221168f963779ef44384` tetap **FAIL / REMEDIATION REQUIRED**. Lima action existing tetap memakai guard lama. Probe PostgreSQL membuktikan versi superseded yang disimpan sebagai draft bisa dipublish ulang, publish biasa menerima token konfirmasi invalid, serta anggota baru lolos dari revalidasi affected set saat commit menunggu group lock. B1 PG 11/11 dan C1 PG 10/10 lulus. DeepSeek memegang perbaikan aplikasi dan race. Codex memegang perubahan schema untuk state `superseded` dan re-review. C1 terbuka, C2 BLOCKED, B1 terbuka, Production NOT READY. B1-D2 tetap wajib. [Re-review dan tindak lanjut](execution/C1_REREVIEW.md)
+
+## Penyelesaian scope C1-D1 — 12 Desember 2026
+
+Codex mengambil alih scope jadwal tetap weekday/weekend dan override individu. Verdict C1 lokal **PASS WITH NOTES**, 46 tes serial lulus tanpa skip, termasuk 11 B1 PG, 10 C1 PG, dan golden parity 780 pasangan. Mutasi roster, membership dan libur grup mempertahankan jalur legacy. Jadwal tetap efektif hari ini memakai Smart Validation, `0091` dan status terminal `superseded`. Pemeriksaan browser manual belum dilakukan. B1 tetap terbuka, Production NOT READY, dan B1-D2 tetap wajib. Pembukaan C2 mengikuti gate tersendiri. [Penyelesaian C1](execution/C1_FINALIZATION.md)

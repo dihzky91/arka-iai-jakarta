@@ -3338,6 +3338,10 @@ export const attendanceGroupVersions = pgTable(
       .notNull(),
   },
   (t) => [
+    check(
+      "attendance_group_versions_state_chk",
+      sql`${t.state} IN ('draft', 'published', 'superseded')`,
+    ),
     uniqueIndex("attendance_group_versions_published_group_date_uidx")
       .on(t.groupId, t.effectiveFrom)
       .where(sql`${t.state} = 'published'`),

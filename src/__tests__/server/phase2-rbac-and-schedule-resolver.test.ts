@@ -278,7 +278,10 @@ describe("Fase 2 — Real RBAC D-05 (No admin bypass) & Real Schedule/Holiday Re
 
     const baseMembership = {
       id: "mem-1",
+      userId: "u-1",
       groupId: "grp-1",
+      effectiveFrom: "2026-12-01",
+      effectiveTo: null,
       groupCode: "GRP_HQ",
       groupName: "Staf Kantor",
     };
@@ -343,7 +346,7 @@ describe("Fase 2 — Real RBAC D-05 (No admin bypass) & Real Schedule/Holiday Re
       executor: buildExecutor({
         membership: baseMembership,
         groupVersion: fixedVersion,
-        fixedWeekday: { isoWeekday: 4, shiftVersionId: "shiftv-reg" },
+        fixedWeekday: { groupVersionId: "grpv-fixed", isoWeekday: 4, shiftVersionId: "shiftv-reg" },
         shiftVersion: shiftReg,
       }) as never,
       now: new Date("2026-12-10T01:00:00.000Z"),
@@ -357,7 +360,7 @@ describe("Fase 2 — Real RBAC D-05 (No admin bypass) & Real Schedule/Holiday Re
       executor: buildExecutor({
         membership: baseMembership,
         groupVersion: fixedVersion,
-        fixedWeekday: { isoWeekday: 6, shiftVersionId: null },
+        fixedWeekday: { groupVersionId: "grpv-fixed", isoWeekday: 6, shiftVersionId: null },
       }) as never,
       now: new Date("2026-12-12T01:00:00.000Z"),
     });
@@ -379,7 +382,7 @@ describe("Fase 2 — Real RBAC D-05 (No admin bypass) & Real Schedule/Holiday Re
       executor: buildExecutor({
         membership: baseMembership,
         groupVersion: fixedVersion,
-        fixedWeekday: { isoWeekday: 5, shiftVersionId: "shiftv-reg" },
+        fixedWeekday: { groupVersionId: "grpv-fixed", isoWeekday: 5, shiftVersionId: "shiftv-reg" },
         shiftVersion: shiftReg,
         nationalHoliday: { date: "2026-12-25", name: "Hari Raya Natal" },
       }) as never,
@@ -393,10 +396,10 @@ describe("Fase 2 — Real RBAC D-05 (No admin bypass) & Real Schedule/Holiday Re
       executor: buildExecutor({
         membership: baseMembership,
         groupVersion: fixedVersion,
-        fixedWeekday: { isoWeekday: 5, shiftVersionId: "shiftv-reg" },
+        fixedWeekday: { groupVersionId: "grpv-fixed", isoWeekday: 5, shiftVersionId: "shiftv-reg" },
         shiftVersion: shiftReg,
         nationalHoliday: { date: "2026-12-25", name: "Hari Raya Natal" },
-        groupHoliday: { kind: "working_override", label: "Piket Natal" },
+        groupHoliday: { groupId: "grp-1", workDate: "2026-12-25", kind: "working_override", label: "Piket Natal" },
       }) as never,
       now: new Date("2026-12-24T01:00:00.000Z"),
     });
@@ -407,9 +410,9 @@ describe("Fase 2 — Real RBAC D-05 (No admin bypass) & Real Schedule/Holiday Re
       executor: buildExecutor({
         membership: baseMembership,
         groupVersion: fixedVersion,
-        fixedWeekday: { isoWeekday: 6, shiftVersionId: null },
+        fixedWeekday: { groupVersionId: "grpv-fixed", isoWeekday: 6, shiftVersionId: null },
         nationalHoliday: { date: "2026-12-26", name: "Libur" },
-        groupHoliday: { kind: "working_override", label: "Override" },
+        groupHoliday: { groupId: "grp-1", workDate: "2026-12-26", kind: "working_override", label: "Override" },
       }) as never,
       now: new Date("2026-12-24T01:00:00.000Z"),
     });

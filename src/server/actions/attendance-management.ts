@@ -3,6 +3,7 @@
 import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
+import type { z } from "zod";
 import { db } from "@/server/db";
 import {
   absensiLocations,
@@ -47,6 +48,24 @@ import {
   validateShiftWindowNotOpen,
 } from "@/server/lib/attendance-schedule";
 import {
+  commitScheduleOverrideInTx,
+  previewScheduleOverride,
+} from "@/server/lib/attendance-schedule-override";
+import {
+  extractPgErrorCode,
+  isRetryableAttendanceConflict,
+  lockAttendanceGroupRows,
+  withAttendanceRetry,
+} from "@/server/lib/attendance-lock";
+import {
+  buildGroupVersionPublishPlan,
+  GROUP_CHANGE_REASON_DEFAULT,
+} from "@/server/lib/attendance-group-plans";
+import {
+  commitScheduleChangeInTx,
+  previewScheduleChange,
+} from "@/server/lib/attendance-schedule-change";
+import {
   ATTENDANCE_REMINDER_HORIZON_DAYS,
   markAttendanceReminderScopeDirty,
 } from "@/server/lib/attendance-reminders";
@@ -66,6 +85,9 @@ import {
   saveAttendanceRosterDraftSchema,
   updateAttendanceLocationSchema,
   upsertAttendanceGroupHolidaySchema,
+  previewAttendanceScheduleOverrideSchema,
+  commitAttendanceScheduleOverrideSchema,
+  attendanceGroupChangeSchema,
 } from "@/lib/validators/attendance-management.schema";
 
 function revalidateAttendancePaths() {
@@ -576,7 +598,7 @@ export interface AttendanceGroupSummary {
   versions: Array<{
     id: string;
     effectiveFrom: string;
-    state: "draft" | "published";
+    state: "draft" | "published" | "superseded";
     scheduleType: AttendanceScheduleType;
     allowedModes: AttendanceMode[];
     requireWfoGps: boolean;
@@ -657,7 +679,7 @@ export async function listAttendanceGroups(): Promise<AttendanceGroupSummary[]> 
     list.push({
       id: v.id,
       effectiveFrom: v.effectiveFrom,
-      state: v.state as "draft" | "published",
+      state: v.state as "draft" | "published" | "superseded",
       scheduleType: v.scheduleType as AttendanceScheduleType,
       allowedModes: (v.allowedModes ?? ["wfo"]) as AttendanceMode[],
       requireWfoGps: v.requireWfoGps,
@@ -901,7 +923,7 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
       if (!existingVer || existingVer.groupId !== group.id) {
         return { ok: false as const, error: "Versi grup tidak ditemukan." };
       }
-      if (existingVer.state === "published") {
+      if (existingVer.state !== "draft" || existingVer.publishedAt !== null) {
         return {
           ok: false as const,
           error:
@@ -994,251 +1016,285 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
   return txResult;
 }
 
+type AttendanceGroupChangeInput = z.infer<typeof attendanceGroupChangeSchema>;
+
+async function buildAttendanceGroupChangePlan(
+  executor: Parameters<typeof buildGroupVersionPublishPlan>[0],
+  input: AttendanceGroupChangeInput,
+  now: Date,
+) {
+  return buildGroupVersionPublishPlan(executor, {
+    versionId: input.versionId,
+    reason: input.reason,
+    now,
+  });
+}
+
+async function commitAttendanceGroupChangeWithToken(params: {
+  actorUserId: string;
+  input: AttendanceGroupChangeInput;
+  token: string;
+  now: Date;
+}) {
+  const { actorUserId, input, token, now } = params;
+  try {
+    return await withAttendanceRetry(
+      () =>
+        db.transaction(async (tx) => {
+          const built = await buildAttendanceGroupChangePlan(tx, input, now);
+          if (!built.ok) {
+            return {
+              ok: false as const,
+              code: built.code as
+                | "INVALID_INPUT"
+                | "NOT_FOUND"
+                | "SCHEDULE_CONFLICT",
+              error: built.error,
+            };
+          }
+          return commitScheduleChangeInTx({
+            tx,
+            actorUserId,
+            plan: built.plan,
+            rebuildPlan: () => buildAttendanceGroupChangePlan(tx, input, now),
+            token,
+            confirmed: input.confirmed,
+            now,
+          });
+        }),
+      3,
+    );
+  } catch (error) {
+    if (isRetryableAttendanceConflict(error)) {
+      console.error(
+        "[attendance] group change retryable conflict",
+        extractPgErrorCode(error) ?? "unknown",
+      );
+      return {
+        ok: false as const,
+        code: "RETRYABLE_CONFLICT" as const,
+        error: "Konflik konkurensi saat menyimpan. Ulangi preview dan commit.",
+      };
+    }
+    console.error(
+      "[attendance] group change failed",
+      extractPgErrorCode(error) ?? "unknown",
+    );
+    throw new Error("Gagal menyimpan perubahan jadwal absensi.");
+  }
+}
+
+/**
+ * Preview Smart Validation group-level: group version publish, group holiday,
+ * membership assign/end dan roster publish. Read-only.
+ */
+export async function previewAttendanceGroupChange(input: unknown) {
+  const session = await requireExplicitCapability("absensi:manage");
+  const parsed = attendanceGroupChangeSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: "INVALID_INPUT" as const,
+      error: parsed.error.issues[0]?.message ?? "Intent perubahan grup tidak valid.",
+    };
+  }
+  const now = new Date();
+  const built = await buildAttendanceGroupChangePlan(db, parsed.data, now);
+  if (!built.ok) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: built.code,
+      error: built.error,
+    };
+  }
+  const preview = await previewScheduleChange({
+    actorUserId: session.user.id,
+    plan: built.plan,
+    now,
+  });
+  if (!preview.ok) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: preview.code,
+      error: preview.error,
+    };
+  }
+  return { success: true as const, ok: true as const, data: preview.data };
+}
+
+/**
+ * Commit Smart Validation group-level dengan token preview.
+ */
+export async function commitAttendanceGroupChange(input: unknown) {
+  const session = await requireExplicitCapability("absensi:manage");
+  const parsed = attendanceGroupChangeSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: "INVALID_INPUT" as const,
+      error: parsed.error.issues[0]?.message ?? "Intent perubahan grup tidak valid.",
+    };
+  }
+  if (!parsed.data.previewToken) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: "INVALID_INPUT" as const,
+      error: "Token preview wajib ada. Jalankan preview terlebih dahulu.",
+    };
+  }
+  const now = new Date();
+  const result = await commitAttendanceGroupChangeWithToken({
+    actorUserId: session.user.id,
+    input: parsed.data,
+    token: parsed.data.previewToken,
+    now,
+  });
+  if (!result.ok) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: result.code,
+      error: result.error,
+    };
+  }
+  revalidateAttendancePaths();
+  return { success: true as const, ok: true as const, data: result.data };
+}
+
+/**
+ * Jalur backward-compatible: bila token tidak diberikan, hitung preview lebih
+ * dulu lalu commit jika tidak memerlukan konfirmasi. Jika konfirmasi diperlukan,
+ * kembalikan CONFIRMATION_REQUIRED beserta token preview agar client dapat
+ * meminta alasan eksplisit.
+ */
+async function runGroupChangeAutoCommit(params: {
+  actorUserId: string;
+  input: AttendanceGroupChangeInput;
+}) {
+  const now = new Date();
+  let result:
+    | Awaited<ReturnType<typeof commitScheduleChangeInTx>>
+    | {
+        ok: false;
+        code: "INVALID_INPUT" | "NOT_FOUND" | "SCHEDULE_CONFLICT" | "PREVIEW_STALE" | "CONFIRMATION_REQUIRED";
+        error: string;
+        preview?: unknown;
+      };
+  try {
+    result = await withAttendanceRetry(
+      () =>
+        db.transaction(async (tx) => {
+          const built = await buildAttendanceGroupChangePlan(tx, params.input, now);
+          if (!built.ok) {
+            return {
+              ok: false as const,
+              code: built.code as
+                | "INVALID_INPUT"
+                | "NOT_FOUND"
+                | "SCHEDULE_CONFLICT",
+              error: built.error,
+            };
+          }
+          const preview = await previewScheduleChange({
+            actorUserId: params.actorUserId,
+            plan: built.plan,
+            executor: tx,
+            now,
+          });
+          if (!preview.ok) {
+            return {
+              ok: false as const,
+              code: preview.code,
+              error: preview.error,
+            };
+          }
+          if (preview.data.requiresConfirmation) {
+            return {
+              ok: false as const,
+              code: "CONFIRMATION_REQUIRED" as const,
+              error:
+                "Perubahan jam pulang <= jam masuk aktual (atau menjadi off). Konfirmasi eksplisit dan alasan diperlukan.",
+              preview: preview.data,
+            };
+          }
+          return commitScheduleChangeInTx({
+            tx,
+            actorUserId: params.actorUserId,
+            plan: built.plan,
+            rebuildPlan: () => buildAttendanceGroupChangePlan(tx, params.input, now),
+            token: preview.data.token,
+            now,
+          });
+        }),
+      3,
+    );
+  } catch (error) {
+    if (isRetryableAttendanceConflict(error)) {
+      console.error(
+        "[attendance] group change retryable conflict",
+        extractPgErrorCode(error) ?? "unknown",
+      );
+      return {
+        success: false as const,
+        ok: false as const,
+        code: "RETRYABLE_CONFLICT" as const,
+        error: "Konflik konkurensi saat menyimpan. Ulangi preview dan commit.",
+      };
+    }
+    console.error(
+      "[attendance] group change failed",
+      extractPgErrorCode(error) ?? "unknown",
+    );
+    throw new Error("Gagal menyimpan perubahan jadwal absensi.");
+  }
+  if (!result.ok) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: result.code,
+      error: result.error,
+      ...(("preview" in result && result.preview) ? { preview: result.preview } : {}),
+    };
+  }
+  revalidateAttendancePaths();
+  return { success: true as const, ok: true as const, data: result.data };
+}
+
 export async function publishAttendanceGroupVersion(input: unknown) {
   const session = await requireExplicitCapability("absensi:manage");
   const parsed = publishAttendanceGroupVersionSchema.safeParse(input);
   if (!parsed.success) {
-    return { ok: false as const, error: "ID versi grup tidak valid." };
+    return { success: false as const, ok: false as const, code: "INVALID_INPUT" as const, error: "ID versi grup tidak valid." };
   }
-
-  const txResult = await db.transaction(async (tx) => {
-    const [ver] = await tx
-      .select()
-      .from(attendanceGroupVersions)
-      .where(eq(attendanceGroupVersions.id, parsed.data.versionId))
-      .for("update");
-
-    if (!ver) {
-      return { ok: false as const, error: "Versi grup tidak ditemukan." };
-    }
-    if (ver.state === "published") {
-      return {
-        ok: false as const,
-        error: "Versi grup ini sudah diterbitkan.",
-      };
-    }
-
-    // D-06: revalidasi approver koreksi saat publish.
-    const approverCheck = await validateCorrectionApproverSelection(
-      tx,
-      ver.correctionApproverUserId,
-    );
-    if (!approverCheck.ok) {
-      return { ok: false as const, error: approverCheck.error };
-    }
-
-    // Lock parent group untuk serialisasi publish paralel pada tanggal efektif yang sama
-    const [group] = await tx
-      .select()
-      .from(attendanceGroups)
-      .where(eq(attendanceGroups.id, ver.groupId))
-      .for("update");
-
-    if (!group || group.archivedAt) {
-      return {
-        ok: false as const,
-        error: "Grup absensi tidak aktif atau sudah diarsipkan.",
-      };
-    }
-
-    const [locs, fixedDays, sameDatePublished] = await Promise.all([
-      tx
-        .select()
-        .from(attendanceGroupLocations)
-        .where(eq(attendanceGroupLocations.groupVersionId, ver.id)),
-      tx
-        .select()
-        .from(attendanceFixedWeekdays)
-        .where(eq(attendanceFixedWeekdays.groupVersionId, ver.id)),
-      tx
-        .select({ id: attendanceGroupVersions.id })
-        .from(attendanceGroupVersions)
-        .where(
-          and(
-            eq(attendanceGroupVersions.groupId, ver.groupId),
-            eq(attendanceGroupVersions.effectiveFrom, ver.effectiveFrom),
-            eq(attendanceGroupVersions.state, "published"),
-          ),
-        )
-        .limit(1),
-    ]);
-
-    if (sameDatePublished.length > 0) {
-      return {
-        ok: false as const,
-        error: `Sudah ada versi terbit untuk tanggal efektif ${ver.effectiveFrom}.`,
-      };
-    }
-
-    const allowedModes = (ver.allowedModes ?? []) as AttendanceMode[];
-    if (allowedModes.includes("wfo") && ver.requireWfoGps && locs.length === 0) {
-      return {
-        ok: false as const,
-        error: "Grup dengan WFO wajib GPS harus memiliki minimal satu lokasi.",
-      };
-    }
-
-    let earliestStartTime: string | null = null;
-    if (ver.scheduleType === "fixed") {
-      if (fixedDays.length !== 7) {
-        return {
-          ok: false as const,
-          error: "Jadwal fixed harus memiliki tepat 7 hari ISO sebelum diterbitkan.",
-        };
-      }
-      const svIds = Array.from(
-        new Set(
-          fixedDays
-            .map((d) => d.shiftVersionId)
-            .filter((id): id is string => Boolean(id)),
-        ),
-      );
-      if (svIds.length > 0) {
-        const svRows = await tx
-          .select({
-            id: attendanceShiftVersions.id,
-            startTime: attendanceShiftVersions.startTime,
-            endTime: attendanceShiftVersions.endTime,
-            endDayOffset: attendanceShiftVersions.endDayOffset,
-            shiftName: attendanceShifts.name,
-            archivedAt: attendanceShifts.archivedAt,
-          })
-          .from(attendanceShiftVersions)
-          .innerJoin(
-            attendanceShifts,
-            eq(attendanceShifts.id, attendanceShiftVersions.shiftId),
-          )
-          .where(inArray(attendanceShiftVersions.id, svIds));
-
-        if (svRows.some((s) => s.archivedAt !== null)) {
-          return {
-            ok: false as const,
-            error: "Tidak dapat menerbitkan grup yang merujuk shift diarsipkan.",
-          };
-        }
-
-        const svMap = new Map(svRows.map((s) => [s.id, s]));
-        const dayShiftMap = new Map<
-          number,
-          {
-            startTime: string;
-            endTime: string;
-            endDayOffset: 0 | 1;
-            shiftName: string;
-          }
-        >();
-        for (const d of fixedDays) {
-          if (!d.shiftVersionId) continue;
-          const sv = svMap.get(d.shiftVersionId)!;
-          const normStart = normalizeTimeToHHmm(sv.startTime);
-          if (!earliestStartTime || normStart < earliestStartTime) {
-            earliestStartTime = normStart;
-          }
-          dayShiftMap.set(d.isoWeekday, {
-            startTime: normStart,
-            endTime: normalizeTimeToHHmm(sv.endTime),
-            endDayOffset: (sv.endDayOffset === 1 ? 1 : 0) as 0 | 1,
-            shiftName: sv.shiftName,
-          });
-        }
-        const overlapCheck = validateFixedWeekdaysNoOverlap(dayShiftMap);
-        if (!overlapCheck.ok) return overlapCheck;
-      }
-    }
-
-    // F2-REV-08: Kunci day lock anggota terdampak terlebih dahulu, baru ambil waktu server & cek cutoff
-    const memberRows = await tx
-      .select({ userId: attendanceGroupMemberships.userId })
-      .from(attendanceGroupMemberships)
-      .where(
-        and(
-          eq(attendanceGroupMemberships.groupId, ver.groupId),
-          or(
-            isNull(attendanceGroupMemberships.effectiveTo),
-            sql`${attendanceGroupMemberships.effectiveTo} > ${ver.effectiveFrom}`,
-          ),
-        ),
-      );
-    const memberIds = Array.from(new Set(memberRows.map((m) => m.userId))).sort();
-    for (const uid of memberIds) {
-      await acquireAttendanceDayLock(tx, uid, ver.effectiveFrom);
-    }
-    if (memberIds.length > 0) {
-      const [existingSnap] = await tx
-        .select({ workDate: attendanceDaySnapshots.workDate })
-        .from(attendanceDaySnapshots)
-        .where(
-          and(
-            inArray(attendanceDaySnapshots.userId, memberIds),
-            gte(attendanceDaySnapshots.workDate, ver.effectiveFrom),
-          ),
-        )
-        .limit(1);
-      if (existingSnap) {
-        return {
-          ok: false as const,
-          error: `Tanggal ${existingSnap.workDate} sudah terkunci snapshot. Pilih tanggal efektif setelahnya.`,
-        };
-      }
-    }
-
-    // Periksa cutoff pembekuan terhadap jadwal SEBELUM perubahan (versi terbit lama) dan SESUDAH perubahan (versi baru)
-    // memakai waktu server terbaru SETELAH seluruh lock diperoleh (F2-REV-08).
-    const beforeStartTimes = await getGroupShiftStartTimesForDateInTx(tx, {
-      groupId: ver.groupId,
-      workDate: ver.effectiveFrom,
+  const intent = {
+    kind: "group_version_publish" as const,
+    versionId: parsed.data.versionId,
+    reason: parsed.data.reason ?? GROUP_CHANGE_REASON_DEFAULT,
+    previewToken: parsed.data.previewToken,
+    confirmed: parsed.data.confirmed,
+  };
+  if (parsed.data.previewToken && parsed.data.reason) {
+    return commitAttendanceGroupChange({
+      ...intent,
+      reason: parsed.data.reason,
+      previewToken: parsed.data.previewToken,
     });
-    const postLockNow = new Date();
-    const futureCheck = validateShiftWindowNotOpen(
-      ver.effectiveFrom,
-      postLockNow,
-      [earliestStartTime, ...beforeStartTimes],
-    );
-    if (!futureCheck.ok) return futureCheck;
-
-    await tx
-      .update(attendanceGroupVersions)
-      .set({
-        state: "published",
-        publishedAt: postLockNow,
-        updatedAt: postLockNow,
-      })
-      .where(
-        and(
-          eq(attendanceGroupVersions.id, ver.id),
-          eq(attendanceGroupVersions.state, "draft"),
-        ),
-      );
-
-    await writeAuditLog(
-      {
-        userId: session.user.id,
-        aksi: "ATTENDANCE_GROUP_VERSION_PUBLISHED",
-        entitasType: "attendance_group_version",
-        entitasId: ver.id,
-        detail: {
-          groupId: ver.groupId,
-          effectiveFrom: ver.effectiveFrom,
-          scheduleType: ver.scheduleType,
-        },
-      },
-      tx,
-    );
-
-    // F4.1: tandai horizon terdampak untuk rebuild reminder (transaksi sama).
-    await markAttendanceReminderScopeDirty(tx, {
-      workDates: horizonDatesFrom(ver.effectiveFrom, postLockNow),
-      reason: "group_version_published",
-      now: postLockNow,
-    });
-
-    return { ok: true as const, versionId: ver.id };
-  });
-
-  if (txResult.ok) revalidateAttendancePaths();
-  return txResult;
+  }
+  if (parsed.data.confirmed || parsed.data.previewToken) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: "CONFIRMATION_REQUIRED" as const,
+      error: "Konfirmasi memerlukan token preview dan alasan perubahan.",
+    };
+  }
+  return runGroupChangeAutoCommit({ actorUserId: session.user.id, input: intent });
 }
-
 export async function assignAttendanceGroupMembership(input: unknown) {
   const session = await requireExplicitCapability("absensi:manage");
   const parsed = assignAttendanceGroupMembershipSchema.safeParse(input);
@@ -1257,6 +1313,12 @@ export async function assignAttendanceGroupMembership(input: unknown) {
   const effectiveTo = parsed.data.effectiveTo ?? null;
 
   const txResult = await db.transaction(async (tx) => {
+    const sourceGroups = await tx
+      .select({ groupId: attendanceGroupMemberships.groupId })
+      .from(attendanceGroupMemberships)
+      .where(eq(attendanceGroupMemberships.userId, userId));
+    const lockedGroupIds = new Set([groupId, ...sourceGroups.map((row) => row.groupId)]);
+    await lockAttendanceGroupRows(tx, [...lockedGroupIds]);
     // Lock row `users` sebelum cek overlap & mutasi rentang (kontrak DATA_MIGRATION.md)
     const [targetUser] = await tx
       .select({ id: users.id, isActive: users.isActive })
@@ -1311,6 +1373,9 @@ export async function assignAttendanceGroupMembership(input: unknown) {
       .from(attendanceGroupMemberships)
       .where(eq(attendanceGroupMemberships.userId, userId))
       .orderBy(asc(attendanceGroupMemberships.effectiveFrom));
+    if (existingMemberships.some((row) => !lockedGroupIds.has(row.groupId))) {
+      return { ok: false as const, error: "Keanggotaan berubah saat diproses. Muat ulang dan coba lagi." };
+    }
 
     // Periksa cutoff pembekuan terhadap jadwal SEBELUM perubahan (grup aktif pada effectiveFrom)
     // dan SESUDAH perubahan (grup tujuan) agar shift 00:00 besok yang sudah buka window >= 20:00 WIB diblokir.
@@ -1434,7 +1499,7 @@ export async function endAttendanceGroupMembership(input: unknown) {
     // 1. Cari userId dari membership terlebih dahulu (tanpa lock) agar urutan lock selalu `users` -> `dayLock`
     //    identik dengan `assignAttendanceGroupMembership` (bebas deadlock & bebas race end vs assign).
     const [lookup] = await tx
-      .select({ userId: attendanceGroupMemberships.userId })
+      .select({ userId: attendanceGroupMemberships.userId, groupId: attendanceGroupMemberships.groupId })
       .from(attendanceGroupMemberships)
       .where(eq(attendanceGroupMemberships.id, membershipId))
       .limit(1);
@@ -1443,6 +1508,7 @@ export async function endAttendanceGroupMembership(input: unknown) {
       return { ok: false as const, error: "Keanggotaan tidak ditemukan." };
     }
 
+    await lockAttendanceGroupRows(tx, [lookup.groupId]);
     // 2. Lock row `users` untuk serialisasi seluruh mutasi keanggotaan milik user yang sama
     await tx
       .select({ id: users.id })
@@ -2386,6 +2452,97 @@ export async function deleteAttendanceGroupHoliday(input: unknown) {
 
   if (txResult.ok) revalidateAttendancePaths();
   return txResult;
+}
+
+// ─── SCHEDULE OVERRIDE & SMART VALIDATION ────────────────────────────────────
+
+/**
+ * Preview Smart Validation (read-only) untuk override jadwal individu.
+ * Mengembalikan dampak, affected set, dan token preview terikat actor/intent.
+ */
+export async function previewAttendanceScheduleOverride(input: unknown) {
+  const session = await requireExplicitCapability("absensi:manage");
+  const parsed = previewAttendanceScheduleOverrideSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: "INVALID_INPUT" as const,
+      error:
+        parsed.error.issues[0]?.message ?? "Intent override jadwal tidak valid.",
+    };
+  }
+
+  const result = await previewScheduleOverride({
+    actorUserId: session.user.id,
+    intent: parsed.data.intent,
+  });
+  if (!result.ok) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: result.code,
+      error: result.error,
+    };
+  }
+  return { success: true as const, ok: true as const, data: result.data };
+}
+
+/**
+ * Commit Smart Validation. Reauthorize, lock, re-read, recompute fingerprint,
+ * tolak preview stale, minta konfirmasi bila perlu, lalu simpan + audit atomik.
+ */
+export async function commitAttendanceScheduleOverride(input: unknown) {
+  const session = await requireExplicitCapability("absensi:manage");
+  const parsed = commitAttendanceScheduleOverrideSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      code: "INVALID_INPUT" as const,
+      error:
+        parsed.error.issues[0]?.message ?? "Permintaan commit override tidak valid.",
+    };
+  }
+
+  let txResult: Awaited<ReturnType<typeof commitScheduleOverrideInTx>>;
+  try {
+    txResult = await withAttendanceRetry(() =>
+      db.transaction((tx) =>
+        commitScheduleOverrideInTx({
+          tx,
+          actorUserId: session.user.id,
+          token: parsed.data.token,
+          intent: parsed.data.intent,
+          confirmed: parsed.data.confirmed,
+        }),
+      ),
+    );
+  } catch (error) {
+    const pgCode = extractPgErrorCode(error);
+    if (pgCode && isRetryableAttendanceConflict(error)) {
+      console.error("[attendance] schedule override retryable conflict", pgCode);
+      return {
+        success: false as const,
+        ok: false as const,
+        code: "RETRYABLE_CONFLICT" as const,
+        error: "Konflik konkurensi saat menyimpan. Ulangi preview dan commit.",
+      };
+    }
+    console.error("[attendance] schedule override failed", pgCode ?? "unknown");
+    throw new Error("Gagal menyimpan perubahan jadwal absensi.");
+  }
+
+  if (!txResult.ok) {
+    return {
+      success: false as const,
+      ok: false as const,
+      code: txResult.code,
+      error: txResult.error,
+    };
+  }
+
+  revalidateAttendancePaths();
+  return { success: true as const, ok: true as const, data: txResult.data };
 }
 
 export async function listAttendanceEligibleUsers(): Promise<

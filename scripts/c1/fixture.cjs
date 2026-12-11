@@ -21,6 +21,25 @@ async function reservePort() {
   return port;
 }
 
+function removeStoppedFixture(scratch, data, env) {
+  try {
+    fs.rmSync(scratch, { recursive: true, force: true, maxRetries: 4, retryDelay: 250 });
+  } catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    assert.ok(!fs.existsSync(path.join(data, "postmaster.pid")));
+    const powershell = path.join(env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+    execFileSync(powershell, [
+      "-NoProfile", "-NonInteractive", "-Command",
+      "if (Test-Path -LiteralPath $env:C1_FIXTURE_CLEANUP) { Remove-Item -LiteralPath $env:C1_FIXTURE_CLEANUP -Recurse -Force -ErrorAction Stop }",
+    ], {
+      cwd: path.dirname(scratch),
+      env: { ...env, C1_FIXTURE_CLEANUP: scratch },
+      stdio: "inherit",
+      timeout: 30000,
+    });
+  }
+}
+
 async function withFixture(run) {
   assert.ok(require("semver").satisfies(process.version, require("../../package.json").engines.node));
   assert.ok(path.isAbsolute(process.env.C1_PG_BIN ?? ""), "Set C1_PG_BIN to the PostgreSQL 18 bin directory");
@@ -42,7 +61,7 @@ async function withFixture(run) {
   try {
     const port = await reservePort();
     fs.writeFileSync(passwordFile, password + "\n", { mode: 0o600 });
-    pg("initdb", ["-D", data, "-U", "c1_fixture", "--locale=C", "--encoding=UTF8",
+    pg("initdb", ["-D", data, "-U", "c1_fixture", "--locale=C", "--encoding=UTF8", "--no-sync",
       "--auth=scram-sha-256", "--pwfile=" + passwordFile]);
     fs.unlinkSync(passwordFile);
     startAttempted = true;
@@ -80,9 +99,9 @@ async function withFixture(run) {
     await client.query(ddl);
 
     const migrationDir = path.join(root, "drizzle/migrations");
-    const migrations = fs.readdirSync(migrationDir).filter(name => /^00(8[3-9]|90)_.*\.sql$/.test(name)).sort();
+    const migrations = fs.readdirSync(migrationDir).filter(name => /^00(8[3-9]|9[01])_.*\.sql$/.test(name)).sort();
     assert.deepEqual(migrations.map(name => name.slice(0, 4)),
-      ["0083", "0084", "0085", "0086", "0087", "0088", "0089", "0090"]);
+      ["0083", "0084", "0085", "0086", "0087", "0088", "0089", "0090", "0091"]);
     for (const name of migrations) {
       await client.query("BEGIN");
       await client.query(fs.readFileSync(path.join(migrationDir, name), "utf8"));
@@ -102,7 +121,7 @@ async function withFixture(run) {
       const resolvedScratch = fs.realpathSync(scratch);
       assert.equal(path.dirname(resolvedScratch), workRoot);
       assert.ok(path.basename(resolvedScratch).startsWith(".c1-local-"));
-      fs.rmSync(resolvedScratch, { recursive: true, force: true });
+      removeStoppedFixture(resolvedScratch, data, env);
     }
   }
 }

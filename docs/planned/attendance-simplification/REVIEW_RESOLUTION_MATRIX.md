@@ -127,3 +127,27 @@ B1 tetap terbuka untuk bukti dan review akhir Claude. [Handoff C1](execution/C1_
 | C1-05 | Medium, terbuka. Konflik membership, parity leave dan batas volume preload perlu dibuktikan. | DeepSeek, C1-R05 |
 
 Verdict **FAIL / REMEDIATION REQUIRED**. Codex meninjau ulang setelah DeepSeek menyerahkan diff dan bukti. Integrasi C1 dan C2 tertahan. [C1 Review](execution/C1_REVIEW.md)
+
+### Re-review remediasi C1 pada 3fa8823
+
+| Item | Disposisi | Tindak lanjut |
+| --- | --- | --- |
+| R01 | Belum lulus | DeepSeek arahkan lima action existing dan publish normal melalui Smart Validation. Codex pegang DDL state terminal `superseded`. |
+| R02 | Parsial | DeepSeek tutup jalur overnight yang masih bergantung cutoff snapshot dan verifikasi proyeksi leave. |
+| R03 | Parsial | Race clock/override lulus dan race affected set group terkonfirmasi. DeepSeek rebuild plan di bawah lock dan tambah race writer grup. |
+| R04 | Belum lulus | DeepSeek ikat konfirmasi publish normal ke token asli dan alasan eksplisit. |
+| R05 | Parsial | Golden parity lulus. DeepSeek hilangkan scan dan subplan berulang terhadap histori versi. |
+
+Verdict **FAIL / REMEDIATION REQUIRED**. C1 tetap terbuka, C2 tertahan, dan gate B1 serta production tetap berlaku. [Re-review](execution/C1_REREVIEW.md)
+
+### Penyelesaian scope C1-D1 oleh Codex
+
+| Item | Disposisi pada scope PO |
+| --- | --- |
+| R01 | Fixed group dan override dapat efektif hari ini. Jalur roster C1 dikeluarkan. Mutasi membership/holiday legacy berada di luar Smart Validation C1. State terminal `superseded` menjaga histori. |
+| R02 | Snapshot historis, ekspektasi pulang live/final dan leave terkini dipisah. |
+| R03 | Plan dibangun ulang setelah group dan user lock. Race masuk/keluar terhadap override dan race anggota baru terhadap publish diuji lokal. |
+| R04 | Commit memakai token asli dan alasan. No-op override diperiksa dari mutasi persisten. |
+| R05 | Golden 780 dan EXPLAIN histori panjang lulus pada fixture lokal. |
+
+Verdict **PASS WITH NOTES** untuk scope C1-D1. Bukti lokal, batas verifikasi dan gate B1/B1-D2/production tetap tercatat. [Penyelesaian C1](execution/C1_FINALIZATION.md)

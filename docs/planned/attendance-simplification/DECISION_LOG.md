@@ -53,6 +53,14 @@ Disetujui Product Owner pada 11 Desember 2026, menindaklanjuti [review A2](execu
 
 [Bukti dan status B1](execution/B1_FOLLOWUP.md) · [Tracker](PROGRESS.md)
 
+## Scope penyelesaian C1
+
+| ID | Keputusan |
+| --- | --- |
+| C1-D1 | PO membatasi C1 ke jadwal tetap grup weekday/weekend dan override individu, serta menyerahkan penyelesaian dari `3fa8823` kepada Codex. Penambahan workflow roster dikeluarkan. Data dan jalur legacy dipertahankan. Gate B1, B1-D2, dan production tetap berlaku. |
+
+[Penyelesaian C1](execution/C1_FINALIZATION.md)
+
 ## Rekonsiliasi
 
 **Rekonsiliasi teknis** memakai kolom nullable existing sebagai pilihan awal, satu resolver, snapshot split, correction pending dengan approver nullable, geocoding sesudah commit dan scheduler on-demand sebagai kandidat. [Final Architecture](FINAL_ARCHITECTURE.md) · [Matriks review](REVIEW_RESOLUTION_MATRIX.md)

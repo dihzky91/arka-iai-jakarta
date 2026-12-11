@@ -72,6 +72,8 @@ import {
   createAttendanceLocation,
   createAttendanceShift,
   createAttendanceShiftVersion,
+  commitAttendanceGroupChange,
+  commitAttendanceScheduleOverride,
   deleteAttendanceGroupHoliday,
   endAttendanceGroupMembership,
   listAttendanceGroups,
@@ -79,7 +81,8 @@ import {
   listAttendanceLocations,
   listAttendanceRoster,
   listAttendanceShifts,
-  publishAttendanceGroupVersion,
+  previewAttendanceGroupChange,
+  previewAttendanceScheduleOverride,
   publishAttendanceRoster,
   saveAttendanceGroupVersionDraft,
   saveAttendanceRosterDraft,
@@ -90,7 +93,32 @@ import {
   type AttendanceShiftWithVersions,
   type RosterConflictItem,
 } from "@/server/actions/attendance-management";
-import type { AttendanceMode, AttendanceScheduleType } from "@/server/db/schema";
+import type { AttendanceMode } from "@/server/db/schema";
+import type { ScheduleOverrideIntent } from "@/server/lib/attendance-schedule-override";
+
+type SchedulePreview = {
+  token: string;
+  affected: ReadonlyArray<{
+    userId: string;
+    workDate: string;
+    before: { checkoutExpectedAt: string | null };
+    after: { checkoutExpectedAt: string | null };
+    requiresConfirmation: boolean;
+  }>;
+};
+
+type ScheduleConfirmation = { preview: SchedulePreview } & (
+  | { kind: "group"; versionId: string }
+  | { kind: "override"; intent: ScheduleOverrideIntent }
+);
+
+function formatCheckout(value: string | null) {
+  return value
+    ? new Intl.DateTimeFormat("id-ID", {
+        timeZone: "Asia/Jakarta", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+      }).format(new Date(value))
+    : "—";
+}
 
 const OfficeLocationMapPicker = dynamic(
   () =>
@@ -151,6 +179,14 @@ export function AttendanceManagement({
   const [groups, setGroups] = useState(initialGroups);
   const [holidays, setHolidays] = useState(initialHolidays);
   const [isPending, startTransition] = useTransition();
+  const today = addDaysToIsoDate(defaultEffectiveFrom, -1);
+  const [scheduleConfirmation, setScheduleConfirmation] = useState<ScheduleConfirmation | null>(null);
+  const [scheduleReason, setScheduleReason] = useState("");
+  const [overrideUser, setOverrideUser] = useState(eligibleUsers[0]?.id ?? "");
+  const [overrideDate, setOverrideDate] = useState(today);
+  const [replacementDate, setReplacementDate] = useState(defaultEffectiveFrom);
+  const [overrideMode, setOverrideMode] = useState<ScheduleOverrideIntent["mode"]>("off");
+  const [overrideShift, setOverrideShift] = useState("");
 
   // Archive confirm modal state
   const [archiveTarget, setArchiveTarget] = useState<
@@ -192,9 +228,7 @@ export function AttendanceManagement({
     initialGroups[0]?.id ?? "",
   );
   const [draftEffectiveFrom, setDraftEffectiveFrom] =
-    useState(defaultEffectiveFrom);
-  const [draftScheduleType, setDraftScheduleType] =
-    useState<AttendanceScheduleType>("fixed");
+    useState(today);
   const [draftRequireGps, setDraftRequireGps] = useState(true);
   const [draftRespectNatHoliday, setDraftRespectNatHoliday] = useState(true);
   const [draftRespectCutiBersama, setDraftRespectCutiBersama] = useState(true);
@@ -208,14 +242,12 @@ export function AttendanceManagement({
   const [draftLocationIds, setDraftLocationIds] = useState<number[]>(
     initialLocations.filter((l) => l.isActive).map((l) => l.id),
   );
-  const [draftFixedDays, setDraftFixedDays] = useState<Record<number, string>>({
-    1: initialShifts[0]?.versions[0]?.id ?? "off",
-    2: initialShifts[0]?.versions[0]?.id ?? "off",
-    3: initialShifts[0]?.versions[0]?.id ?? "off",
-    4: initialShifts[0]?.versions[0]?.id ?? "off",
-    5: initialShifts[0]?.versions[0]?.id ?? "off",
-    6: "off",
-    7: "off",
+  const [draftFixedDays, setDraftFixedDays] = useState<Record<number, string>>(() => {
+    const activeShifts = initialShifts.filter((shift) => !shift.archivedAt);
+    const weekday = activeShifts.find((shift) => shift.code === "DEFAULT_WEEKDAY")?.versions[0]?.id
+      ?? activeShifts[0]?.versions[0]?.id ?? "off";
+    const weekend = activeShifts.find((shift) => shift.code === "DEFAULT_WEEKEND")?.versions[0]?.id ?? "off";
+    return Object.fromEntries(WEEKDAY_LABELS.map(({ iso }) => [iso, iso <= 5 ? weekday : weekend]));
   });
 
   // Membership form
@@ -395,23 +427,17 @@ export function AttendanceManagement({
       const res = await saveAttendanceGroupVersionDraft({
         groupId: selectedGroupId,
         effectiveFrom: draftEffectiveFrom,
-        scheduleType: draftScheduleType,
+        scheduleType: "fixed",
         allowedModes: draftAllowedModes,
         requireWfoGps: draftRequireGps,
         respectNationalHoliday: draftRespectNatHoliday,
         respectCollectiveLeave: draftRespectCutiBersama,
         correctionApproverUserId: draftCorrectionApproverId || null,
         locationIds: draftLocationIds,
-        fixedWeekdays:
-          draftScheduleType === "fixed"
-            ? WEEKDAY_LABELS.map((w) => ({
-                isoWeekday: w.iso,
-                shiftVersionId:
-                  draftFixedDays[w.iso] && draftFixedDays[w.iso] !== "off"
-                    ? draftFixedDays[w.iso]!
-                    : null,
-              }))
-            : undefined,
+        fixedWeekdays: WEEKDAY_LABELS.map((w) => ({
+          isoWeekday: w.iso,
+          shiftVersionId: draftFixedDays[w.iso] === "off" ? null : (draftFixedDays[w.iso] ?? null),
+        })),
       });
       if (!res.ok) {
         toast.error(res.error);
@@ -424,12 +450,50 @@ export function AttendanceManagement({
 
   const handlePublishGroupVersion = (versionId: string) => {
     startTransition(async () => {
-      const res = await publishAttendanceGroupVersion({ versionId });
-      if (!res.ok) {
-        toast.error(res.error);
+      const result = await previewAttendanceGroupChange({
+        kind: "group_version_publish", versionId, reason: "Penerbitan jadwal tetap",
+      });
+      if (!result.ok) return void toast.error(result.error);
+      setScheduleReason("");
+      setScheduleConfirmation({ kind: "group", versionId, preview: result.data });
+    });
+  };
+
+  const handlePreviewOverride = () => {
+    const intent: ScheduleOverrideIntent = {
+      userIds: [overrideUser], workDate: overrideDate, mode: overrideMode,
+      reason: scheduleReason.trim(),
+      ...(overrideMode === "work" ? { shiftVersionId: overrideShift } : {}),
+      ...(overrideMode === "replacement"
+        ? { replacementWorkDate: replacementDate, replacementShiftVersionId: overrideShift } : {}),
+    };
+    startTransition(async () => {
+      const result = await previewAttendanceScheduleOverride({ intent });
+      if (!result.ok) return void toast.error(result.error);
+      setScheduleConfirmation({ kind: "override", intent, preview: result.data });
+    });
+  };
+
+  const handleConfirmSchedule = () => {
+    if (!scheduleConfirmation) return;
+    const { preview } = scheduleConfirmation;
+    startTransition(async () => {
+      const result = scheduleConfirmation.kind === "group"
+        ? await commitAttendanceGroupChange({
+            kind: "group_version_publish", versionId: scheduleConfirmation.versionId,
+            reason: scheduleReason.trim(), previewToken: preview.token, confirmed: true,
+          })
+        : await commitAttendanceScheduleOverride({
+            intent: scheduleConfirmation.intent, token: preview.token, confirmed: true,
+          });
+      if (!result.ok) {
+        toast.error(result.error);
+        if (result.code === "PREVIEW_STALE") setScheduleConfirmation(null);
         return;
       }
-      toast.success("Versi grup berhasil diterbitkan.");
+      toast.success("Perubahan jadwal tersimpan.");
+      setScheduleConfirmation(null);
+      setScheduleReason("");
       refreshAll();
     });
   };
@@ -578,6 +642,9 @@ export function AttendanceManagement({
           <TabsTrigger value="groups" className="min-h-10 gap-1.5">
             <Layers className="h-4 w-4" />
             Grup
+          </TabsTrigger>
+          <TabsTrigger value="overrides" className="min-h-10">
+            Jadwal Individu
           </TabsTrigger>
           <TabsTrigger value="roster" className="min-h-10 gap-1.5">
             <CalendarDays className="h-4 w-4" />
@@ -984,27 +1051,6 @@ export function AttendanceManagement({
                               }
                             />
                           </div>
-                          <div className="space-y-1.5">
-                            <Label htmlFor="draft-type">Tipe Jadwal</Label>
-                            <Select
-                              value={draftScheduleType}
-                              onValueChange={(v) =>
-                                setDraftScheduleType(v as AttendanceScheduleType)
-                              }
-                            >
-                              <SelectTrigger id="draft-type">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent>
-                                <SelectItem value="fixed">
-                                  Fixed (7 Hari ISO)
-                                </SelectItem>
-                                <SelectItem value="roster">
-                                  Roster Fleksibel
-                                </SelectItem>
-                              </SelectContent>
-                            </Select>
-                          </div>
                         </div>
 
                         <div className="space-y-2">
@@ -1110,7 +1156,7 @@ export function AttendanceManagement({
                           </div>
                         </div>
 
-                        {draftScheduleType === "fixed" && (
+                        {(
                           <div className="space-y-2">
                             <Label>Jadwal Fixed Mingguan (Senin–Minggu)</Label>
                             <div className="space-y-2">
@@ -1215,9 +1261,9 @@ export function AttendanceManagement({
                                     >
                                       {ver.state === "published"
                                         ? "Terbit"
-                                        : "Draf"}
+                                        : ver.state === "superseded" ? "Digantikan" : "Draf"}
                                     </Badge>
-                                    {ver.state === "draft" && (
+                                    {ver.state === "draft" && ver.scheduleType === "fixed" && (
                                       <Button
                                         size="sm"
                                         variant="outline"
@@ -1505,7 +1551,7 @@ export function AttendanceManagement({
                                   : "secondary"
                               }
                             >
-                              {row.state === "published" ? "Terbit" : "Draf"}
+                                    {row.state === "published" ? "Terbit" : "Draf"}
                             </Badge>
                           </TableCell>
                         </TableRow>
@@ -1519,6 +1565,68 @@ export function AttendanceManagement({
         </TabsContent>
 
         {/* ── TAB 5: KALENDER LIBUR ───────────────────────────────────────── */}
+        <TabsContent value="overrides">
+          <Card>
+            <CardHeader><CardTitle>Override jadwal individu</CardTitle></CardHeader>
+            <CardContent className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="override-user">Pegawai</Label>
+                <Select value={overrideUser} onValueChange={setOverrideUser}>
+                  <SelectTrigger id="override-user"><SelectValue placeholder="Pilih pegawai" /></SelectTrigger>
+                  <SelectContent>
+                    {eligibleUsers.map((user) => (
+                      <SelectItem key={user.id} value={user.id}>{user.namaLengkap}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="override-date">Tanggal kerja WIB</Label>
+                <Input id="override-date" type="date" min={today} value={overrideDate} onChange={(e) => setOverrideDate(e.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="override-mode">Perubahan</Label>
+                <Select value={overrideMode} onValueChange={(value) => setOverrideMode(value as ScheduleOverrideIntent["mode"])}>
+                  <SelectTrigger id="override-mode"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="off">Jadikan hari libur</SelectItem>
+                    <SelectItem value="work">Pilih shift kerja</SelectItem>
+                    <SelectItem value="replacement">Ganti hari kerja</SelectItem>
+                    <SelectItem value="revert">Hapus override</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {overrideMode === "replacement" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="override-replacement-date">Tanggal kerja pengganti WIB</Label>
+                  <Input id="override-replacement-date" type="date" min={today} value={replacementDate} onChange={(e) => setReplacementDate(e.target.value)} />
+                </div>
+              )}
+              {(overrideMode === "work" || overrideMode === "replacement") && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="override-shift">Shift</Label>
+                  <Select value={overrideShift} onValueChange={setOverrideShift}>
+                    <SelectTrigger id="override-shift"><SelectValue placeholder="Pilih shift" /></SelectTrigger>
+                    <SelectContent>
+                      {activeShiftVersions.map((shift) => (
+                        <SelectItem key={shift.id} value={shift.id}>{shift.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <Label htmlFor="override-reason">Alasan</Label>
+                <Input id="override-reason" value={scheduleReason} maxLength={500} onChange={(e) => setScheduleReason(e.target.value)} />
+              </div>
+              <div className="sm:col-span-2">
+                <Button onClick={handlePreviewOverride} disabled={isPending || !overrideUser || !overrideDate || scheduleReason.trim().length < 3}>
+                  Pratinjau perubahan
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </TabsContent>
         <TabsContent value="holidays" className="space-y-4">
           <div className="grid gap-4 lg:grid-cols-2">
             <Card>
@@ -1684,6 +1792,37 @@ export function AttendanceManagement({
           </div>
         </TabsContent>
       </Tabs>
+      <Dialog open={Boolean(scheduleConfirmation)} onOpenChange={(open) => {
+        if (!open && !isPending) setScheduleConfirmation(null);
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Pratinjau perubahan jadwal</DialogTitle>
+            <DialogDescription>Periksa perubahan jam pulang dalam WIB sebelum menyimpan.</DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-64 space-y-2 overflow-y-auto text-sm">
+            {scheduleConfirmation?.preview.affected
+              .filter((row) => row.requiresConfirmation || row.before.checkoutExpectedAt !== row.after.checkoutExpectedAt)
+              .map((row) => (
+                <li key={`${row.userId}:${row.workDate}`}>
+                  {eligibleUsers.find((user) => user.id === row.userId)?.namaLengkap ?? row.userId}
+                  {" · "}{row.workDate} · {formatCheckout(row.before.checkoutExpectedAt)} → {formatCheckout(row.after.checkoutExpectedAt)}
+                  {row.requiresConfirmation && <span className="block font-medium">Sesi terbuka memerlukan konfirmasi.</span>}
+                </li>
+              ))}
+          </ul>
+          {scheduleConfirmation?.kind === "group" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="schedule-confirmation-reason">Alasan perubahan</Label>
+              <Input id="schedule-confirmation-reason" maxLength={500} value={scheduleReason} onChange={(e) => setScheduleReason(e.target.value)} />
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setScheduleConfirmation(null)} disabled={isPending}>Batal</Button>
+            <Button onClick={handleConfirmSchedule} disabled={isPending || scheduleReason.trim().length < 3}>Konfirmasi dan simpan</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Dialog: Tambah Shift */}
       <Dialog open={shiftDialogOpen} onOpenChange={setShiftDialogOpen}>

@@ -144,6 +144,10 @@ function makeLegacySchedule(workDate: string): ResolvedAttendanceSchedule {
     locations: [],
     holidayLabel: null,
     holidaySource: null,
+    scheduleSource: "legacy",
+    obligation: "unknown",
+    leave: "none",
+    requiredIntervals: [],
   };
 }
 
@@ -182,6 +186,10 @@ function makeScheduledShift(
     clockOutWindowEnd: instants.clockOutWindowEnd,
     freezeAt: instants.freezeAt,
     requireWfoGps: false,
+    scheduleSource: "fixed",
+    obligation: "required",
+    leave: "none",
+    requiredIntervals: [],
     ...overrides,
   };
 }
@@ -351,10 +359,10 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
                   return { limit: () => Promise.resolve([]) };
                 }
                 if (table === attendanceGroupMemberships) {
-                  return {
+                  return Object.assign(Promise.resolve(memberships.map((m) => ({ ...m }))), {
                     limit: () => Promise.resolve([memberships[0]!]),
                     orderBy: () => Promise.resolve(memberships.map((m) => ({ ...m }))),
-                  };
+                  });
                 }
                 return { limit: () => Promise.resolve([]) };
               },
