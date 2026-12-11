@@ -212,6 +212,77 @@ export const deleteAttendanceGroupHolidaySchema = z.object({
   workDate: isoDateSchema,
 });
 
+// ─── SCHEDULE OVERRIDE & SMART VALIDATION ─────────────────────────────────────
+
+export const scheduleOverrideIntentSchema = z
+  .object({
+    mode: z.enum(["work", "off", "revert", "replacement"]),
+    userIds: z
+      .array(z.string().trim().min(1))
+      .min(1, "Pilih minimal satu pegawai.")
+      .max(200),
+    workDate: isoDateSchema,
+    shiftVersionId: z.string().trim().min(1).nullable().optional(),
+    replacementWorkDate: isoDateSchema.nullable().optional(),
+    replacementShiftVersionId: z.string().trim().min(1).nullable().optional(),
+    reason: z
+      .string()
+      .trim()
+      .min(3, "Alasan minimal 3 karakter.")
+      .max(500, "Alasan maksimal 500 karakter."),
+  })
+  .superRefine((val, ctx) => {
+    if (val.mode === "work" && !val.shiftVersionId) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Override kerja wajib memilih shift.",
+        path: ["shiftVersionId"],
+      });
+    }
+    if (val.mode === "replacement") {
+      if (!val.replacementWorkDate) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Hari pengganti wajib menyertakan tanggal kerja pengganti.",
+          path: ["replacementWorkDate"],
+        });
+      } else if (val.replacementWorkDate === val.workDate) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Tanggal kerja pengganti harus berbeda dari tanggal libur.",
+          path: ["replacementWorkDate"],
+        });
+      }
+      if (!val.replacementShiftVersionId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: "Hari pengganti wajib memilih shift.",
+          path: ["replacementShiftVersionId"],
+        });
+      }
+    }
+    if (
+      (val.mode === "off" || val.mode === "revert") &&
+      (val.shiftVersionId || val.replacementShiftVersionId)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Override off/revert tidak boleh menyertakan shift.",
+        path: ["shiftVersionId"],
+      });
+    }
+  });
+
+export const previewAttendanceScheduleOverrideSchema = z.object({
+  intent: scheduleOverrideIntentSchema,
+});
+
+export const commitAttendanceScheduleOverrideSchema = z.object({
+  intent: scheduleOverrideIntentSchema,
+  token: z.string().trim().min(1, "Token preview wajib ada."),
+  confirmed: z.boolean().optional(),
+});
+
 // ─── EFFECTIVE ATTENDANCE REPORT ──────────────────────────────────────────────
 
 export const listEffectiveAttendanceSchema = z

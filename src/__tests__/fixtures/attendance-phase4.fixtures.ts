@@ -88,6 +88,10 @@ export function buildPhase4Schedule(params?: {
     locations: [],
     holidayLabel: params?.holidayLabel ?? null,
     holidaySource: params?.holidaySource ?? null,
+    scheduleSource: "fixed",
+    obligation: scheduled ? "required" : "none",
+    leave: "none",
+    requiredIntervals: [],
     ...params?.overrides,
   };
 }

@@ -47,6 +47,10 @@ import {
   validateShiftWindowNotOpen,
 } from "@/server/lib/attendance-schedule";
 import {
+  commitScheduleOverrideInTx,
+  previewScheduleOverride,
+} from "@/server/lib/attendance-schedule-override";
+import {
   ATTENDANCE_REMINDER_HORIZON_DAYS,
   markAttendanceReminderScopeDirty,
 } from "@/server/lib/attendance-reminders";
@@ -66,6 +70,8 @@ import {
   saveAttendanceRosterDraftSchema,
   updateAttendanceLocationSchema,
   upsertAttendanceGroupHolidaySchema,
+  previewAttendanceScheduleOverrideSchema,
+  commitAttendanceScheduleOverrideSchema,
 } from "@/lib/validators/attendance-management.schema";
 
 function revalidateAttendancePaths() {
@@ -2386,6 +2392,83 @@ export async function deleteAttendanceGroupHoliday(input: unknown) {
 
   if (txResult.ok) revalidateAttendancePaths();
   return txResult;
+}
+
+// ─── SCHEDULE OVERRIDE & SMART VALIDATION ────────────────────────────────────
+
+/**
+ * Preview Smart Validation (read-only) untuk override jadwal individu.
+ * Mengembalikan dampak, affected set, dan token preview terikat actor/intent.
+ */
+export async function previewAttendanceScheduleOverride(input: unknown) {
+  const session = await requireExplicitCapability("absensi:manage");
+  const parsed = previewAttendanceScheduleOverrideSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      code: "INVALID_INPUT" as const,
+      error:
+        parsed.error.issues[0]?.message ?? "Intent override jadwal tidak valid.",
+    };
+  }
+
+  const result = await previewScheduleOverride({
+    actorUserId: session.user.id,
+    intent: parsed.data.intent,
+  });
+  if (!result.ok) {
+    return { ok: false as const, code: result.code, error: result.error };
+  }
+  return { ok: true as const, data: result.data };
+}
+
+/**
+ * Commit Smart Validation. Reauthorize, lock, re-read, recompute fingerprint,
+ * tolak preview stale, minta konfirmasi bila perlu, lalu simpan + audit atomik.
+ */
+export async function commitAttendanceScheduleOverride(input: unknown) {
+  const session = await requireExplicitCapability("absensi:manage");
+  const parsed = commitAttendanceScheduleOverrideSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      code: "INVALID_INPUT" as const,
+      error:
+        parsed.error.issues[0]?.message ?? "Permintaan commit override tidak valid.",
+    };
+  }
+
+  let txResult: Awaited<ReturnType<typeof commitScheduleOverrideInTx>>;
+  try {
+    txResult = await db.transaction((tx) =>
+      commitScheduleOverrideInTx({
+        tx,
+        actorUserId: session.user.id,
+        token: parsed.data.token,
+        intent: parsed.data.intent,
+        confirmed: parsed.data.confirmed,
+      }),
+    );
+  } catch (error) {
+    const pgCode = (error as { code?: string } | null)?.code;
+    if (pgCode === "40001" || pgCode === "40P01" || pgCode === "55P03") {
+      console.error("[attendance] schedule override retryable conflict", pgCode);
+      return {
+        ok: false as const,
+        code: "RETRYABLE_CONFLICT" as const,
+        error: "Konflik konkurensi saat menyimpan. Ulangi preview dan commit.",
+      };
+    }
+    console.error("[attendance] schedule override failed", error);
+    throw new Error("Gagal menyimpan perubahan jadwal absensi.");
+  }
+
+  if (!txResult.ok) {
+    return { ok: false as const, code: txResult.code, error: txResult.error };
+  }
+
+  revalidateAttendancePaths();
+  return { ok: true as const, data: txResult.data };
 }
 
 export async function listAttendanceEligibleUsers(): Promise<

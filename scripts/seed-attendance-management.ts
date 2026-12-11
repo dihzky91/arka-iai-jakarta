@@ -16,7 +16,7 @@
  * - Aman dijalankan berulang kali: count dan ID tetap identik.
  */
 
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, inArray } from "drizzle-orm";
 import { db, type DB, type DBTransaction } from "@/server/db";
 import {
   absensiConfig,
@@ -32,8 +32,12 @@ import {
   cutiBersama,
   nationalHolidays,
   users,
+  type AttendanceMode,
 } from "@/server/db/schema";
-import { findOverlappingMembership } from "@/lib/absensi-utils";
+import {
+  findOverlappingMembership,
+  validateShiftDefinition,
+} from "@/lib/absensi-utils";
 import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
 
 export const SEED_ATTENDANCE_IDS = {
@@ -49,6 +53,29 @@ export const SEED_ATTENDANCE_CODES = {
   shiftWeekday: "LEGACY_WEEKDAY",
   shiftWeekend: "LEGACY_WEEKEND",
   groupCompat: "LEGACY_COMPAT_GROUP",
+} as const;
+
+// ─── DEFAULT TEMPLATE (BR-01) ────────────────────────────────────────────────
+// Template deterministik ber-ID terpisah dari seed legacy. Tidak mengubah jam
+// legacy dan tidak pernah meng-enroll pegawai secara otomatis.
+export const SEED_DEFAULT_TEMPLATE_IDS = {
+  shiftWeekday: "shift_seed_default_weekday",
+  shiftWeekdayV1: "shift_ver_seed_default_weekday_v1",
+  shiftWeekend: "shift_seed_default_weekend",
+  shiftWeekendV1: "shift_ver_seed_default_weekend_v1",
+  group: "grp_seed_default",
+  groupVersion: "grp_ver_seed_default_v1",
+} as const;
+
+export const SEED_DEFAULT_TEMPLATE_CODES = {
+  shiftWeekday: "DEFAULT_WEEKDAY",
+  shiftWeekend: "DEFAULT_WEEKEND",
+  group: "DEFAULT_WEEKDAY_WEEKEND",
+} as const;
+
+export const DEFAULT_TEMPLATE_SHIFTS = {
+  weekday: { startTime: "09:00", endTime: "16:00", endDayOffset: 0 as const },
+  weekend: { startTime: "08:00", endTime: "17:00", endDayOffset: 0 as const },
 } as const;
 
 const DEFAULT_LEGACY_CONFIG = {
@@ -391,6 +418,217 @@ export async function seedAttendanceManagement(
     holidayHistorySeedCount: holidayHistoryValues.length,
     enrolledPilotCount,
     skippedOverlapUserIds,
+  };
+}
+
+export interface SeedDefaultTemplateOptions {
+  /** Tanggal efektif versi grup template (default: besok WIB). */
+  effectiveFrom?: string;
+  /** Jam template (default BR-01: Weekday 09.00–16.00, Weekend 08.00–17.00 WIB). */
+  weekdayStart?: string;
+  weekdayEnd?: string;
+  weekendStart?: string;
+  weekendEnd?: string;
+  lateToleranceMinutes?: number;
+  requireWfoGps?: boolean;
+  allowedModes?: readonly AttendanceMode[];
+  /** Lokasi opsional yang disalin ke versi grup template. Default kosong. */
+  locationIds?: readonly number[];
+  actorId?: string | null;
+  now?: Date;
+}
+
+export interface SeedDefaultTemplateSummary {
+  effectiveFrom: string;
+  shiftIds: string[];
+  shiftVersionIds: string[];
+  groupId: string;
+  groupVersionId: string;
+  fixedWeekdayCount: number;
+  attachedLocationCount: number;
+  enrolledCount: number;
+}
+
+/**
+ * Seed template default BR-01 (Weekday Senin–Jumat 09.00–16.00, Weekend
+ * Sabtu–Minggu 08.00–17.00 WIB). Idempotent, configurable, ber-ID deterministik
+ * terpisah dari seed legacy, tanpa auto-enrollment, dan tidak menulis ulang
+ * jam legacy.
+ */
+export async function seedDefaultAttendanceTemplate(
+  executor: SeedExecutor = db,
+  options: SeedDefaultTemplateOptions = {},
+): Promise<SeedDefaultTemplateSummary> {
+  const now = options.now ?? new Date();
+  const effectiveFrom =
+    options.effectiveFrom ?? addDaysToIsoDate(getTodayIsoInJakarta(now), 1);
+  const actorId = options.actorId ?? null;
+
+  const weekdayStart = options.weekdayStart ?? DEFAULT_TEMPLATE_SHIFTS.weekday.startTime;
+  const weekdayEnd = options.weekdayEnd ?? DEFAULT_TEMPLATE_SHIFTS.weekday.endTime;
+  const weekendStart = options.weekendStart ?? DEFAULT_TEMPLATE_SHIFTS.weekend.startTime;
+  const weekendEnd = options.weekendEnd ?? DEFAULT_TEMPLATE_SHIFTS.weekend.endTime;
+  const lateToleranceMinutes = options.lateToleranceMinutes ?? 0;
+  const requireWfoGps = options.requireWfoGps ?? true;
+  const allowedModes = (options.allowedModes ?? [
+    "wfo",
+    "wfh",
+    "dinas_luar",
+  ]) as AttendanceMode[];
+
+  for (const [label, startTime, endTime] of [
+    ["weekday", weekdayStart, weekdayEnd],
+    ["weekend", weekendStart, weekendEnd],
+  ] as const) {
+    const check = validateShiftDefinition({
+      startTime,
+      endTime,
+      endDayOffset: 0,
+      lateToleranceMinutes,
+    });
+    if (!check.ok) {
+      throw new Error(`Template shift ${label} tidak valid: ${check.error}`);
+    }
+  }
+
+  await executor
+    .insert(attendanceShifts)
+    .values([
+      {
+        id: SEED_DEFAULT_TEMPLATE_IDS.shiftWeekday,
+        code: SEED_DEFAULT_TEMPLATE_CODES.shiftWeekday,
+        name: "Weekday",
+        archivedAt: null,
+        createdBy: actorId,
+        createdAt: now,
+        updatedAt: now,
+      },
+      {
+        id: SEED_DEFAULT_TEMPLATE_IDS.shiftWeekend,
+        code: SEED_DEFAULT_TEMPLATE_CODES.shiftWeekend,
+        name: "Weekend",
+        archivedAt: null,
+        createdBy: actorId,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ])
+    .onConflictDoNothing();
+
+  await executor
+    .insert(attendanceShiftVersions)
+    .values([
+      {
+        id: SEED_DEFAULT_TEMPLATE_IDS.shiftWeekdayV1,
+        shiftId: SEED_DEFAULT_TEMPLATE_IDS.shiftWeekday,
+        version: 1,
+        startTime: weekdayStart,
+        endTime: weekdayEnd,
+        endDayOffset: 0,
+        lateToleranceMinutes,
+        createdBy: actorId,
+        createdAt: now,
+      },
+      {
+        id: SEED_DEFAULT_TEMPLATE_IDS.shiftWeekendV1,
+        shiftId: SEED_DEFAULT_TEMPLATE_IDS.shiftWeekend,
+        version: 1,
+        startTime: weekendStart,
+        endTime: weekendEnd,
+        endDayOffset: 0,
+        lateToleranceMinutes,
+        createdBy: actorId,
+        createdAt: now,
+      },
+    ])
+    .onConflictDoNothing();
+
+  await executor
+    .insert(attendanceGroups)
+    .values({
+      id: SEED_DEFAULT_TEMPLATE_IDS.group,
+      code: SEED_DEFAULT_TEMPLATE_CODES.group,
+      name: "Grup Default (Weekday & Weekend)",
+      archivedAt: null,
+      createdBy: actorId,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+
+  await executor
+    .insert(attendanceGroupVersions)
+    .values({
+      id: SEED_DEFAULT_TEMPLATE_IDS.groupVersion,
+      groupId: SEED_DEFAULT_TEMPLATE_IDS.group,
+      effectiveFrom,
+      state: "published",
+      scheduleType: "fixed",
+      allowedModes,
+      requireWfoGps,
+      respectNationalHoliday: true,
+      respectCollectiveLeave: true,
+      correctionApproverUserId: null,
+      publishedAt: now,
+      createdBy: actorId,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .onConflictDoNothing();
+
+  const fixedWeekdays = [1, 2, 3, 4, 5, 6, 7].map((isoWeekday) => ({
+    groupVersionId: SEED_DEFAULT_TEMPLATE_IDS.groupVersion,
+    isoWeekday,
+    shiftVersionId:
+      isoWeekday <= 5
+        ? SEED_DEFAULT_TEMPLATE_IDS.shiftWeekdayV1
+        : SEED_DEFAULT_TEMPLATE_IDS.shiftWeekendV1,
+  }));
+  await executor
+    .insert(attendanceFixedWeekdays)
+    .values(fixedWeekdays)
+    .onConflictDoNothing();
+
+  const locationIds = Array.from(new Set(options.locationIds ?? []));
+  let attachedLocationCount = 0;
+  if (locationIds.length > 0) {
+    const locationRows = await executor
+      .select()
+      .from(absensiLocations)
+      .where(inArray(absensiLocations.id, locationIds));
+    if (locationRows.length > 0) {
+      await executor
+        .insert(attendanceGroupLocations)
+        .values(
+          locationRows.map((loc) => ({
+            groupVersionId: SEED_DEFAULT_TEMPLATE_IDS.groupVersion,
+            locationId: loc.id,
+            label: loc.namaLokasi,
+            lat: loc.lat,
+            lng: loc.lng,
+            radiusMeter: loc.radiusMeter,
+          })),
+        )
+        .onConflictDoNothing();
+      attachedLocationCount = locationRows.length;
+    }
+  }
+
+  return {
+    effectiveFrom,
+    shiftIds: [
+      SEED_DEFAULT_TEMPLATE_IDS.shiftWeekday,
+      SEED_DEFAULT_TEMPLATE_IDS.shiftWeekend,
+    ],
+    shiftVersionIds: [
+      SEED_DEFAULT_TEMPLATE_IDS.shiftWeekdayV1,
+      SEED_DEFAULT_TEMPLATE_IDS.shiftWeekendV1,
+    ],
+    groupId: SEED_DEFAULT_TEMPLATE_IDS.group,
+    groupVersionId: SEED_DEFAULT_TEMPLATE_IDS.groupVersion,
+    fixedWeekdayCount: fixedWeekdays.length,
+    attachedLocationCount,
+    enrolledCount: 0,
   };
 }
 

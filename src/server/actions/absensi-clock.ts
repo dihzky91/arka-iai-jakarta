@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db, type DB, type DBTransaction } from "@/server/db";
@@ -8,6 +8,7 @@ import {
   absensiConfig,
   absensiKaryawan,
   absensiLocations,
+  attendanceDaySnapshots,
   users,
   type AttendanceMode,
   type AttendanceScheduleState,
@@ -1350,6 +1351,26 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
         });
       }
 
+      // Finalisasi ekspektasi pulang live sekali (atomik di clock-out). Perubahan
+      // jadwal berikutnya tidak lagi menulis snapshot karena marker sudah terisi.
+      const liveSchedule = await resolveAttendanceSchedule(
+        session.user.id,
+        targetWorkDate,
+        { now, executor: tx, purpose: "live" },
+      );
+      await tx
+        .update(attendanceDaySnapshots)
+        .set({
+          checkoutExpectedAt: liveSchedule.endsAt ?? null,
+          checkoutFinalizedAt: now,
+        })
+        .where(
+          and(
+            eq(attendanceDaySnapshots.id, snapshotId),
+            isNull(attendanceDaySnapshots.checkoutFinalizedAt),
+          ),
+        );
+
       await writeAuditLog(
         {
           userId: session.user.id,
@@ -1360,6 +1381,9 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
             workDate: targetWorkDate,
             snapshotId,
             checkInSource: effective.checkIn.source,
+            checkoutExpectedAt: liveSchedule.endsAt
+              ? liveSchedule.endsAt.toISOString()
+              : null,
           },
         },
         tx,

@@ -144,6 +144,10 @@ function makeLegacySchedule(workDate: string): ResolvedAttendanceSchedule {
     locations: [],
     holidayLabel: null,
     holidaySource: null,
+    scheduleSource: "legacy",
+    obligation: "unknown",
+    leave: "none",
+    requiredIntervals: [],
   };
 }
 
@@ -182,6 +186,10 @@ function makeScheduledShift(
     clockOutWindowEnd: instants.clockOutWindowEnd,
     freezeAt: instants.freezeAt,
     requireWfoGps: false,
+    scheduleSource: "fixed",
+    obligation: "required",
+    leave: "none",
+    requiredIntervals: [],
     ...overrides,
   };
 }
