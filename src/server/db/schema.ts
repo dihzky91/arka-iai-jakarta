@@ -3500,6 +3500,33 @@ export const attendanceHolidaySourceHistory = pgTable(
   ],
 );
 
+export const attendanceScheduleOverrides = pgTable(
+  "attendance_schedule_overrides",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    workDate: date("work_date").notNull(),
+    kind: varchar("kind", { length: 4 }).$type<"work" | "off">().notNull(),
+    shiftVersionId: text("shift_version_id").references(
+      () => attendanceShiftVersions.id,
+      { onDelete: "restrict" },
+    ),
+    updatedBy: text("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.workDate] }),
+    index("attendance_schedule_overrides_date_user_idx").on(t.workDate, t.userId),
+    check(
+      "attendance_schedule_overrides_kind_shift_check",
+      sql`(${t.kind} = 'work' AND ${t.shiftVersionId} IS NOT NULL) OR (${t.kind} = 'off' AND ${t.shiftVersionId} IS NULL)`,
+    ),
+  ],
+);
+
 export const attendanceDaySnapshots = pgTable(
   "attendance_day_snapshots",
   {
@@ -3524,6 +3551,8 @@ export const attendanceDaySnapshots = pgTable(
     startsAt: timestamp("starts_at", { withTimezone: true }),
     endsAt: timestamp("ends_at", { withTimezone: true }),
     snapshot: jsonb("snapshot").$type<AttendanceDaySnapshotPayload>().notNull(),
+    checkoutExpectedAt: timestamp("checkout_expected_at", { withTimezone: true }),
+    checkoutFinalizedAt: timestamp("checkout_finalized_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -3532,6 +3561,10 @@ export const attendanceDaySnapshots = pgTable(
     uniqueIndex("attendance_day_snapshots_user_work_date_uidx").on(
       t.userId,
       t.workDate,
+    ),
+    check(
+      "attendance_day_snapshots_checkout_finalization_check",
+      sql`${t.checkoutExpectedAt} IS NULL OR ${t.checkoutFinalizedAt} IS NOT NULL`,
     ),
   ],
 );

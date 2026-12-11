@@ -47,6 +47,9 @@ Disetujui Product Owner pada 11 Desember 2026, menindaklanjuti [review A2](execu
 | --- | --- |
 | B1-D1 | PO memilih restore terukur untuk S-02. Salinan branch Neon menjadi bukti baseline. Latihan pemulihan memakai arsip staging sintetis ke PostgreSQL terpisah dan mencatat durasi, usia snapshot, ledger, dan katalog. Cakupan restore ke Neon, ownership, ACL, volume nyata, dan batas waktu pulih masih terbuka. |
 | B1-D2 | Latihan rollback aplikasi dua generasi ditunda sampai menjelang rilis dan wajib lulus sebelum merge ke `main`. Artefak fallback harus tetap menutup AF-06/AF-07. Merge dan deployment tertahan sampai latihan lulus dan otorisasi rilis diberikan. |
+| B1-D3 | Conditional GO C1 setelah kontrak database dan fixture lokal disposable dikonfirmasi oleh Codex. DeepSeek bekerja dari checkpoint handoff. Schema dan migration tetap milik Codex. |
+| B1-D4 | Siapkan identitas target, binding dan paket query untuk persetujuan read-only tersendiri per target. Koneksi dan query menunggu persetujuan eksplisit Product Owner atas target yang teridentifikasi. |
+| B1-D5 | Gunakan data Usage Neon yang tersedia terlebih dahulu. Rehearsal ulang atau benchmark membutuhkan persetujuan tambahan. |
 
 [Bukti dan status B1](execution/B1_FOLLOWUP.md) · [Tracker](PROGRESS.md)
 

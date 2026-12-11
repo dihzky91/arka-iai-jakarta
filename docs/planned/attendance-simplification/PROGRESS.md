@@ -73,3 +73,9 @@ Review ulang Claude: S-02–S-05 ditutup, S-01 ditutup dengan catatan. Catatan b
 S-06 rollback/retry 0086 di loopback PostgreSQL 18 dan S-07 build Node 24 dengan binding aman lulus. Bukti katalog disalin sebelum build. Smoke enam workflow kandidat pada Neon pooled dan kompatibilitas terbatas kode main lama pada schema expand lulus. B1-D1 mencatat pilihan restore terukur. B1-D2 menunda rollback aplikasi dua generasi sampai menjelang rilis dan menjadikannya gate wajib sebelum merge ke main atau deployment. B1 dan gate live tetap terbuka. [Bukti S-06/S-07](execution/B1_FOLLOWUP.md#tindak-lanjut-s-06-s-07-dan-workflow--bukti-review-ulang) · [Keputusan B1](DECISION_LOG.md#keputusan-product-owner-untuk-b1)
 
 Review Claude: S-06 dan S-07 ditutup, smoke workflow dan kompatibilitas terbatas diterima. Sisa B1: verifikasi live, inventaris grant dan konsumen, delta CU-hour, review akhir. Rollback dua generasi wajib sebelum merge (B1-D2). Production NOT READY. [Review](execution/B1_REVIEW.md#review-ulang-s-06-s-07-dan-workflow--11-desember-2026)
+
+## Keputusan PO dan checkpoint C1 — 11 Desember 2026
+
+B1-D3 memberi conditional GO setelah Codex mengonfirmasi kontrak dan fixture disposable. B1-D4 mengizinkan persiapan persetujuan read-only terpisah per target. B1-D5 memprioritaskan bukti Usage dan mensyaratkan persetujuan tambahan untuk benchmark atau rehearsal ulang. [Keputusan](DECISION_LOG.md#keputusan-product-owner-untuk-b1) · [Handoff C1](execution/C1_HANDOFF.md)
+
+C1 READY untuk DeepSeek. Codex memverifikasi 0083–0090 pada PostgreSQL 18.1 disposable dengan Node 24.13.0, seed berulang, 780 pasangan sintetis, constraint dan advisory lock dua sesi. Schema dan migration tetap milik Codex. B1 tetap terbuka dan B1-D2 wajib sebelum merge/deployment. [Bukti fixture dan kriteria C1](execution/C1_HANDOFF.md)
