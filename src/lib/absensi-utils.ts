@@ -255,13 +255,36 @@ export interface ShiftWindowInstants {
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
 const EIGHT_HOURS_MS = 8 * 60 * 60 * 1000;
 
+export function getShiftCheckoutGraceEnd(endsAt: Date): Date {
+  return new Date(endsAt.getTime() + EIGHT_HOURS_MS);
+}
+
+export function getShiftClockWindowEnds(
+  workDate: string,
+  endsAt: Date,
+  endDayOffset: 0 | 1,
+): Pick<ShiftWindowInstants, "clockInWindowEnd" | "clockOutWindowEnd"> {
+  if (endDayOffset === 1) {
+    return {
+      clockInWindowEnd: endsAt,
+      clockOutWindowEnd: getShiftCheckoutGraceEnd(endsAt),
+    };
+  }
+  const midnight = parseIsoDateTimeInJakarta(addDaysToIsoDate(workDate, 1), "00:00");
+  return {
+    clockInWindowEnd: midnight,
+    // Clock-out menggunakan pembanding inklusif, sehingga 00:00 milik hari berikutnya.
+    clockOutWindowEnd: new Date(midnight.getTime() - 1),
+  };
+}
+
 /**
  * Menghitung seluruh instant UTC dari sebuah shift pada `workDate` WIB:
  * - `startsAt`: `workDate` + `startTime` WIB
  * - `endsAt`: (`workDate` + `endDayOffset`) + `endTime` WIB
  * - `clockInWindowStart`: `startsAt - 4 jam`
- * - `clockInWindowEnd`: `endsAt` (eksklusif pada guard `[start-4j, end)`)
- * - `clockOutWindowEnd`: `endsAt + 8 jam` (inklusif pada guard `[jamMasuk, end+8j]`)
+ * - Shift satu tanggal: batas clock-in dan clock-out sebelum tengah malam WIB.
+ * - Shift lintas tanggal: clock-in sebelum akhir shift, clock-out sampai akhir shift + 8 jam.
  * - `freezeAt`: `startsAt - 4 jam`
  */
 export function computeShiftInstants(
@@ -287,7 +310,6 @@ export function computeShiftInstants(
   const startsAt = parseIsoDateTimeInJakarta(workDate, normStart);
   const endsAt = parseIsoDateTimeInJakarta(endWorkDate, normEnd);
   const clockInWindowStart = new Date(startsAt.getTime() - FOUR_HOURS_MS);
-  const clockOutWindowEnd = new Date(endsAt.getTime() + EIGHT_HOURS_MS);
 
   return {
     workDate,
@@ -295,8 +317,7 @@ export function computeShiftInstants(
     startsAt,
     endsAt,
     clockInWindowStart,
-    clockInWindowEnd: endsAt,
-    clockOutWindowEnd,
+    ...getShiftClockWindowEnds(workDate, endsAt, shift.endDayOffset),
     freezeAt: clockInWindowStart,
   };
 }

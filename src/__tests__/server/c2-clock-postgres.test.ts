@@ -377,12 +377,38 @@ describe.skipIf(!hasFixture)("C2 clock on fixed schedule and Penugasan (PostgreS
           expect(weekdaySnap).toMatchObject({ state: "scheduled", shiftVersionId: "c1-wd-v1" });
           expect(weekdaySnap?.startsAt?.toISOString()).toBe("2026-12-11T02:00:00.000Z");
 
-          // Window weekday sudah lewat: Clock In ditolak setelah 16:00 WIB.
+          // Shift selesai pukul 16:00; kedua aksi tetap tersedia sampai tengah malam.
           as("c1-user-8");
           expect(await clockIn({ modeKerja: "wfh", catatan: "Terlambat sekali" })).toMatchObject({
-            ok: false,
-            error: expect.stringContaining("Window Clock In"),
+            ok: true,
+            data: { workDate: "2026-12-11", status: "terlambat", keterlambatanMenit: 430 },
           });
+          at("2026-12-11T16:59:59.999Z"); // 23:59:59.999 WIB
+          expect((await getTodayClockStatus())?.managed).toMatchObject({ canClockOut: true });
+          expect(await clockOut({})).toMatchObject({ ok: true, data: { workDate: "2026-12-11" } });
+
+          as("c1-user-7");
+          expect(await clockIn({ modeKerja: "wfh", catatan: "Menjelang tengah malam" })).toMatchObject({
+            ok: true, data: { workDate: "2026-12-11" },
+          });
+          at("2026-12-11T17:00:00.000Z"); // 00:00 WIB
+          expect((await getTodayClockStatus())?.managed).toMatchObject({
+            workDate: "2026-12-12", canClockIn: false, canClockOut: false,
+          });
+          expect(await clockIn({ modeKerja: "wfh", catatan: "Hari berikutnya" })).toMatchObject({ ok: false });
+          expect(await clockOut({})).toMatchObject({ ok: false });
+          expect((await arkaRow(db, "c1-user-7", "2026-12-11"))?.jamPulang).toBeNull();
+
+          await db.insert(schema.attendanceScheduleOverrides).values({
+            userId: "c1-user-6", workDate: "2026-12-11", kind: "work", shiftVersionId: "c1-night-v1",
+          });
+          as("c1-user-6");
+          at("2026-12-11T18:00:00.000Z"); // 01:00 WIB, shift malam masih berjalan
+          expect(await clockIn({ modeKerja: "wfh", catatan: "Shift malam" })).toMatchObject({
+            ok: true, data: { workDate: "2026-12-11", status: "terlambat" },
+          });
+          at("2026-12-11T23:05:00.000Z"); // 06:05 WIB
+          expect(await clockOut({})).toMatchObject({ ok: true, data: { workDate: "2026-12-11" } });
 
           // ── Alur 1b: weekend Sabtu 2026-12-12, shift 08:00–17:00 WIB ──
           as("c1-user-4");

@@ -97,4 +97,14 @@ describe("F4.1 M-01 — reminder stage timing (D-07)", () => {
     expect(stages.out_after.dueAt).toEqual(wib(workDate, "17:05"));
     expect(stages.out_followup.dueAt).toEqual(wib(workDate, "17:30"));
   });
+
+  it("clips late-night reminders at the regular clock cutoff", () => {
+    const workDate = "2026-12-15";
+    const schedule = buildPhase4Schedule({
+      shift: { ...PHASE4_SHIFTS.regularDay, startTime: "23:05", endTime: "23:50" },
+    });
+    const plans = computeReminderStagePlans(schedule);
+    expect(plans.map(({ stage }) => stage)).not.toContain("out_followup");
+    expect(byStage(plans).out_after.expiresAt).toEqual(wib("2026-12-16", "00:00"));
+  });
 });

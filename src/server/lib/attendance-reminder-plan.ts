@@ -66,7 +66,7 @@ export function computeReminderStagePlans(
   const outAfterDue = endsAt + REMINDER_OUT_OFFSET_MS;
   const outFollowupDue = endsAt + REMINDER_FOLLOWUP_OFFSET_MS;
 
-  return [
+  const plans: ReminderStagePlan[] = [
     {
       stage: "in_before",
       side: "in",
@@ -92,6 +92,17 @@ export function computeReminderStagePlans(
       expiresAt: new Date(outFollowupDue + REMINDER_EXPIRY_AFTER_DUE_MS),
     },
   ];
+  return plans.flatMap((plan) => {
+    const windowEnd = plan.side === "in"
+      ? schedule.clockInWindowEnd?.getTime()
+      : schedule.clockOutWindowEnd
+        ? schedule.clockOutWindowEnd.getTime() + 1
+        : undefined;
+    const expiry = Math.min(plan.expiresAt.getTime(), windowEnd ?? Infinity);
+    return plan.dueAt.getTime() < expiry
+      ? [{ ...plan, expiresAt: new Date(expiry) }]
+      : [];
+  });
 }
 
 function parseScheduleMapKey(

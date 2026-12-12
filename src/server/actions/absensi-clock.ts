@@ -29,6 +29,7 @@ import {
   calculateLateMinutesFromInstant,
   evaluateGeofencePoints,
   getShiftForJakartaDate,
+  getShiftCheckoutGraceEnd,
 } from "@/lib/absensi-utils";
 import {
   acquireAttendanceDayLock,
@@ -437,7 +438,7 @@ async function getLegacyArkaRow(
  * 3. Jika pengguna sudah masuk cohort managed hari ini (`todaySchedule.state !== "legacy"`),
  *    izinkan penutupan row ARKA legacy tanpa snapshot yang masih terbuka saat cutover
  *    (baik dari kemarin < 24 jam maupun dari hari ini sebelum cutover).
- * 4. Bila beberapa window clock-in managed cocok (`[start-4j, end)`), pilih `startsAt` terbaru yang
+ * 4. Bila beberapa window clock-in managed cocok, pilih `startsAt` terbaru yang
  *    sudah mulai; jika belum ada yang mulai, pilih `startsAt` terdekat.
  * 5. Default ke tanggal kalender Jakarta hari ini.
  */
@@ -628,7 +629,7 @@ async function resolveActiveClockContext(
     };
   }
 
-  // 5. Evaluasi kandidat window clock-in `[shiftStart - 4 jam, shiftEnd)` pada yesterday/today/tomorrow
+  // 5. Evaluasi kandidat window clock-in pada yesterday/today/tomorrow
   const candidates = [yesterdaySchedule, todaySchedule, tomorrowSchedule].filter(
     (s) =>
       s.state === "scheduled" &&
@@ -678,9 +679,12 @@ async function resolveActiveClockContext(
 
 function getManagedCheckoutWindowEnd(schedule: ResolvedAttendanceSchedule) {
   const expected = schedule.checkoutExpectedAt;
+  if (schedule.endDayOffset === 0 && (!expected || getTodayIsoInJakarta(expected) === schedule.workDate)) {
+    return schedule.clockOutWindowEnd?.getTime() ?? 0;
+  }
   return Math.max(
     schedule.clockOutWindowEnd?.getTime() ?? 0,
-    expected ? expected.getTime() + 8 * 60 * 60 * 1000 : 0,
+    expected ? getShiftCheckoutGraceEnd(expected).getTime() : 0,
   );
 }
 
@@ -773,7 +777,7 @@ function getManagedBlockReason(
       canClockIn: false,
       canClockOut: false,
       blockReason:
-        "Window Clock Out (+8 jam setelah akhir shift) telah berakhir.",
+        "Window Clock Out untuk tanggal kerja ini telah berakhir.",
     };
   }
 
@@ -1593,14 +1597,14 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
         liveSchedule.state === "scheduled" &&
         liveSchedule.clockOutWindowEnd &&
         now.getTime() > Math.max(
-          schedule.clockOutWindowEnd?.getTime() ?? 0,
-          liveSchedule.clockOutWindowEnd.getTime(),
+          getManagedCheckoutWindowEnd(schedule),
+          getManagedCheckoutWindowEnd(liveSchedule),
         )
       ) {
         return {
           ok: false as const,
           error:
-            "Window Clock Out (+8 jam setelah akhir shift efektif) telah berakhir.",
+            "Window Clock Out untuk tanggal kerja ini telah berakhir.",
         };
       }
 

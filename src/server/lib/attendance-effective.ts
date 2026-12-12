@@ -8,7 +8,7 @@ import {
   pengajuanCuti,
   type AttendanceMode,
 } from "@/server/db/schema";
-import { calculateLateMinutesFromInstant } from "@/lib/absensi-utils";
+import { calculateLateMinutesFromInstant, getShiftCheckoutGraceEnd } from "@/lib/absensi-utils";
 import { addDaysToIsoDate } from "@/lib/utils";
 import {
   resolveAttendanceSchedule,
@@ -90,6 +90,12 @@ function isOperationalLocalSource(
   return sumber === "arka" || sumber === "manual";
 }
 
+// Pembacaan fakta yang sudah tersimpan tetap menerima grace checkout lama.
+// Aksi clock-out dan pengajuan koreksi baru memakai window operasional.
+function getRecordedCheckoutWindowEnd(endsAt: Date, clockOutWindowEnd: Date): number {
+  return Math.max(clockOutWindowEnd.getTime(), getShiftCheckoutGraceEnd(endsAt).getTime());
+}
+
 function pickBestManualSide(params: {
   side: "in" | "out";
   workDate: string;
@@ -124,8 +130,8 @@ function pickBestManualSide(params: {
 
   const windowStart =
     side === "in" ? schedule.clockInWindowStart : schedule.startsAt;
-  const windowEnd =
-    side === "in" ? schedule.clockInWindowEnd : schedule.clockOutWindowEnd;
+  const windowEnd = side === "in" ? schedule.clockInWindowEnd.getTime()
+    : getRecordedCheckoutWindowEnd(schedule.endsAt, schedule.clockOutWindowEnd);
   const targetAnchor = side === "in" ? schedule.startsAt : schedule.endsAt;
 
   // Kandidat: baris pada tanggal sama ATAU timestamp masuk dalam window shift ini
@@ -134,9 +140,9 @@ function pickBestManualSide(params: {
     const inside =
       side === "in"
         ? ts.getTime() >= windowStart.getTime() &&
-          ts.getTime() < windowEnd.getTime()
+          ts.getTime() < windowEnd
         : ts.getTime() >= windowStart.getTime() &&
-          ts.getTime() <= windowEnd.getTime();
+          ts.getTime() <= windowEnd;
     return inside;
   });
 
@@ -180,14 +186,14 @@ function pickBestManualSide(params: {
       }
       const nStart =
         side === "in" ? neighbor.clockInWindowStart : neighbor.startsAt;
-      const nEnd =
-        side === "in" ? neighbor.clockInWindowEnd : neighbor.clockOutWindowEnd;
+      const nEnd = side === "in" ? neighbor.clockInWindowEnd.getTime()
+        : getRecordedCheckoutWindowEnd(neighbor.endsAt, neighbor.clockOutWindowEnd);
       const insideNeighbor =
         side === "in"
           ? chosenTs.getTime() >= nStart.getTime() &&
-            chosenTs.getTime() < nEnd.getTime()
+            chosenTs.getTime() < nEnd
           : chosenTs.getTime() >= nStart.getTime() &&
-            chosenTs.getTime() <= nEnd.getTime();
+            chosenTs.getTime() <= nEnd;
       if (!insideNeighbor) continue;
 
       const nAnchor = side === "in" ? neighbor.startsAt : neighbor.endsAt;
@@ -308,6 +314,7 @@ export function resolveEffectiveAttendanceForDay(params: {
   } else if (
     schedule.state === "scheduled" &&
     schedule.startsAt &&
+    schedule.endsAt &&
     schedule.clockInWindowStart &&
     schedule.clockInWindowEnd &&
     schedule.clockOutWindowEnd
@@ -321,7 +328,7 @@ export function resolveEffectiveAttendanceForDay(params: {
     } else if (
       checkOut.at &&
       (checkOut.at.getTime() < schedule.startsAt.getTime() ||
-        checkOut.at.getTime() > schedule.clockOutWindowEnd.getTime())
+        checkOut.at.getTime() > getRecordedCheckoutWindowEnd(schedule.endsAt, schedule.clockOutWindowEnd))
     ) {
       conflictReason = "OUTSIDE_SHIFT_WINDOW";
     }

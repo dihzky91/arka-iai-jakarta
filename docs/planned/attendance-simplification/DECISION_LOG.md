@@ -66,3 +66,7 @@ Disetujui Product Owner pada 11 Desember 2026, menindaklanjuti [review A2](execu
 **Rekonsiliasi teknis** memakai kolom nullable existing sebagai pilihan awal, satu resolver, snapshot split, correction pending dengan approver nullable, geocoding sesudah commit dan scheduler on-demand sebagai kandidat. [Final Architecture](FINAL_ARCHITECTURE.md) · [Matriks review](REVIEW_RESOLUTION_MATRIX.md)
 
 **Validasi terbuka** meliputi platform/terms, metadata retensi dan backup, batas sesi off-day lama, grant detail lokasi, status prod schema/ledger, cadence/SLO dan mekanisme queued reminder ketika due bergeser. Approval kebijakan di atas tidak membuka eksekusi implementasi atau lingkungan. D-05 historis direvisi oleh PO-01–03. [Tracker historis](../attendance-notifications/PROGRESS.md)
+
+## Batas clock untuk shift reguler — 12 Desember 2026
+
+Shift reguler yang mulai dan berakhir pada tanggal WIB yang sama menerima clock-in dan clock-out sebelum 00.00 WIB hari berikutnya. Clock-in setelah jam pulang memakai waktu aktual dan keterlambatan tetap dihitung dari jadwal masuk. Tepat pukul 00.00 WIB, sesi reguler tanggal sebelumnya tidak lagi dipilih untuk tindakan clock. Shift lintas hari tetap mengikuti tanggal kerja asal, dengan clock-in sebelum akhir shift dan clock-out hingga delapan jam setelah akhir shift. Batas ini berlaku untuk shift managed. Expiry reminder dipotong pada batas aksi yang terkait, dan reminder yang baru jatuh tempo pada atau setelah batas tersebut tidak dijadwalkan.

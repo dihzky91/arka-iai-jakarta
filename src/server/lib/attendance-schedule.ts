@@ -30,6 +30,7 @@ import {
   doShiftIntervalsOverlap,
   findOverlappingMembership,
   getIsoWeekdayForJakartaDate,
+  getShiftClockWindowEnds,
   isValidIsoDate,
   normalizeTimeToHHmm,
   type MembershipRangeLike,
@@ -146,7 +147,6 @@ export interface ResolvedAttendanceSchedule {
 }
 
 const FOUR_HOURS_MS = 4 * 60 * 60 * 1000;
-const EIGHT_HOURS_MS = 8 * 60 * 60 * 1000;
 
 /**
  * Lock hari kerja per `(userId, workDate)` yang dipakai bersama oleh jalur
@@ -503,6 +503,11 @@ function hydrateFromSnapshotRow(row: SnapshotRow): ResolvedAttendanceSchedule {
   const payload = row.snapshot;
   const startsAt = row.startsAt ?? null;
   const endsAt = row.endsAt ?? null;
+  const endDayOffset = payload.endDayOffset ??
+    (endsAt ? (getTodayIsoInJakarta(endsAt) === row.workDate ? 0 : 1) : null);
+  const windowEnds = endsAt && endDayOffset !== null
+    ? getShiftClockWindowEnds(row.workDate, endsAt, endDayOffset)
+    : { clockInWindowEnd: null, clockOutWindowEnd: null };
   return {
     workDate: row.workDate,
     state: row.state as AttendanceScheduleState,
@@ -519,17 +524,14 @@ function hydrateFromSnapshotRow(row: SnapshotRow): ResolvedAttendanceSchedule {
     shiftName: payload.shiftName,
     startTime: payload.startTime,
     endTime: payload.endTime,
-    endDayOffset: payload.endDayOffset,
+    endDayOffset,
     lateToleranceMinutes: payload.lateToleranceMinutes ?? 0,
     startsAt,
     endsAt,
     clockInWindowStart: startsAt
       ? new Date(startsAt.getTime() - FOUR_HOURS_MS)
       : null,
-    clockInWindowEnd: endsAt,
-    clockOutWindowEnd: endsAt
-      ? new Date(endsAt.getTime() + EIGHT_HOURS_MS)
-      : null,
+    ...windowEnds,
     freezeAt: payload.freezeAt ? new Date(payload.freezeAt) : null,
     allowedModes: payload.allowedModes,
     requireWfoGps: payload.requireWfoGps,

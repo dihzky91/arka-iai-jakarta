@@ -148,3 +148,11 @@ Event key, unique constraint, claim lease dan guard Web Push existing tetap dipa
 - `node .c1-local-d1-tools/ticks.cjs` exit 0 dengan cron lokal on-demand, tanpa job proyeksi yang dibuat sebelumnya. Browser menerima satu reminder masuk 9,685 detik sejak tick 11.20 WIB. Tick 11.21 WIB dilewatkan. Browser menerima satu reminder pulang 3,617 detik sejak tick pemulihan 11.22 WIB, atau 63,621 detik sejak due. Provider menerima masing-masing satu delivery, tanpa retry atau duplikat.
 - `npm run build` pada salinan lokal dengan konfigurasi loopback dummy exit 0. Turbopack melaporkan warning file tracing pada route file dan sertifikat.
 - Uji cron Hostinger, parity shadow dengan fixture staging, Web Push staging, cadence dan kapasitas menjadi gate sebelum merge ke `main`.
+
+## Penyesuaian batas clock-in dan clock-out — 12 Desember 2026 WIB
+
+Basis `7213002` pada `refactor/attendance-simplification`. Clock-in dan clock-out shift managed satu tanggal dibuka sesuai jendela awal existing dan ditutup saat pergantian tanggal pada 00.00 WIB. Clock-in setelah jam pulang menyimpan jam aktual dan keterlambatan. Shift lintas tanggal tetap memakai akhir shift untuk clock-in dan grace delapan jam untuk clock-out. Fakta checkout lama tetap dibaca dengan grace yang sebelumnya berlaku. Reminder memakai offset D2 dengan expiry dipotong pada batas aksi terkait. [Keputusan clock](DECISION_LOG.md#batas-clock-untuk-shift-reguler--12-desember-2026)
+
+- `npm test` exit 0, 599 lulus dan 25 tes opt-in dilewati. `npm exec -- vitest run src/__tests__/server/phase2-clock-effective-rbac.test.ts src/__tests__/server/phase4-reminder-timing.test.ts` exit 0, 11/11.
+- `npm exec -- vitest run src/__tests__/server/c2-clock-postgres.test.ts src/__tests__/server/d2-reminder-postgres.test.ts --no-file-parallelism` dengan `C1_PG_BIN` PostgreSQL 18 loopback disposable exit 0, 4/4. Clock-in terhitung terlambat setelah jam pulang, clock-out reguler diterima pada 23.59.59,999 WIB, dan tepat 00.00 WIB kedua aksi beralih ke tanggal berikutnya. Clock-in shift lintas hari pada 01.00 WIB dan clock-out sesudah shift berakhir tetap memakai tanggal asal.
+- Tidak ada migrasi. Cron Hostinger dan Web Push staging tetap menjadi gate sebelum merge ke `main`.
