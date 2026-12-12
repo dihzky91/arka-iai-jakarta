@@ -207,3 +207,9 @@ Perubahan di atas `16bcd8b`. Commit atas instruksi pemilik. Menunggu review ulan
 - Uji PostgreSQL 18 (`C1_PG_BIN`, `c1-group-change-postgres.test.ts`): exit 0, 7/7. Mencakup dua sesi untuk kedua urutan lock, rollback saat draf hilang sebelum terbit, dan draf biasa milik pemanggil. Tanpa lock pada action hapus, kedua uji urutan gagal.
 - `npm test` exit 0, 605 lulus, 29 dilewati. `npm run typecheck`, ESLint pada file berubah dan `git diff --check` exit 0.
 - Belum diulang: uji browser dan `next build`.
+
+### Smoke test pemilik E1
+
+Pemilik melaporkan smoke test browser pada dev server lokal berjalan normal (12 Desember 2026 WIB). Rincian butir yang diuji tidak dicatat, jadi mobile, tema gelap, PWA dan perangkat fisik tetap dianggap belum terverifikasi. `next build` belum diulang setelah `0c7737c`. Review ulang Codex masih terbuka.
+
+- Temuan pemilik: dialog Tambah Lokasi di Kelola belum punya pencarian lokasi (sudah ada di dialog legacy, diminta BR-04/AC-04). Belum dikerjakan.
