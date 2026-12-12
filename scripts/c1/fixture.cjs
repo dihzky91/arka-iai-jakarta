@@ -99,9 +99,9 @@ async function withFixture(run) {
     await client.query(ddl);
 
     const migrationDir = path.join(root, "drizzle/migrations");
-    const migrations = fs.readdirSync(migrationDir).filter(name => /^00(8[3-9]|9[0-2])_.*\.sql$/.test(name)).sort();
+    const migrations = fs.readdirSync(migrationDir).filter(name => /^00(8[3-9]|9[0-3])_.*\.sql$/.test(name)).sort();
     assert.deepEqual(migrations.map(name => name.slice(0, 4)),
-      ["0083", "0084", "0085", "0086", "0087", "0088", "0089", "0090", "0091", "0092"]);
+      ["0083", "0084", "0085", "0086", "0087", "0088", "0089", "0090", "0091", "0092", "0093"]);
     for (const name of migrations) {
       await client.query("BEGIN");
       await client.query(fs.readFileSync(path.join(migrationDir, name), "utf8"));

@@ -53,3 +53,47 @@
 1. `git status` dan `git diff` untuk melihat file yang sudah berubah dibanding `e14b7dd`.
 2. Lanjutkan langkah pertama yang belum selesai pada tabel di atas, lalu perbarui statusnya.
 3. Tes PG: `$env:C1_PG_BIN = '<folder bin PostgreSQL 18>'` lalu `npx vitest run src/__tests__/server/c2-clock-postgres.test.ts --no-file-parallelism`.
+
+---
+
+# C2 lanjutan — Sesi Penugasan terpisah dari absensi harian
+
+12 Desember 2026 WIB · Base `10d46f5` pada `refactor/attendance-simplification`. Instruksi pemilik: pegawai yang sudah/akan punya sesi harian pada work date yang sama (mis. shift 09–16 lalu Penugasan 19–21) dapat mencatat sesi Penugasan tanpa menyentuh sesi harian. Menutup sebagian gap C2-K7 lewat tabel terpisah, bukan sesi kedua di `absensi_karyawan`.
+
+## Kontrak yang diterapkan
+
+| ID | Keputusan implementasi |
+| --- | --- |
+| C2-K8 | Sesi Penugasan terpisah disimpan di tabel baru `attendance_penugasan_sessions` (migrasi aditif `0093`). Sesi reguler di `absensi_karyawan` tidak berubah; rekap reguler tetap membaca tabel lama. |
+| C2-K9 | Unique index parsial `(penugasan_id) WHERE penugasan_id IS NOT NULL` menjamin satu sesi per Penugasan; `(user_id) WHERE jam_pulang IS NULL` menjamin maksimal satu sesi terbuka per pegawai (serialisasi race Clock In). |
+| C2-K10 | Jendela Clock In Penugasan: 60 menit sebelum jam mulai sampai jam selesai. GPS/mode mengikuti grup absensi pegawai (`allowedModes`, `requireWfoGps`) via `resolveAttendanceSchedule` purpose `live`. Pegawai `legacy` ditolak. |
+| C2-K11 | Clock In absensi harian diblokir selama ada sesi Penugasan terbuka, dan Clock In Penugasan diblokir selama sesi harian terbuka. Guard tunggal `evaluatePenugasanSessionGuard` dipakai status UI dan dicek ulang di dalam transaksi. |
+| C2-K12 | Clock Out Penugasan tanpa tenggat, agar sesi yang terlupa tidak mengunci Clock In harian berikutnya secara permanen. |
+| C2-K13 | Daftar/detail Penugasan mengutamakan sesi terpisah atas tautan absensi harian; field `sumber` membedakan `sesi_penugasan` dan `absensi_harian` (label "Sesi Penugasan" / "Hadir di Luar Jadwal"). |
+
+## File berubah (dibanding `10d46f5`)
+
+- `src/server/db/schema.ts` — tabel `attendancePenugasanSessions` + index/constraint.
+- `drizzle/migrations/0093_attendance_penugasan_sessions.sql` — migrasi aditif (belum dieksekusi di lingkungan mana pun).
+- `src/server/lib/attendance-penugasan.ts` — `getPenugasanClockInWindow`, `findOpenPenugasanSession`, `listPenugasanSessions`.
+- `src/server/actions/absensi-clock.ts` — guard sesi, `buildPenugasanSessionStatuses`, blok Clock In harian saat sesi terbuka, action `clockInPenugasan` dan `clockOutPenugasan`.
+- `src/server/actions/penugasan.ts` — `listPengajuanPenugasan` mengutamakan sesi terpisah, field `sumber`.
+- `src/components/lembur/PenugasanDetailModal.tsx` — label sumber absensi.
+- `scripts/c1/fixture.cjs` — harness memuat migrasi s.d. `0093`.
+- `src/__tests__/server/c2-clock-postgres.test.ts` — kasus kedua untuk sesi terpisah.
+- `src/__tests__/server/phase2-review-fixes.test.ts` — mock db menutup query `pengajuanPenugasan`/`attendancePenugasanSessions` baru pada jalur `getTodayClockStatus`.
+
+## Bukti verifikasi (Node, loopback invalid DATABASE_URL, tanpa `C1_PG_BIN`)
+
+- `npm run typecheck` → exit 0.
+- `npx eslint` pada seluruh file berubah → exit 0 (0 error). `npm run lint` tanpa pengecualian tetap gagal hanya karena folder salinan lokal `.c1-local-takeover-final/` yang gitignored dan tidak di-track; bukan bagian perubahan ini.
+- `npm test` → exit 0, 596 lulus, 23 skip. Skip mencakup tes berbasis fixture PostgreSQL (termasuk kedua kasus `c2-clock-postgres.test.ts`) yang hanya berjalan bila `C1_PG_BIN` di-set.
+- Kasus PG baru (akan berjalan dengan `C1_PG_BIN`) mencakup: Clock In Penugasan sebelum jendela ditolak; sesi harian memblokir Clock In Penugasan dan sebaliknya; sesi harian tidak tersentuh (`penugasan_id` null, jam pulang asli); sesi Penugasan terbuka memblokir Clock In harian hari berikutnya; Clock Out Penugasan lintas hari tanpa tenggat; Clock Out ulang ditolak; daftar Penugasan menampilkan `sumber: sesi_penugasan`; Penugasan dibatalkan/milik orang lain ditolak; dua Clock In Penugasan paralel menghasilkan satu sesi.
+
+## Gap dan risiko
+
+- `0093` belum dieksekusi di Development, staging, atau production. Kode `clockInPenugasan`/`clockOutPenugasan` dan jalur status membutuhkan tabel sebelum dipakai. Eksekusi mengikuti D-01 dan ledger.
+- Kasus PostgreSQL C2 baru belum dijalankan di sesi ini karena `C1_PG_BIN` tidak tersedia; hanya load/transform yang terverifikasi (skip bersih). Perlu dijalankan dengan binary PostgreSQL 18 sebelum review.
+- UI untuk memicu `clockInPenugasan`/`clockOutPenugasan` (mis. kartu sesi Penugasan di `ClockInOutCard` dari `penugasanSessions`) belum dibuat; action dan status sudah tersedia.
+- Rekap/statistik belum membaca `attendance_penugasan_sessions`; tabel ini terpisah dari rekap reguler sesuai C2-K8.
+- B1, B1-D2, dan production tetap berlaku. Review Codex atas diff ini belum dilakukan.

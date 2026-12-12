@@ -37,7 +37,13 @@ vi.mock("@/server/actions/auth", () => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/actions/statistics", () => ({ revalidateDashboardTag: vi.fn() }));
 
-import { clockIn, clockOut, getTodayClockStatus } from "@/server/actions/absensi-clock";
+import {
+  clockIn,
+  clockInPenugasan,
+  clockOut,
+  clockOutPenugasan,
+  getTodayClockStatus,
+} from "@/server/actions/absensi-clock";
 import { listPengajuanPenugasan } from "@/server/actions/penugasan";
 import { resolveEffectiveAttendance } from "@/server/lib/attendance-effective";
 
@@ -141,6 +147,13 @@ async function arkaRow(db: TestDb, userId: string, tanggal: string) {
       ),
     );
   return row;
+}
+
+async function penugasanSessionsOf(db: TestDb, penugasanId: string) {
+  return db
+    .select()
+    .from(schema.attendancePenugasanSessions)
+    .where(eq(schema.attendancePenugasanSessions.penugasanId, penugasanId));
 }
 
 async function snapshotOf(db: TestDb, userId: string, workDate: string) {
@@ -336,6 +349,125 @@ describe.skipIf(!hasFixture)("C2 clock on fixed schedule and Penugasan (PostgreS
           const raceRows = await db.select().from(schema.absensiKaryawan)
             .where(and(eq(schema.absensiKaryawan.userId, "c1-user-8"), eq(schema.absensiKaryawan.tanggal, "2026-12-13")));
           expect(raceRows).toHaveLength(1);
+        } finally {
+          await pool.end();
+        }
+      });
+    },
+    180000,
+  );
+
+  it(
+    "keeps Penugasan sessions separate from the daily session and prefers them in the list",
+    async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      at("2026-12-11T00:00:00.000Z");
+      await withFixture(async (_client, config) => {
+        const pool = new Pool({ ...(config as Record<string, never>), max: 6 });
+        const db = drizzle(pool, { schema });
+        holder.db = db;
+        try {
+          await setupFixedSchedule(db, ["c1-user-3", "c1-user-4", "c1-user-5"]);
+
+          // ── Hari terjadwal Jumat 2026-12-11: shift 09–16, Penugasan 19–21 ──
+          await insertPenugasan(db, {
+            id: "c2-sep-eve", userId: "c1-user-3", tanggal: "2026-12-11",
+            jamMulai: "19:00", jamSelesai: "21:00",
+          });
+
+          as("c1-user-3");
+          at("2026-12-11T02:30:00.000Z"); // 09:30 WIB
+
+          // Sebelum jendela Clock In Penugasan dibuka (18:00 WIB).
+          expect(
+            await clockInPenugasan({ penugasanId: "c2-sep-eve", modeKerja: "wfh", catatan: "Sesi sore" }),
+          ).toMatchObject({ ok: false, error: expect.stringContaining("Clock In Penugasan dibuka pukul 18:00") });
+
+          // Sesi harian reguler berjalan lebih dulu.
+          expect(await clockIn({ modeKerja: "wfh", catatan: "Kerja rumah" })).toMatchObject({ ok: true });
+
+          // Status harian terbuka memblokir mulai sesi Penugasan.
+          at("2026-12-11T11:30:00.000Z"); // 18:30 WIB, jendela Penugasan sudah buka
+          expect(
+            await clockInPenugasan({ penugasanId: "c2-sep-eve", modeKerja: "wfh", catatan: "Sesi sore" }),
+          ).toMatchObject({ ok: false, error: expect.stringContaining("Clock Out sesi absensi harian") });
+
+          // Tutup sesi harian, lalu mulai sesi Penugasan terpisah.
+          expect(await clockOut({})).toMatchObject({ ok: true });
+          const sepIn = await clockInPenugasan({
+            penugasanId: "c2-sep-eve", modeKerja: "wfh", catatan: "Sesi sore",
+          });
+          expect(sepIn).toMatchObject({
+            ok: true,
+            data: { penugasanId: "c2-sep-eve", workDate: "2026-12-11" },
+          });
+
+          // Sesi reguler di absensi_karyawan tidak terganggu.
+          const dailyRow = await arkaRow(db, "c1-user-3", "2026-12-11");
+          expect(dailyRow?.penugasanId).toBeNull();
+          expect(dailyRow?.jamPulang?.toISOString()).toBe("2026-12-11T11:30:00.000Z");
+
+          // Satu sesi terbuka memblokir Clock In harian hari berikutnya.
+          at("2026-12-12T00:55:00.000Z"); // 07:55 WIB Sabtu
+          expect(await clockIn({ modeKerja: "wfh", catatan: "Weekend" })).toMatchObject({
+            ok: false, error: expect.stringContaining("Clock Out sesi Penugasan"),
+          });
+          const blockedStatus = await getTodayClockStatus();
+          expect(blockedStatus?.managed?.canClockIn).toBe(false);
+
+          // Clock Out Penugasan tanpa tenggat, meski sudah lewat hari.
+          at("2026-12-12T01:30:00.000Z");
+          expect(await clockOutPenugasan({ penugasanId: "c2-sep-eve", catatan: "Selesai" })).toMatchObject({
+            ok: true, data: { penugasanId: "c2-sep-eve" },
+          });
+          const sessionRows = await penugasanSessionsOf(db, "c2-sep-eve");
+          expect(sessionRows).toHaveLength(1);
+          expect(sessionRows[0]?.modeKerja).toBe("wfh");
+          expect(sessionRows[0]?.jamPulang?.toISOString()).toBe("2026-12-12T01:30:00.000Z");
+
+          // Setelah Clock Out Penugasan, Clock In harian kembali bisa.
+          expect(await clockIn({ modeKerja: "wfh", catatan: "Weekend" })).toMatchObject({ ok: true });
+
+          // Clock Out ulang pada penugasan yang sudah ditutup ditolak.
+          expect(await clockOutPenugasan({ penugasanId: "c2-sep-eve" })).toMatchObject({
+            ok: false, error: expect.stringContaining("Tidak ada sesi Penugasan terbuka"),
+          });
+
+          // Daftar Penugasan menampilkan jam dari sesi terpisah, bukan absensi harian.
+          const listed = await listPengajuanPenugasan();
+          const sepRow = listed.rows.find((r) => r.id === "c2-sep-eve");
+          expect(sepRow?.absensi).toMatchObject({ modeKerja: "wfh", sumber: "sesi_penugasan" });
+          expect(sepRow?.absensi?.jamMasuk?.toISOString()).toBe("2026-12-11T11:30:00.000Z");
+          expect(sepRow?.absensi?.jamPulang?.toISOString()).toBe("2026-12-12T01:30:00.000Z");
+
+          // ── Guard: Penugasan dibatalkan dan milik orang lain ──
+          await insertPenugasan(db, {
+            id: "c2-sep-cancel", userId: "c1-user-4", tanggal: "2026-12-11",
+            jamMulai: "19:00", jamSelesai: "21:00", status: "dibatalkan",
+          });
+          as("c1-user-4");
+          at("2026-12-11T12:00:00.000Z"); // 19:00 WIB
+          expect(
+            await clockInPenugasan({ penugasanId: "c2-sep-cancel", modeKerja: "wfh", catatan: "Batal" }),
+          ).toMatchObject({ ok: false, error: expect.stringContaining("dibatalkan") });
+          as("c1-user-5");
+          expect(
+            await clockInPenugasan({ penugasanId: "c2-sep-eve", modeKerja: "wfh", catatan: "Milik orang lain" }),
+          ).toMatchObject({ ok: false, error: "Penugasan tidak ditemukan." });
+
+          // ── Race: dua Clock In Penugasan paralel menghasilkan satu sesi ──
+          await insertPenugasan(db, {
+            id: "c2-sep-race", userId: "c1-user-4", tanggal: "2026-12-11",
+            jamMulai: "19:00", jamSelesai: "22:00",
+          });
+          as("c1-user-4");
+          at("2026-12-11T12:30:00.000Z"); // 19:30 WIB
+          const raceResults = await Promise.all([
+            clockInPenugasan({ penugasanId: "c2-sep-race", modeKerja: "wfh", catatan: "Race A" }),
+            clockInPenugasan({ penugasanId: "c2-sep-race", modeKerja: "wfh", catatan: "Race B" }),
+          ]);
+          expect(raceResults.filter((r) => r.ok)).toHaveLength(1);
+          expect(await penugasanSessionsOf(db, "c2-sep-race")).toHaveLength(1);
         } finally {
           await pool.end();
         }

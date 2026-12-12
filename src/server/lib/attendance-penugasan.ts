@@ -1,6 +1,6 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, ne } from "drizzle-orm";
 import type { DB, DBTransaction } from "@/server/db";
-import { pengajuanPenugasan } from "@/server/db/schema";
+import { attendancePenugasanSessions, pengajuanPenugasan } from "@/server/db/schema";
 import type { AttendanceScheduleState } from "@/server/db/schema";
 import { parseIsoDateTimeInJakarta } from "@/lib/utils";
 
@@ -99,6 +99,58 @@ export async function loadClockPenugasanById(
     .where(eq(pengajuanPenugasan.id, penugasanId))
     .limit(1);
   return row ?? null;
+}
+
+/** Clock In sesi Penugasan dibuka 60 menit sebelum jam mulai sampai jam selesai. */
+export const PENUGASAN_CLOCK_IN_LEAD_MS = 60 * 60 * 1000;
+
+export function getPenugasanClockInWindow(option: {
+  tanggal: string;
+  jamMulai: string;
+  jamSelesai: string;
+}): { start: Date; end: Date } {
+  const start = parseIsoDateTimeInJakarta(option.tanggal, option.jamMulai);
+  return {
+    start: new Date(start.getTime() - PENUGASAN_CLOCK_IN_LEAD_MS),
+    end: parseIsoDateTimeInJakarta(option.tanggal, option.jamSelesai),
+  };
+}
+
+export type PenugasanSessionRow = typeof attendancePenugasanSessions.$inferSelect;
+
+/** Sesi Penugasan yang masih terbuka (maksimal satu per pegawai, dijaga unique index). */
+export async function findOpenPenugasanSession(
+  executor: DB | DBTransaction,
+  userId: string,
+): Promise<PenugasanSessionRow | null> {
+  const [row] = await executor
+    .select()
+    .from(attendancePenugasanSessions)
+    .where(
+      and(
+        eq(attendancePenugasanSessions.userId, userId),
+        isNull(attendancePenugasanSessions.jamPulang),
+      ),
+    )
+    .limit(1);
+  return row ?? null;
+}
+
+export async function listPenugasanSessions(
+  executor: DB | DBTransaction,
+  userId: string,
+  penugasanIds: readonly string[],
+): Promise<PenugasanSessionRow[]> {
+  if (penugasanIds.length === 0) return [];
+  return executor
+    .select()
+    .from(attendancePenugasanSessions)
+    .where(
+      and(
+        eq(attendancePenugasanSessions.userId, userId),
+        inArray(attendancePenugasanSessions.penugasanId, [...penugasanIds]),
+      ),
+    );
 }
 
 /** Batas akhir Clock Out sesi di luar jadwal: jam selesai Penugasan + 8 jam. */

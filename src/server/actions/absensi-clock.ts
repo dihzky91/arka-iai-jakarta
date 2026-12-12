@@ -9,6 +9,7 @@ import {
   absensiKaryawan,
   absensiLocations,
   attendanceDaySnapshots,
+  attendancePenugasanSessions,
   users,
   type AttendanceMode,
   type AttendanceScheduleState,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/absensi-utils";
 import {
   acquireAttendanceDayLock,
+  acquireAttendanceDaysLock,
   ensureAttendanceDaySnapshot,
   resolveAttendanceSchedule,
   type ResolvedAttendanceSchedule,
@@ -48,12 +50,16 @@ import {
   type EffectiveAttendanceDay,
 } from "@/server/lib/attendance-effective";
 import {
+  findOpenPenugasanSession,
   getPenugasanCheckoutDeadline,
+  getPenugasanClockInWindow,
   isOutsideScheduleState,
   listClockPenugasanOptions,
+  listPenugasanSessions,
   loadClockPenugasanById,
   verifyClockPenugasan,
   type ClockPenugasanOption,
+  type PenugasanSessionRow,
 } from "@/server/lib/attendance-penugasan";
 
 export type AbsensiLocationItem = {
@@ -117,6 +123,21 @@ const clockInSchema = z.object({
   catatan: z.string().trim().max(300).optional(),
   /** C2: wajib untuk Clock In di luar jadwal, ditolak pada hari terjadwal. */
   penugasanId: z.string().trim().min(1).max(64).optional(),
+});
+
+const penugasanClockInSchema = z.object({
+  penugasanId: z.string().trim().min(1).max(64),
+  modeKerja: z.enum(["wfo", "wfh", "dinas_luar"]).default("wfo"),
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
+  catatan: z.string().trim().max(300).optional(),
+});
+
+const penugasanClockOutSchema = z.object({
+  penugasanId: z.string().trim().min(1).max(64),
+  latitude: z.number().min(-90).max(90).nullable().optional(),
+  longitude: z.number().min(-180).max(180).nullable().optional(),
+  catatan: z.string().trim().max(300).optional(),
 });
 
 const clockOutSchema = z.object({
@@ -340,6 +361,21 @@ export type ManagedClockMeta = {
   penugasanOptions: ClockPenugasanOption[];
   /** Penugasan yang terhubung ke sesi absensi work date ini. */
   linkedPenugasan: ClockPenugasanOption | null;
+  /**
+   * C2: sesi Penugasan terpisah dari sesi harian (mis. shift 09–16 lalu
+   * Penugasan 19–21 pada hari yang sama).
+   */
+  penugasanSessions: PenugasanSessionStatus[];
+};
+
+export type PenugasanSessionStatus = {
+  penugasan: ClockPenugasanOption;
+  jamMasuk: string | null;
+  jamPulang: string | null;
+  modeKerja: AttendanceMode | null;
+  canClockIn: boolean;
+  canClockOut: boolean;
+  blockReason: string | null;
 };
 
 export type TodayClockStatus = {
@@ -744,6 +780,126 @@ function getManagedBlockReason(
   return { canClockIn: false, canClockOut: true, blockReason: null };
 }
 
+function formatWibHHmm(date: Date): string {
+  return date
+    .toLocaleTimeString("id-ID", {
+      timeZone: "Asia/Jakarta",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+    .replace(".", ":");
+}
+
+/** Guard tunggal sesi Penugasan, dipakai status UI dan dicek ulang server. */
+function evaluatePenugasanSessionGuard(params: {
+  penugasan: ClockPenugasanOption;
+  session: PenugasanSessionRow | null;
+  openSession: PenugasanSessionRow | null;
+  regularOpen: boolean;
+  now: Date;
+}): { canClockIn: boolean; canClockOut: boolean; blockReason: string | null } {
+  const { penugasan, session, openSession, regularOpen, now } = params;
+  if (session?.jamPulang) {
+    return { canClockIn: false, canClockOut: false, blockReason: null };
+  }
+  if (session) {
+    return { canClockIn: false, canClockOut: true, blockReason: null };
+  }
+  if (penugasan.status === "dibatalkan") {
+    return { canClockIn: false, canClockOut: false, blockReason: `Penugasan ${penugasan.kode} sudah dibatalkan.` };
+  }
+  if (openSession) {
+    return {
+      canClockIn: false,
+      canClockOut: false,
+      blockReason: "Clock Out sesi Penugasan lain yang masih terbuka terlebih dahulu.",
+    };
+  }
+  if (regularOpen) {
+    return {
+      canClockIn: false,
+      canClockOut: false,
+      blockReason: "Clock Out sesi absensi harian terlebih dahulu sebelum memulai sesi Penugasan.",
+    };
+  }
+  const window = getPenugasanClockInWindow(penugasan);
+  if (now.getTime() < window.start.getTime()) {
+    return {
+      canClockIn: false,
+      canClockOut: false,
+      blockReason: `Clock In Penugasan dibuka pukul ${formatWibHHmm(window.start)} WIB.`,
+    };
+  }
+  if (now.getTime() >= window.end.getTime()) {
+    return {
+      canClockIn: false,
+      canClockOut: false,
+      blockReason: "Waktu Penugasan sudah berakhir.",
+    };
+  }
+  return { canClockIn: true, canClockOut: false, blockReason: null };
+}
+
+async function buildPenugasanSessionStatuses(params: {
+  userId: string;
+  workDate: string;
+  schedule: ResolvedAttendanceSchedule;
+  effective: EffectiveAttendanceDay | null;
+  now: Date;
+  executor: DB | DBTransaction;
+}): Promise<PenugasanSessionStatus[]> {
+  const { userId, workDate, schedule, effective, now, executor } = params;
+  // Di luar jadwal, Penugasan pertama dipakai sesi harian (alur off/libur).
+  // Sesi terpisah tersedia pada hari terjadwal, atau setelah sesi harian di
+  // luar jadwal dimulai.
+  const showSeparate =
+    schedule.state === "scheduled" ||
+    (isOutsideScheduleState(schedule.state) && Boolean(effective?.checkIn.at));
+
+  const [options, openSession] = await Promise.all([
+    showSeparate
+      ? listClockPenugasanOptions(userId, workDate, executor)
+      : Promise.resolve([] as ClockPenugasanOption[]),
+    findOpenPenugasanSession(executor, userId),
+  ]);
+  const candidates = options.filter((opt) => opt.id !== effective?.penugasanId);
+  if (
+    openSession?.penugasanId &&
+    !candidates.some((opt) => opt.id === openSession.penugasanId)
+  ) {
+    const carried = await loadClockPenugasanById(executor, openSession.penugasanId);
+    if (carried) candidates.push(carried);
+  }
+  if (candidates.length === 0) return [];
+
+  const sessions = await listPenugasanSessions(
+    executor,
+    userId,
+    candidates.map((opt) => opt.id),
+  );
+  const byPenugasan = new Map(sessions.map((s) => [s.penugasanId, s]));
+  const regularOpen = Boolean(effective?.checkIn.at && !effective?.checkOut.at);
+
+  return candidates.map((penugasan) => {
+    const session = byPenugasan.get(penugasan.id) ?? null;
+    const guard = evaluatePenugasanSessionGuard({
+      penugasan,
+      session,
+      openSession: openSession && openSession.id !== session?.id ? openSession : null,
+      regularOpen,
+      now,
+    });
+    return {
+      penugasan,
+      jamMasuk: session?.jamMasuk.toISOString() ?? null,
+      jamPulang: session?.jamPulang?.toISOString() ?? null,
+      modeKerja: session?.modeKerja ?? null,
+      ...guard,
+    };
+  });
+}
+
 export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
   const access = await getAttendanceAccess();
   if (!access) throw new Error("Unauthorized");
@@ -815,6 +971,26 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
     isClosingOpenLegacyCutover,
     penugasanOptions.length,
   );
+  const openPenugasanSession =
+    isManaged && !isClosingOpenLegacyCutover
+      ? await findOpenPenugasanSession(db, access.userId)
+      : null;
+  if (openPenugasanSession && guard.canClockIn) {
+    guard.canClockIn = false;
+    guard.blockReason =
+      "Clock Out sesi Penugasan yang masih terbuka sebelum Clock In absensi harian.";
+  }
+  const penugasanSessions =
+    isManaged && !isClosingOpenLegacyCutover
+      ? await buildPenugasanSessionStatuses({
+          userId: access.userId,
+          workDate,
+          schedule,
+          effective,
+          now,
+          executor: db,
+        })
+      : [];
 
   let record: TodayClockStatus["record"] = null;
   if (schedule.state === "legacy" || isClosingOpenLegacyCutover) {
@@ -902,6 +1078,7 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
       outsideSchedule,
       penugasanOptions,
       linkedPenugasan,
+      penugasanSessions,
     },
   };
 }
@@ -935,6 +1112,14 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
           return {
             ok: false as const,
             error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock In.",
+          };
+        }
+
+        if (await findOpenPenugasanSession(tx, session.user.id)) {
+          return {
+            ok: false as const,
+            error:
+              "Clock Out sesi Penugasan yang masih terbuka sebelum Clock In absensi harian.",
           };
         }
 
@@ -1650,6 +1835,269 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
 
   revalidatePath("/dashboard");
   revalidatePath("/absensi");
+  revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  return txResult;
+}
+
+// ─── C2: SESI PENUGASAN TERPISAH ─────────────────────────────────────────────
+
+function hasOpenRegularSession(ctx: ActiveClockResolution): boolean {
+  if (ctx.isClosingOpenLegacyCutover) return true;
+  if (ctx.legacyArkaRow?.jamMasuk && !ctx.legacyArkaRow.jamPulang) return true;
+  return Boolean(ctx.effective?.checkIn.at && !ctx.effective.checkOut.at);
+}
+
+/**
+ * Clock In sesi Penugasan yang terpisah dari absensi harian. Sesi reguler di
+ * `absensi_karyawan` tidak diubah. Lock mengikuti protokol clock: user row
+ * lalu day lock terurut.
+ */
+export async function clockInPenugasan(
+  input: z.input<typeof penugasanClockInSchema>,
+) {
+  const session = await requireSession();
+  const parsed = penugasanClockInSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data Clock In Penugasan tidak valid.",
+    };
+  }
+  const { penugasanId, modeKerja, latitude, longitude, catatan } = parsed.data;
+  if ((modeKerja === "wfh" || modeKerja === "dinas_luar") && (!catatan || catatan.length < 3)) {
+    return {
+      ok: false as const,
+      error: `Catatan wajib diisi untuk mode ${modeKerja === "wfh" ? "WFH" : "Dinas Luar"}.`,
+    };
+  }
+  const now = new Date();
+  const hasCoords = typeof latitude === "number" && typeof longitude === "number";
+  const userId = session.user.id;
+
+  const txResult = await withAttendanceRetry(
+    () =>
+      db.transaction(async (tx) => {
+        await lockAttendanceUserRows(tx, [userId]);
+        const [userRow] = await tx
+          .select({ isActive: users.isActive })
+          .from(users)
+          .where(eq(users.id, userId))
+          .limit(1);
+        if (!userRow?.isActive) {
+          return { ok: false as const, error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock In." };
+        }
+
+        const loaded = await loadClockPenugasanById(tx, penugasanId);
+        const verified = loaded
+          ? await verifyClockPenugasan(tx, { userId, workDate: loaded.tanggal, penugasanId })
+          : ({ ok: false, error: "Penugasan tidak ditemukan." } as const);
+        if (!verified.ok) return { ok: false as const, error: verified.error };
+        const penugasan = verified.penugasan;
+
+        const ctx = await resolveActiveClockContext(userId, now, tx);
+        await acquireAttendanceDaysLock(tx, userId, [penugasan.tanggal, ctx.workDate]);
+
+        const [existing] = await tx
+          .select()
+          .from(attendancePenugasanSessions)
+          .where(eq(attendancePenugasanSessions.penugasanId, penugasan.id))
+          .limit(1);
+        const openSession = await findOpenPenugasanSession(tx, userId);
+        const guard = evaluatePenugasanSessionGuard({
+          penugasan,
+          session: existing ?? null,
+          openSession: openSession && openSession.id !== existing?.id ? openSession : null,
+          regularOpen: hasOpenRegularSession(ctx),
+          now,
+        });
+        if (!guard.canClockIn) {
+          return {
+            ok: false as const,
+            error: guard.blockReason ?? "Sesi Penugasan ini sudah tercatat.",
+          };
+        }
+
+        const schedule = await resolveAttendanceSchedule(userId, penugasan.tanggal, {
+          now,
+          executor: tx,
+          purpose: "live",
+        });
+        if (schedule.state === "legacy") {
+          return {
+            ok: false as const,
+            error: "Sesi Penugasan terpisah hanya tersedia untuk pegawai dengan jadwal absensi terkelola.",
+          };
+        }
+        if (!schedule.allowedModes.includes(modeKerja)) {
+          return {
+            ok: false as const,
+            error: `Mode ${modeKerja.toUpperCase().replace("_", " ")} tidak diizinkan pada grup absensi Anda.`,
+          };
+        }
+        const locationEval = hasCoords
+          ? evaluateSnapshotLocations(latitude, longitude, schedule.locations)
+          : null;
+        if (modeKerja === "wfo" && schedule.requireWfoGps) {
+          if (!hasCoords || !locationEval?.nearest) {
+            return { ok: false as const, error: "Lokasi GPS wajib diaktifkan untuk Clock In WFO. Izinkan akses lokasi di browser Anda." };
+          }
+          if (!locationEval.matched) {
+            return {
+              ok: false as const,
+              error: `Anda berada ${locationEval.nearest.distance} meter dari lokasi terdekat (${locationEval.nearest.namaLokasi}, maksimal ${locationEval.nearest.radiusMeter} meter).`,
+            };
+          }
+        }
+        const jarakMeter = locationEval
+          ? (locationEval.matched?.distance ?? locationEval.nearest?.distance ?? null)
+          : null;
+
+        const id = crypto.randomUUID();
+        await tx.insert(attendancePenugasanSessions).values({
+          id,
+          userId,
+          penugasanId: penugasan.id,
+          workDate: penugasan.tanggal,
+          modeKerja,
+          jamMasuk: now,
+          latMasuk: hasCoords ? latitude : null,
+          lngMasuk: hasCoords ? longitude : null,
+          jarakMasukMeter: jarakMeter,
+          catatan: catatan || null,
+          createdAt: now,
+          updatedAt: now,
+        });
+        await writeAuditLog(
+          {
+            userId,
+            aksi: "ABSENSI_PENUGASAN_CLOCK_IN",
+            entitasType: "attendance_penugasan_session",
+            entitasId: id,
+            detail: { workDate: penugasan.tanggal, penugasanId: penugasan.id, modeKerja },
+          },
+          tx,
+        );
+        return {
+          ok: true as const,
+          data: { id, penugasanId: penugasan.id, workDate: penugasan.tanggal, jamMasuk: now.toISOString(), jarakMeter },
+        };
+      }),
+    3,
+  ).catch(() => {
+    throw new Error("Gagal mencatat Clock In Penugasan.");
+  });
+
+  if (!txResult.ok) return txResult;
+  revalidatePath("/dashboard");
+  revalidatePath("/absensi");
+  revalidatePath("/lembur");
+  revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  return txResult;
+}
+
+/**
+ * Clock Out sesi Penugasan. Tidak dibatasi tenggat agar sesi yang terlupa
+ * tidak mengunci Clock In absensi harian berikutnya.
+ */
+export async function clockOutPenugasan(
+  input: z.input<typeof penugasanClockOutSchema>,
+) {
+  const session = await requireSession();
+  const parsed = penugasanClockOutSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data Clock Out Penugasan tidak valid.",
+    };
+  }
+  const { penugasanId, latitude, longitude, catatan } = parsed.data;
+  const now = new Date();
+  const hasCoords = typeof latitude === "number" && typeof longitude === "number";
+  const userId = session.user.id;
+
+  const txResult = await withAttendanceRetry(
+    () =>
+      db.transaction(async (tx) => {
+        await lockAttendanceUserRows(tx, [userId]);
+        const [open] = await tx
+          .select()
+          .from(attendancePenugasanSessions)
+          .where(
+            and(
+              eq(attendancePenugasanSessions.userId, userId),
+              eq(attendancePenugasanSessions.penugasanId, penugasanId),
+              isNull(attendancePenugasanSessions.jamPulang),
+            ),
+          )
+          .limit(1);
+        if (!open) {
+          return { ok: false as const, error: "Tidak ada sesi Penugasan terbuka untuk penugasan ini." };
+        }
+        await acquireAttendanceDayLock(tx, userId, open.workDate);
+        if (now.getTime() < open.jamMasuk.getTime()) {
+          return { ok: false as const, error: "Waktu Clock Out tidak boleh lebih awal dari Clock In." };
+        }
+
+        const schedule = await resolveAttendanceSchedule(userId, open.workDate, {
+          now,
+          executor: tx,
+          purpose: "live",
+        });
+        const locationEval = hasCoords
+          ? evaluateSnapshotLocations(latitude, longitude, schedule.locations)
+          : null;
+        if (open.modeKerja === "wfo" && schedule.state !== "legacy" && schedule.requireWfoGps) {
+          if (!hasCoords || !locationEval?.nearest) {
+            return { ok: false as const, error: "Lokasi GPS wajib diaktifkan untuk Clock Out WFO. Izinkan akses lokasi di browser Anda." };
+          }
+          if (!locationEval.matched) {
+            return {
+              ok: false as const,
+              error: `Anda berada ${locationEval.nearest.distance} meter dari lokasi terdekat (${locationEval.nearest.namaLokasi}, maksimal ${locationEval.nearest.radiusMeter} meter).`,
+            };
+          }
+        }
+        const jarakMeter = locationEval
+          ? (locationEval.matched?.distance ?? locationEval.nearest?.distance ?? null)
+          : null;
+
+        await tx
+          .update(attendancePenugasanSessions)
+          .set({
+            jamPulang: now,
+            latPulang: hasCoords ? latitude : null,
+            lngPulang: hasCoords ? longitude : null,
+            jarakPulangMeter: jarakMeter,
+            catatan: catatan
+              ? open.catatan ? `${open.catatan} | Pulang: ${catatan}` : `Pulang: ${catatan}`
+              : open.catatan,
+            updatedAt: now,
+          })
+          .where(eq(attendancePenugasanSessions.id, open.id));
+        await writeAuditLog(
+          {
+            userId,
+            aksi: "ABSENSI_PENUGASAN_CLOCK_OUT",
+            entitasType: "attendance_penugasan_session",
+            entitasId: open.id,
+            detail: { workDate: open.workDate, penugasanId },
+          },
+          tx,
+        );
+        return {
+          ok: true as const,
+          data: { id: open.id, penugasanId, workDate: open.workDate, jamPulang: now.toISOString() },
+        };
+      }),
+    3,
+  ).catch(() => {
+    throw new Error("Gagal mencatat Clock Out Penugasan.");
+  });
+
+  if (!txResult.ok) return txResult;
+  revalidatePath("/dashboard");
+  revalidatePath("/absensi");
+  revalidatePath("/lembur");
   revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
   return txResult;
 }

@@ -100,9 +100,11 @@ import {
   attendanceGroupVersions,
   attendanceHolidaySourceHistory,
   attendanceRosterDays,
+  attendancePenugasanSessions,
   attendanceShifts,
   attendanceShiftVersions,
   cutiBersama,
+  pengajuanPenugasan,
   disposisi,
   nationalHolidays,
   pejabatPenandatangan,
@@ -1083,6 +1085,16 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
             };
           }
           if (table === absensiLocations) return { orderBy: () => Promise.resolve([]) };
+          if (table === pengajuanPenugasan || table === attendancePenugasanSessions) {
+            const empty = Promise.resolve([] as never[]);
+            const builder = {
+              where: () => builder,
+              orderBy: () => empty,
+              limit: () => empty,
+              then: (resolve: (value: never[]) => unknown) => empty.then(resolve),
+            };
+            return builder;
+          }
           return {
             where: () => ({
               limit: () => {

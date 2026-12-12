@@ -260,7 +260,10 @@ export function PenugasanDetailModal({
                 <p className="mt-0.5 tabular-nums text-foreground">
                   Masuk {formatWibTime(row.absensi.jamMasuk)} · Pulang{" "}
                   {formatWibTime(row.absensi.jamPulang)} ·{" "}
-                  {row.absensi.modeKerja.replace("_", " ").toUpperCase()}
+                  {row.absensi.modeKerja.replace("_", " ").toUpperCase()} ·{" "}
+                  {row.absensi.sumber === "sesi_penugasan"
+                    ? "Sesi Penugasan"
+                    : "Hadir di Luar Jadwal"}
                 </p>
               ) : (
                 <p className="mt-0.5 text-muted-foreground">

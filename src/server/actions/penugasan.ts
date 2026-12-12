@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/server/db";
 import {
   absensiKaryawan,
+  attendancePenugasanSessions,
   adminJaga,
   jadwalAdminJaga,
   jadwalUjian,
@@ -123,6 +124,8 @@ export type PenugasanRow = {
     jamMasuk: Date | null;
     jamPulang: Date | null;
     modeKerja: "wfo" | "wfh" | "dinas_luar";
+    /** `sesi_penugasan`: sesi terpisah; `absensi_harian`: sesi harian di luar jadwal. */
+    sumber: "sesi_penugasan" | "absensi_harian";
   } | null;
 };
 
@@ -678,6 +681,27 @@ export async function listPengajuanPenugasan(): Promise<{
         jamMasuk: a.jamMasuk,
         jamPulang: a.jamPulang,
         modeKerja: a.modeKerja,
+        sumber: "absensi_harian",
+      });
+    }
+    // Sesi Penugasan terpisah (hari kerja) menang atas tautan absensi harian.
+    const sessions = await db
+      .select({
+        penugasanId: attendancePenugasanSessions.penugasanId,
+        userId: attendancePenugasanSessions.userId,
+        jamMasuk: attendancePenugasanSessions.jamMasuk,
+        jamPulang: attendancePenugasanSessions.jamPulang,
+        modeKerja: attendancePenugasanSessions.modeKerja,
+      })
+      .from(attendancePenugasanSessions)
+      .where(inArray(attendancePenugasanSessions.penugasanId, rawRows.map((r) => r.id)));
+    for (const s of sessions) {
+      if (!s.penugasanId || ownerById.get(s.penugasanId) !== s.userId) continue;
+      absensiByPenugasan.set(s.penugasanId, {
+        jamMasuk: s.jamMasuk,
+        jamPulang: s.jamPulang,
+        modeKerja: s.modeKerja,
+        sumber: "sesi_penugasan",
       });
     }
   }

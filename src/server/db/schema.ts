@@ -3941,6 +3941,51 @@ export const pengajuanPenugasan = pgTable(
   }),
 );
 
+/**
+ * C2: sesi clock khusus Penugasan yang terpisah dari absensi harian. Dipakai
+ * ketika pegawai sudah/akan punya sesi reguler pada work date yang sama
+ * (mis. shift 09–16 lalu Penugasan 19–21). Sesi reguler di
+ * `absensi_karyawan` tidak berubah dan rekap reguler tetap membaca tabel itu.
+ */
+export const attendancePenugasanSessions = pgTable(
+  "attendance_penugasan_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    penugasanId: text("penugasan_id").references(() => pengajuanPenugasan.id, {
+      onDelete: "set null",
+    }),
+    workDate: date("work_date").notNull(),
+    modeKerja: modeKerjaAbsensiEnum("mode_kerja").notNull(),
+    jamMasuk: timestamp("jam_masuk", { withTimezone: true }).notNull(),
+    jamPulang: timestamp("jam_pulang", { withTimezone: true }),
+    latMasuk: doublePrecision("lat_masuk"),
+    lngMasuk: doublePrecision("lng_masuk"),
+    jarakMasukMeter: integer("jarak_masuk_meter"),
+    latPulang: doublePrecision("lat_pulang"),
+    lngPulang: doublePrecision("lng_pulang"),
+    jarakPulangMeter: integer("jarak_pulang_meter"),
+    catatan: text("catatan"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("attendance_penugasan_sessions_penugasan_uidx")
+      .on(t.penugasanId)
+      .where(sql`penugasan_id IS NOT NULL`),
+    uniqueIndex("attendance_penugasan_sessions_open_user_uidx")
+      .on(t.userId)
+      .where(sql`jam_pulang IS NULL`),
+    index("attendance_penugasan_sessions_user_date_idx").on(t.userId, t.workDate),
+    check(
+      "attendance_penugasan_sessions_order_chk",
+      sql`${t.jamPulang} IS NULL OR ${t.jamPulang} >= ${t.jamMasuk}`,
+    ),
+  ],
+);
+
 // â”€â”€â”€ SALDO CUTI KARYAWAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const saldoCutiTahunan = pgTable(
