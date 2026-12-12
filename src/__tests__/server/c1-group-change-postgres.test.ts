@@ -38,8 +38,10 @@ vi.mock("@/server/actions/statistics", () => ({ revalidateDashboardTag: vi.fn() 
 
 import {
   commitAttendanceGroupChange,
+  discardAttendanceGroupVersionDraft,
   previewAttendanceGroupChange,
   publishAttendanceGroupVersion,
+  saveAttendanceGroupVersionDraft,
 } from "@/server/actions/attendance-management";
 import { ensureAttendanceDaySnapshot, resolveAttendanceSchedule } from "@/server/lib/attendance-schedule";
 
@@ -168,6 +170,88 @@ describe.skipIf(!hasFixture)("C1-R01 group-level Smart Validation", () => {
           expect(live.state).toBe("scheduled");
           expect(live.startTime).toBe("08:00");
           expect(live.endTime).toBe("17:00");
+        } finally {
+          await pool.end();
+        }
+      });
+    },
+    120000,
+  );
+
+  it(
+    "keeps an existing draft publishable after a separate trial preview is cancelled",
+    async () => {
+      await withFixture(async (_client, config) => {
+        const { pool, db } = makeDb(config);
+        holder.db = db;
+        try {
+          await seedGroupFor2026(db);
+          const trial = await saveAttendanceGroupVersionDraft({
+            groupId: "c1-group",
+            effectiveFrom: "2026-12-20",
+            scheduleType: "fixed",
+            allowedModes: ["wfh"],
+            requireWfoGps: false,
+            respectNationalHoliday: true,
+            respectCollectiveLeave: true,
+            locationIds: [],
+            fixedWeekdays: [1, 2, 3, 4, 5, 6, 7].map((isoWeekday) => ({
+              isoWeekday,
+              shiftVersionId: null,
+            })),
+          });
+          if (!trial.ok) throw new Error(trial.error);
+          expect(trial.versionId).not.toBe("c1-group-new");
+          // Pratinjau lalu dibatalkan: tidak ada commit.
+          expect(
+            await previewAttendanceGroupChange({
+              kind: "group_version_publish",
+              versionId: trial.versionId,
+              reason: "Percobaan edit",
+            }),
+          ).toMatchObject({ ok: true });
+
+          // Draf lama bukan milik pemanggil, jadi tidak boleh ikut terbuang.
+          expect(
+            await discardAttendanceGroupVersionDraft("c1-group-new"),
+          ).toMatchObject({ ok: false });
+          expect(
+            await discardAttendanceGroupVersionDraft(trial.versionId),
+          ).toEqual({ ok: true });
+          expect(
+            await db
+              .select()
+              .from(schema.attendanceFixedWeekdays)
+              .where(
+                eq(schema.attendanceFixedWeekdays.groupVersionId, trial.versionId),
+              ),
+          ).toEqual([]);
+
+          expect(
+            await publishAttendanceGroupVersion({
+              versionId: "c1-group-new",
+              reason: "Terbitkan draf lama",
+            }),
+          ).toMatchObject({ ok: true });
+          expect(
+            await discardAttendanceGroupVersionDraft("c1-group-new"),
+          ).toMatchObject({ ok: false });
+          const [old] = await db
+            .select()
+            .from(schema.attendanceGroupVersions)
+            .where(eq(schema.attendanceGroupVersions.id, "c1-group-new"));
+          expect(old).toMatchObject({
+            state: "published",
+            effectiveFrom: EFFECTIVE,
+            allowedModes: ["wfo", "wfh", "dinas_luar"],
+          });
+          const days = await db
+            .select()
+            .from(schema.attendanceFixedWeekdays)
+            .where(eq(schema.attendanceFixedWeekdays.groupVersionId, "c1-group-new"));
+          expect(days.map((day) => day.shiftVersionId)).toEqual(
+            Array(7).fill("c1-we-v1"),
+          );
         } finally {
           await pool.end();
         }

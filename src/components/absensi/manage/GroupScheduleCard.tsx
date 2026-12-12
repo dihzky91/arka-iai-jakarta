@@ -24,6 +24,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import {
   commitAttendanceGroupChange,
+  discardAttendanceGroupVersionDraft,
   previewAttendanceGroupChange,
   saveAttendanceGroupVersionDraft,
   type AttendanceGroupSummary,
@@ -236,6 +237,19 @@ function ScheduleEditor({
   } | null>(null);
   const [isPending, startTransition] = useTransition();
 
+  // Setiap percobaan punya draf sendiri dan dibuang bila tidak jadi terbit.
+  const discardDraft = async (versionId: string) => {
+    const result = await discardAttendanceGroupVersionDraft(versionId);
+    if (!result.ok) toast.error(result.error);
+    onChanged();
+  };
+
+  const handleCancel = () => {
+    if (!pending) return;
+    setPending(null);
+    startTransition(() => discardDraft(pending.versionId));
+  };
+
   const handleSave = () => {
     startTransition(async () => {
       const fixedWeekdays: Array<{
@@ -259,10 +273,6 @@ function ScheduleEditor({
       }
 
       const draft = await saveAttendanceGroupVersionDraft({
-        // Draf yang batal diterbitkan dipakai ulang.
-        versionId: group.versions.find(
-          (version) => version.state === "draft" && !version.publishedAt,
-        )?.id,
         groupId: group.id,
         effectiveFrom,
         scheduleType: "fixed",
@@ -281,8 +291,11 @@ function ScheduleEditor({
         versionId: draft.versionId,
         reason: "Perubahan jadwal tetap",
       });
+      if (!preview.ok) {
+        toast.error(preview.error);
+        return discardDraft(draft.versionId);
+      }
       onChanged();
-      if (!preview.ok) return void toast.error(preview.error);
       setPending({ versionId: draft.versionId, preview: preview.data });
     });
   };
@@ -299,7 +312,10 @@ function ScheduleEditor({
       });
       if (!result.ok) {
         toast.error(result.error);
-        if (result.code === "PREVIEW_STALE") setPending(null);
+        if (result.code === "PREVIEW_STALE") {
+          setPending(null);
+          await discardDraft(pending.versionId);
+        }
         return;
       }
       toast.success("Jadwal grup tersimpan.");
@@ -455,7 +471,7 @@ function ScheduleEditor({
         userName={userName}
         askReason
         isPending={isPending}
-        onCancel={() => setPending(null)}
+        onCancel={handleCancel}
         onConfirm={handleConfirm}
       />
     </>

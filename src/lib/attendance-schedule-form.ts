@@ -182,9 +182,17 @@ export function planWeek(
     if (unchanged && kept) {
       if (!kept.shiftVersionId) return { isoWeekday, shiftVersionId: null };
       const found = findShiftVersion(shifts, kept.shiftVersionId);
-      // Versi dari shift yang diarsipkan ditolak saat simpan draf.
-      if (found && !found.shift.archivedAt) {
-        return { isoWeekday, shiftVersionId: kept.shiftVersionId };
+      if (found) {
+        if (!found.shift.archivedAt)
+          return { isoWeekday, shiftVersionId: kept.shiftVersionId };
+        // Versi dari shift arsip ditolak saat simpan draf, jadi cari padanan
+        // dengan jam hari itu sendiri, bukan jam blok.
+        const { startTime, endTime, endDayOffset, lateToleranceMinutes } =
+          found.version;
+        return {
+          isoWeekday,
+          timing: { startTime, endTime, endDayOffset, lateToleranceMinutes },
+        };
       }
     }
     if (!block.days.includes(isoWeekday))

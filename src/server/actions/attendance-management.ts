@@ -1016,6 +1016,47 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
   return txResult;
 }
 
+/**
+ * Buang draf percobaan yang batal diterbitkan. Hanya draf milik pemanggil yang
+ * belum pernah terbit; lokasi dan hari tetapnya ikut terhapus lewat cascade.
+ */
+export async function discardAttendanceGroupVersionDraft(versionId: string) {
+  const session = await requireExplicitCapability("absensi:manage");
+
+  const result = await db.transaction(async (tx) => {
+    const [removed] = await tx
+      .delete(attendanceGroupVersions)
+      .where(
+        and(
+          eq(attendanceGroupVersions.id, versionId),
+          eq(attendanceGroupVersions.state, "draft"),
+          isNull(attendanceGroupVersions.publishedAt),
+          eq(attendanceGroupVersions.createdBy, session.user.id),
+        ),
+      )
+      .returning({ groupId: attendanceGroupVersions.groupId });
+
+    if (!removed) {
+      return { ok: false as const, error: "Draf tidak ditemukan." };
+    }
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "ATTENDANCE_GROUP_VERSION_DRAFT_DISCARDED",
+        entitasType: "attendance_group_version",
+        entitasId: versionId,
+        detail: { groupId: removed.groupId },
+      },
+      tx,
+    );
+    return { ok: true as const };
+  });
+
+  if (result.ok) revalidateAttendancePaths();
+  return result;
+}
+
 type AttendanceGroupChangeInput = z.infer<typeof attendanceGroupChangeSchema>;
 
 async function buildAttendanceGroupChangePlan(

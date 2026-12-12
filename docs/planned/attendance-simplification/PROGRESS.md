@@ -164,3 +164,27 @@ Dikerjakan dari `c6c0e4c` pada `refactor/attendance-simplification` atas instruk
 - `npm test` exit 0, 603 lulus dan 25 tes opt-in dilewati. `npm run typecheck` exit 0, ESLint pada file berubah 0 error. `next build` pada salinan dengan binding dummy exit 0.
 - Alur browser Chrome headless pada fixture PostgreSQL 18 loopback dengan data sintetis, desktop 1366×900 dan mobile 390×844: tambah lokasi, buat grup, terbit jadwal efektif hari ini, tempatkan pegawai, pengecualian jam khusus, ubah jadwal dengan tanggal efektif mendatang, libur grup. Semua lolos, tanpa error browser atau overflow horizontal. Versi jadwal lama tetap tersimpan.
 - Gap: belum diuji pada perangkat fisik, tema gelap dan PWA. Daftar pengecualian tersimpan belum ditampilkan karena belum ada action baca. Review Codex terbuka. Gate B1 dan B1-D2 tidak berubah.
+
+### Review Codex E1
+
+**Perlu perbaikan** pada `dcc9e27281db0e80ed08093a2b96a730c87688c7`.
+
+1. P2. Pratinjau memakai draf pertama yang ditemukan untuk grup. Membuka lalu membatalkan pratinjau bisa menimpa draf existing dengan tanggal atau isi berbeda, termasuk draf admin lain. Pisahkan draf milik percobaan edit ini dari draf existing. Uji bahwa draf lama tetap bisa diterbitkan dengan isinya semula setelah pratinjau dibatalkan. [GroupScheduleCard](../../../src/components/absensi/manage/GroupScheduleCard.tsx#L261)
+2. P2. Saat blok jam tidak berubah, hari dengan shift arsip mengambil jam hari pertama dalam blok. Contoh: Senin–Kamis 09.00–18.00 dan Jumat 09.00–16.00 dengan shift Jumat diarsipkan. Mengganti lokasi saja bisa mengubah Jumat menjadi 09.00–18.00. Gunakan timing versi yang dirujuk pada masing-masing hari saat perlu mencocokkan atau membuat padanan aktif. [planWeek](../../../src/lib/attendance-schedule-form.ts#L181)
+
+Verifikasi Codex pada SHA review: `git diff --check dcc9e27^ dcc9e27` exit 0, `npm test` exit 0 dengan 603 lulus dan 25 dilewati, serta `npm exec -- vitest run src/__tests__/lib/attendance-schedule-form.test.ts` exit 0 dengan 4 lulus. Temuan berasal dari penelusuran kode. Uji browser, PostgreSQL opt-in, typecheck, lint dan build dari handoff belum diulang pada review ini. Gate B1 dan B1-D2 tetap berlaku.
+
+### Perbaikan temuan review E1
+
+Perubahan di atas `dcc9e27`. Commit atas instruksi pemilik. Menunggu review ulang Codex.
+
+1. Setiap percobaan simpan membuat draf baru dan tidak menyentuh draf existing.
+2. Hari dengan shift arsip pada blok yang tidak diubah dicocokkan dengan jam versi yang dirujuk hari itu.
+3. Action baru `discardAttendanceGroupVersionDraft` menghapus draf percobaan saat pratinjau dibatalkan, gagal atau basi. Action ini memerlukan `absensi:manage`, hanya menghapus draf milik pemanggil yang belum pernah terbit, dan menulis audit log. Tidak ada perubahan skema atau migrasi.
+
+- `npm test` exit 0, 605 lulus dan 26 dilewati. `npm run typecheck`, ESLint pada file berubah dan `git diff --check` exit 0.
+- `npx vitest run e1-group-schedule-draft attendance-schedule-form` exit 0, 6/6.
+- `npx vitest run c1-group-change-postgres` dengan `C1_PG_BIN` PostgreSQL 18 disposable exit 0, 4/4. Draf milik pihak lain dan versi terbit ditolak saat dihapus, dan draf lama tetap bisa diterbitkan dengan isi semula.
+- `next build` pada salinan dengan binding dummy exit 0.
+- Chrome headless desktop pada `next dev` dan fixture PostgreSQL 18 sintetis: batal pratinjau menghapus draf percobaan, draf lama utuh, simpan setelah batal terbit, tanpa exception halaman.
+- Gap: draf percobaan bisa tertinggal bila tab ditutup atau koneksi putus saat dialog pratinjau terbuka.

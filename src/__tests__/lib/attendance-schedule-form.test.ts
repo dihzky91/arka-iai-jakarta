@@ -69,6 +69,30 @@ describe("form jadwal tetap", () => {
     );
   });
 
+  it("memakai jam tiap hari saat versi lama berasal dari shift arsip", () => {
+    const archived: ScheduleShift[] = [
+      shifts[0]!,
+      {
+        id: "s4",
+        code: "JUMAT",
+        archivedAt: "2026-01-01",
+        versions: [version("fri-old", "09:00", "16:00")],
+      },
+    ];
+    const days = previous.map((day) =>
+      day.isoWeekday === 5 ? { ...day, shiftVersionId: "fri-old" } : day,
+    );
+    const { form } = deriveScheduleForm(days, archived);
+
+    const plan = planWeek(form, form, days, archived);
+
+    expect(plan.slice(0, 4)).toEqual(days.slice(0, 4));
+    expect(plan[4]).toEqual({
+      isoWeekday: 5,
+      timing: toShiftTiming("09:00", "16:00", "0"),
+    });
+  });
+
   it("tidak memakai ulang shift arsip atau shift kelolaan grup lain", () => {
     expect(
       findMatchingVersionId(
