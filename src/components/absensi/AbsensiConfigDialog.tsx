@@ -17,6 +17,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { tryParseCoordinatesOrGoogleMapsUrl } from "@/lib/location-coords";
 import {
   addAbsensiLocation,
   deleteAbsensiLocation,
@@ -45,31 +46,6 @@ interface NominatimResult {
   display_name: string;
   lat: string;
   lon: string;
-}
-
-/**
- * Parse koordinat langsung dari link Google Maps atau teks "lat, lng".
- */
-function tryParseCoordinatesOrGoogleMapsUrl(
-  input: string,
-): { lat: number; lng: number } | null {
-  const text = input.trim();
-  // Format "!3d-6.197!4d106.832" (pin exact di Google Maps URL)
-  const bangMatch = text.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
-  if (bangMatch) {
-    return { lat: Number(bangMatch[1]), lng: Number(bangMatch[2]) };
-  }
-  // Format "@-6.197,106.832" atau "q=-6.197,106.832"
-  const atMatch = text.match(/(?:@|[?&]q=)(-?\d+\.\d+),\s*(-?\d+\.\d+)/);
-  if (atMatch) {
-    return { lat: Number(atMatch[1]), lng: Number(atMatch[2]) };
-  }
-  // Format langsung "-6.1974, 106.8321"
-  const rawMatch = text.match(/^(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)$/);
-  if (rawMatch) {
-    return { lat: Number(rawMatch[1]), lng: Number(rawMatch[2]) };
-  }
-  return null;
 }
 
 export function AbsensiConfigDialog({

@@ -75,6 +75,7 @@ import {
 } from "@/server/actions/attendance-management";
 import { GroupMembersCard } from "./manage/GroupMembersCard";
 import { GroupScheduleCard } from "./manage/GroupScheduleCard";
+import { LocationSearch } from "./manage/LocationSearch";
 import { ScheduleExceptionCard } from "./manage/ScheduleExceptionCard";
 
 const OfficeLocationMapPicker = dynamic(
@@ -657,11 +658,11 @@ export function AttendanceManagement({
 
       {/* Dialog: Tambah Lokasi (reuse OfficeLocationMapPicker) */}
       <Dialog open={locDialogOpen} onOpenChange={setLocDialogOpen}>
-        <DialogContent className="max-w-lg">
+        <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Tambah Lokasi Geofence</DialogTitle>
             <DialogDescription>
-              Pilih titik lokasi pada peta dan tentukan radius validasi WFO.
+              Cari alamat atau klik peta, lalu tentukan radius validasi WFO.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -687,6 +688,12 @@ export function AttendanceManagement({
                 />
               </div>
             </div>
+            <LocationSearch
+              onSelect={(lat, lng) => {
+                setLocLat(lat);
+                setLocLng(lng);
+              }}
+            />
             <OfficeLocationMapPicker
               lat={locLat}
               lng={locLng}

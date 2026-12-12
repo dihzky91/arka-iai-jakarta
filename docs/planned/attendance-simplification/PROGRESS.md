@@ -213,3 +213,14 @@ Perubahan di atas `16bcd8b`. Commit atas instruksi pemilik. Menunggu review ulan
 Pemilik melaporkan smoke test browser pada dev server lokal berjalan normal (12 Desember 2026 WIB). Rincian butir yang diuji tidak dicatat, jadi mobile, tema gelap, PWA dan perangkat fisik tetap dianggap belum terverifikasi. `next build` belum diulang setelah `0c7737c`. Review ulang Codex masih terbuka.
 
 - Temuan pemilik: dialog Tambah Lokasi di Kelola belum punya pencarian lokasi (sudah ada di dialog legacy, diminta BR-04/AC-04). Belum dikerjakan.
+
+### Pencarian lokasi E1 dan cek tampilan
+
+Perubahan di atas `fa119cc`. Commit atas instruksi pemilik. Menunggu review Codex. Pemilik memilih pencarian tanpa autocomplete.
+
+- Dialog Tambah Lokasi di Kelola kini punya tombol Cari (Nominatim, hanya saat tombol atau Enter), tempel koordinat atau link Google Maps panjang, dan "Gunakan lokasi saya". Parser koordinat dipindah ke `src/lib/location-coords.ts` dan dipakai juga oleh dialog legacy, kini dengan cek rentang lat/lng.
+- AC-04 belum penuh: autocomplete ditunda sampai provider disetujui pemilik (usulan lama Geoapify lewat proxy server, backend oleh Codex).
+- `npm test` exit 0, 607 lulus dan 29 dilewati. `npm run typecheck`, ESLint pada file berubah dan `git diff --check` exit 0. `next build` pada salinan dengan env dummy exit 0.
+- Chrome headless pada fixture PostgreSQL 18 sintetis: 390 px terang dan gelap, 320 px gelap, desktop gelap. Lima tab, dialog lokasi (cari lewat Nominatim asli, pilih, simpan) dan pratinjau jadwal lalu batal. Tanpa scroll horizontal, tanpa exception halaman, tanpa draf percobaan tersisa.
+- Catatan: banner global "Install Aplikasi ARKA" menutupi tombol "Simpan jadwal" pada 390 px sampai ditutup. Di luar scope E1.
+- Belum terverifikasi: PWA terpasang dan perangkat fisik, termasuk "Gunakan lokasi saya" dengan GPS asli.
