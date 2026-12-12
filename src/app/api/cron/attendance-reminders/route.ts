@@ -21,11 +21,15 @@ export async function GET(request: Request) {
   }
 
   const dryRun = new URL(request.url).searchParams.get("dryRun") === "1";
+  const configuredMode = process.env.ATTENDANCE_REMINDER_MODE;
+  const mode = configuredMode === "shadow" || configuredMode === "on-demand"
+    ? configuredMode
+    : undefined;
 
   try {
-    const metrics = await processAttendanceReminderJobs({ dryRun });
+    const metrics = await processAttendanceReminderJobs({ dryRun, ...(mode ? { mode } : {}) });
     console.info("[cron/attendance-reminders] run completed", metrics);
-    return NextResponse.json({ ok: true, dryRun, metrics }, { status: 200 });
+    return NextResponse.json({ ok: true, dryRun: metrics.dryRun, metrics }, { status: 200 });
   } catch {
     console.error("[cron/attendance-reminders] run failed");
     return NextResponse.json(

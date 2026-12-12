@@ -47,7 +47,7 @@ export type PreSendGuardFn = (context: {
   type: string;
   entityType: string | null;
   entityId: string | null;
-}) => Promise<{ allow: boolean; reason?: string }>;
+}) => Promise<{ allow: boolean; reason?: string; dueAt?: Date; expiresAt?: Date }>;
 
 export interface ProcessPushDeliveriesOptions {
   batchSize?: number;
@@ -272,7 +272,8 @@ async function processSingleClaimedDelivery(
   }
 
   // Cek expiry sebelum mengirim
-  if (eventRow.expiresAt && eventRow.expiresAt.getTime() <= now.getTime()) {
+  const recheckReminderWindow = eventRow.type === "absensi_reminder" && options.preSendGuard;
+  if (!recheckReminderWindow && eventRow.expiresAt && eventRow.expiresAt <= now) {
     await finalizeLeasedDelivery({
       deliveryId: claimed.id,
       claimToken: claimed.claimToken,
@@ -393,16 +394,63 @@ async function processSingleClaimedDelivery(
       entityType: eventRow.entityType,
       entityId: eventRow.entityId,
     });
+    const revisedExpiry = recheckReminderWindow ? guardResult.expiresAt : undefined;
     if (!guardResult.allow) {
+      const dueAt = guardResult.dueAt;
+      if (claimed.attemptCount === 0 && dueAt && revisedExpiry && dueAt < revisedExpiry) {
+        const deferred = await db.transaction(async (tx) => {
+          const [updated] = await tx.update(notificationPushDeliveries).set({
+            state: "pending",
+            nextAttemptAt: dueAt,
+            lastErrorCode: guardResult.reason ?? "PRE_SEND_GUARD_DEFERRED",
+            leaseUntil: null,
+            claimToken: null,
+            updatedAt: sql`now()`,
+          }).where(and(
+            eq(notificationPushDeliveries.id, claimed.id),
+            eq(notificationPushDeliveries.claimToken, claimed.claimToken),
+            eq(notificationPushDeliveries.state, "leased"),
+          )).returning({ id: notificationPushDeliveries.id });
+          if (!updated) return false;
+          await tx.update(notificationEvents).set({ expiresAt: revisedExpiry })
+            .where(eq(notificationEvents.id, eventRow.id));
+          return true;
+        });
+        if (deferred) metrics.retry += 1;
+        return;
+      }
+      const expiresAt = revisedExpiry ?? eventRow.expiresAt;
+      const expired = expiresAt !== null && expiresAt <= new Date();
+      if (revisedExpiry && revisedExpiry.getTime() !== eventRow.expiresAt?.getTime()) {
+        await db.update(notificationEvents).set({ expiresAt: revisedExpiry })
+          .where(eq(notificationEvents.id, eventRow.id));
+      }
       await finalizeLeasedDelivery({
         deliveryId: claimed.id,
         claimToken: claimed.claimToken,
-        state: "suppressed",
+        state: expired ? "expired" : "suppressed",
         errorCode: guardResult.reason ?? "PRE_SEND_GUARD_SUPPRESSED",
       });
-      metrics.suppressed += 1;
+      if (expired) metrics.expired += 1;
+      else metrics.suppressed += 1;
       return;
     }
+    if (revisedExpiry && revisedExpiry.getTime() !== eventRow.expiresAt?.getTime()) {
+      await db.update(notificationEvents).set({ expiresAt: revisedExpiry })
+        .where(eq(notificationEvents.id, eventRow.id));
+      eventRow.expiresAt = revisedExpiry;
+    }
+  }
+
+  if (recheckReminderWindow && eventRow.expiresAt && eventRow.expiresAt <= new Date()) {
+    await finalizeLeasedDelivery({
+      deliveryId: claimed.id,
+      claimToken: claimed.claimToken,
+      state: "expired",
+      errorCode: "EVENT_EXPIRED",
+    });
+    metrics.expired += 1;
+    return;
   }
 
   // Catat `sending` secara durable + fence token claim SEBELUM HTTP request
@@ -444,7 +492,7 @@ async function processSingleClaimedDelivery(
     vapidKeyId: sub.vapidKeyId,
     payload,
     expiresAt: eventRow.expiresAt,
-    now,
+    now: recheckReminderWindow ? new Date() : now,
     sender: options.sender,
   });
 

@@ -9,7 +9,7 @@ import type { AttendanceReminderStage } from "@/server/lib/attendance-eligibilit
 export const ATTENDANCE_REMINDER_HORIZON_DAYS = 7;
 
 const MINUTE_MS = 60 * 1000;
-export const REMINDER_IN_BEFORE_OFFSET_MS = 5 * MINUTE_MS;
+export const REMINDER_IN_BEFORE_OFFSET_MS = 15 * MINUTE_MS;
 export const REMINDER_FOLLOWUP_OFFSET_MS = 30 * MINUTE_MS;
 export const REMINDER_OUT_OFFSET_MS = 5 * MINUTE_MS;
 export const REMINDER_EXPIRY_AFTER_DUE_MS = 10 * MINUTE_MS;
@@ -41,7 +41,7 @@ export interface PlannedReminderJob {
 
 /**
  * Empat tahap reminder dari jadwal efektif (D-07):
- * - `in_before`:  due = startsAt − 5m, expiry = startsAt
+ * - `in_before`:  due = startsAt − 15m, expiry = startsAt
  * - `in_followup`: due = startsAt + 30m, expiry = due + 10m
  * - `out_after`:  due = endsAt + 5m, expiry = due + 10m
  * - `out_followup`: due = endsAt + 30m, expiry = due + 10m
@@ -53,8 +53,13 @@ export function computeReminderStagePlans(
   if (schedule.state !== "scheduled" || !schedule.startsAt || !schedule.endsAt) {
     return [];
   }
-  const startsAt = schedule.startsAt.getTime();
-  const endsAt = schedule.endsAt.getTime();
+  const intervals = schedule.currentRequiredIntervals ?? schedule.requiredIntervals;
+  const partial = (schedule.currentLeave ?? schedule.leave) === "partial";
+  const first = intervals?.[0];
+  const last = intervals?.at(-1);
+  if (partial && (!first || !last)) return [];
+  const startsAt = (partial && first ? first.start : schedule.startsAt).getTime();
+  const endsAt = (partial && last ? last.end : schedule.endsAt).getTime();
 
   const inBeforeDue = startsAt - REMINDER_IN_BEFORE_OFFSET_MS;
   const inFollowupDue = startsAt + REMINDER_FOLLOWUP_OFFSET_MS;

@@ -21,11 +21,11 @@ function wib(date: string, time: string): Date {
 }
 
 describe("F4.1 M-01 — reminder stage timing (D-07)", () => {
-  it("schedule 09:00–18:00 yields 08:55/09:30/18:05/18:30 WIB", () => {
+  it("schedule 09:00–18:00 yields 08:45/09:30/18:05/18:30 WIB", () => {
     const schedule = buildPhase4Schedule({ shift: PHASE4_SHIFTS.regularDay });
     const stages = byStage(computeReminderStagePlans(schedule));
 
-    expect(stages.in_before.dueAt).toEqual(wib("2026-12-15", "08:55"));
+    expect(stages.in_before.dueAt).toEqual(wib("2026-12-15", "08:45"));
     expect(stages.in_before.expiresAt).toEqual(wib("2026-12-15", "09:00"));
     expect(stages.in_followup.dueAt).toEqual(wib("2026-12-15", "09:30"));
     expect(stages.in_followup.expiresAt).toEqual(wib("2026-12-15", "09:40"));
@@ -39,7 +39,7 @@ describe("F4.1 M-01 — reminder stage timing (D-07)", () => {
     const schedule = buildPhase4Schedule({ shift: PHASE4_SHIFTS.overnight });
     const stages = byStage(computeReminderStagePlans(schedule));
 
-    expect(stages.in_before.dueAt).toEqual(wib("2026-12-15", "21:55"));
+    expect(stages.in_before.dueAt).toEqual(wib("2026-12-15", "21:45"));
     expect(stages.in_before.expiresAt).toEqual(wib("2026-12-15", "22:00"));
     expect(stages.in_followup.dueAt).toEqual(wib("2026-12-15", "22:30"));
     expect(stages.in_followup.expiresAt).toEqual(wib("2026-12-15", "22:40"));
@@ -53,7 +53,7 @@ describe("F4.1 M-01 — reminder stage timing (D-07)", () => {
     const schedule = buildPhase4Schedule({ shift: PHASE4_SHIFTS.midnight });
     const stages = byStage(computeReminderStagePlans(schedule));
 
-    expect(stages.in_before.dueAt).toEqual(wib("2026-12-14", "23:55"));
+    expect(stages.in_before.dueAt).toEqual(wib("2026-12-14", "23:45"));
     expect(stages.in_before.expiresAt).toEqual(wib("2026-12-15", "00:00"));
     expect(stages.out_after.dueAt).toEqual(wib("2026-12-15", "08:05"));
     expect(stages.out_followup.dueAt).toEqual(wib("2026-12-15", "08:30"));
@@ -79,5 +79,22 @@ describe("F4.1 M-01 — reminder stage timing (D-07)", () => {
     for (const state of ["off", "holiday", "unresolved_roster", "legacy"] as const) {
       expect(computeReminderStagePlans(buildPhase4Schedule({ state }))).toEqual([]);
     }
+  });
+
+  it("uses the first and last remaining work intervals after partial leave", () => {
+    const workDate = "2026-12-15";
+    const schedule = buildPhase4Schedule({ shift: PHASE4_SHIFTS.regularDay });
+    const stages = byStage(computeReminderStagePlans({
+      ...schedule,
+      currentLeave: "partial",
+      currentRequiredIntervals: [
+        { start: wib(workDate, "10:00"), end: wib(workDate, "12:00") },
+        { start: wib(workDate, "13:00"), end: wib(workDate, "17:00") },
+      ],
+    }));
+    expect(stages.in_before.dueAt).toEqual(wib(workDate, "09:45"));
+    expect(stages.in_followup.dueAt).toEqual(wib(workDate, "10:30"));
+    expect(stages.out_after.dueAt).toEqual(wib(workDate, "17:05"));
+    expect(stages.out_followup.dueAt).toEqual(wib(workDate, "17:30"));
   });
 });

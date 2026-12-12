@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, type DB, type DBTransaction } from "@/server/db";
 import {
@@ -133,6 +133,7 @@ async function insertPlannedJobs(
   executor: AttendanceReminderExecutor,
   planned: readonly PlannedReminderJob[],
   now: Date,
+  retimeDue = false,
 ): Promise<number> {
   if (planned.length === 0) return 0;
   const values = planned.map((item) => ({
@@ -146,17 +147,89 @@ async function insertPlannedJobs(
     createdAt: now,
     updatedAt: now,
   }));
-  await executor
-    .insert(attendanceReminderJobs)
-    .values(values)
-    .onConflictDoNothing({
-      target: [
-        attendanceReminderJobs.userId,
-        attendanceReminderJobs.workDate,
-        attendanceReminderJobs.stage,
-      ],
-    });
+  const target = [
+    attendanceReminderJobs.userId,
+    attendanceReminderJobs.workDate,
+    attendanceReminderJobs.stage,
+  ];
+  const insert = executor.insert(attendanceReminderJobs).values(values);
+  if (retimeDue) {
+    const rows = await insert.onConflictDoUpdate({
+      target,
+      set: {
+        state: "pending",
+        lastReason: null,
+        dueAt: sql`excluded.due_at`,
+        expiresAt: sql`excluded.expires_at`,
+        updatedAt: now,
+      },
+      setWhere: or(
+        and(
+          eq(attendanceReminderJobs.state, "pending"),
+          sql`(${attendanceReminderJobs.dueAt}, ${attendanceReminderJobs.expiresAt}) IS DISTINCT FROM (excluded.due_at, excluded.expires_at)`,
+        ),
+        and(
+          eq(attendanceReminderJobs.state, "suppressed"),
+          eq(attendanceReminderJobs.lastReason, CALENDAR_REBUILD_SUPPRESSION_REASON),
+        ),
+      ),
+    }).returning({ id: attendanceReminderJobs.id });
+    return rows.length;
+  }
+  await insert.onConflictDoNothing({ target });
   return planned.length;
+}
+
+async function findDueReminderPlans(now: Date): Promise<PlannedReminderJob[]> {
+  const today = getTodayIsoInJakarta(now);
+  const from = addDaysToIsoDate(today, -2);
+  const to = addDaysToIsoDate(today, 1);
+  const candidates = await listActiveManagedUserIds(db, from, to);
+  const userIds = (await listEligibleReminderUserIds(db, candidates)).sort();
+  if (userIds.length === 0) return [];
+
+  const schedules = await resolveAttendanceScheduleBatch({
+    userIds,
+    dates: expandDates(from, to),
+    now,
+    purpose: "live",
+  });
+  return planReminderJobsFromSchedules(schedules).filter(
+    (plan) => plan.dueAt <= now && now < plan.expiresAt,
+  );
+}
+
+async function compareDueReminderProjection(now: Date, planned: PlannedReminderJob[]) {
+  const today = getTodayIsoInJakarta(now);
+  const projected = await db.select({
+    userId: attendanceReminderJobs.userId,
+    workDate: attendanceReminderJobs.workDate,
+    stage: attendanceReminderJobs.stage,
+    state: attendanceReminderJobs.state,
+    dueAt: attendanceReminderJobs.dueAt,
+    expiresAt: attendanceReminderJobs.expiresAt,
+  }).from(attendanceReminderJobs).where(and(
+    gte(attendanceReminderJobs.workDate, addDaysToIsoDate(today, -2)),
+    lte(attendanceReminderJobs.workDate, addDaysToIsoDate(today, 1)),
+  ));
+  const key = (item: { userId: string; workDate: string; stage: string }) =>
+    buildNotificationEventKey(item.userId, item.workDate, item.stage);
+  const byKey = new Map(projected.map((item) => [key(item), item]));
+  const candidates = new Set(planned.map(key));
+  return {
+    dueCandidates: planned.length,
+    missingProjection: planned.filter((item) => !byKey.has(key(item))).length,
+    retimedProjection: planned.filter((item) => {
+      const row = byKey.get(key(item));
+      return row?.state === "pending" &&
+        (row.dueAt.getTime() !== item.dueAt.getTime() ||
+          row.expiresAt.getTime() !== item.expiresAt.getTime());
+    }).length,
+    projectionOnly: projected.filter((row) =>
+      row.state === "pending" && row.dueAt <= now && now < row.expiresAt &&
+      !candidates.has(key(row)),
+    ).length,
+  };
 }
 
 /**
@@ -580,8 +653,9 @@ export async function evaluateAttendanceReminderJob(params: {
   executor: DBTransaction;
   /** Jika true, jangan membuat snapshot/emit apa pun (untuk dry-run F4.3). */
   dryRun?: boolean;
+  useLiveSchedule?: boolean;
 }): Promise<ReminderJobEvaluation | null> {
-  const { jobId, executor, dryRun } = params;
+  const { jobId, executor, dryRun, useLiveSchedule } = params;
   let now = params.now ?? new Date();
 
   const [job] = await executor
@@ -644,7 +718,7 @@ export async function evaluateAttendanceReminderJob(params: {
   const previewSchedule = await resolveAttendanceSchedule(
     job.userId,
     job.workDate,
-    { now, executor },
+    { now, executor, ...(useLiveSchedule ? { purpose: "live" } : {}) },
   );
   const stagePlan = computeReminderStagePlans(previewSchedule).find(
     (plan) => plan.stage === (job.stage as AttendanceReminderStage),
@@ -683,7 +757,7 @@ export async function evaluateAttendanceReminderJob(params: {
     };
   }
 
-  const snapshotId = dryRun
+  const snapshotId = dryRun || useLiveSchedule
     ? job.snapshotId
     : (
         await ensureAttendanceDaySnapshot(job.userId, job.workDate, executor, now, {
@@ -886,6 +960,7 @@ async function reclaimExpiredReminderLeases(now: Date): Promise<number> {
 async function claimDueReminderJobs(
   batchSize: number,
   now: Date,
+  onDemand: boolean,
 ): Promise<ClaimedReminderJob[]> {
   const claimToken = `rclaim_${nanoid(18)}`;
   return db.transaction(async (tx) => {
@@ -903,6 +978,7 @@ async function claimDueReminderJobs(
         and(
           eq(attendanceReminderJobs.state, "pending"),
           lte(attendanceReminderJobs.dueAt, now),
+          onDemand ? gt(attendanceReminderJobs.expiresAt, now) : undefined,
         ),
       )
       .orderBy(attendanceReminderJobs.dueAt, attendanceReminderJobs.id)
@@ -942,6 +1018,7 @@ type ReminderJobOutcome =
 
 async function processClaimedReminderJob(
   claimed: ClaimedReminderJob,
+  useLiveSchedule = false,
 ): Promise<ReminderJobOutcome> {
   return db.transaction(async (tx) => {
     const [job] = await tx
@@ -963,6 +1040,7 @@ async function processClaimedReminderJob(
     const evaluation = await evaluateAttendanceReminderJob({
       jobId: job.id,
       executor: tx,
+      useLiveSchedule,
     });
     if (!evaluation) return { status: "skipped" };
 
@@ -1109,6 +1187,7 @@ export interface AttendanceReminderRunMetrics {
   horizonSkipped: boolean;
   /** Alasan suppression teragregasi (aman, tanpa PII). */
   reasons: Record<string, number>;
+  shadow?: Awaited<ReturnType<typeof compareDueReminderProjection>>;
 }
 
 function emptyReminderMetrics(dryRun: boolean): AttendanceReminderRunMetrics {
@@ -1250,6 +1329,7 @@ export async function processAttendanceReminderJobs(params?: {
   batchSize?: number;
   dryRun?: boolean;
   forceHorizon?: boolean;
+  mode?: "projection" | "on-demand" | "shadow";
 }): Promise<AttendanceReminderRunMetrics> {
   const now = params?.now ?? new Date();
   const batchSize = Math.max(
@@ -1259,8 +1339,15 @@ export async function processAttendanceReminderJobs(params?: {
       params?.batchSize ?? ATTENDANCE_REMINDER_MAX_BATCH,
     ),
   );
-  const dryRun = params?.dryRun === true;
+  const onDemand = params?.mode === "on-demand";
+  const shadow = params?.mode === "shadow" || (onDemand && params?.dryRun === true);
+  const dryRun = params?.dryRun === true || shadow;
   const metrics = emptyReminderMetrics(dryRun);
+
+  if (shadow) {
+    metrics.shadow = await compareDueReminderProjection(now, await findDueReminderPlans(now));
+    return metrics;
+  }
 
   // Dry-run harus bebas efek samping: jangan konsumsi marker, proyeksi, atau
   // update job. Estimasi dihitung dari job pending yang sudah due.
@@ -1268,22 +1355,28 @@ export async function processAttendanceReminderJobs(params?: {
     return runAttendanceReminderDryRun(now, batchSize, metrics);
   }
 
-  const horizon = await reconcileAttendanceReminderHorizon(
-    now,
-    params?.forceHorizon === true,
-  );
-  metrics.dirtyProcessed = horizon.dirtyProcessed;
-  metrics.projected = horizon.projected;
-  metrics.horizonSkipped = horizon.horizonSkipped;
+  if (onDemand) {
+    const due = await findDueReminderPlans(now);
+    for (let start = 0; start < due.length; start += ATTENDANCE_REMINDER_MAX_BATCH) {
+      const batch = due.slice(start, start + ATTENDANCE_REMINDER_MAX_BATCH);
+      metrics.projected += await insertPlannedJobs(db, batch, now, true);
+    }
+    metrics.horizonSkipped = true;
+  } else {
+    const horizon = await reconcileAttendanceReminderHorizon(now, params?.forceHorizon === true);
+    metrics.dirtyProcessed = horizon.dirtyProcessed;
+    metrics.projected = horizon.projected;
+    metrics.horizonSkipped = horizon.horizonSkipped;
+  }
 
   metrics.reclaimed = await reclaimExpiredReminderLeases(now);
 
-  const claimed = await claimDueReminderJobs(batchSize, now);
+  const claimed = await claimDueReminderJobs(batchSize, now, onDemand);
   metrics.claimed = claimed.length;
 
   for (const row of claimed) {
     try {
-      const outcome = await processClaimedReminderJob(row);
+      const outcome = await processClaimedReminderJob(row, onDemand);
       if ("dueLagMs" in outcome && outcome.dueLagMs > metrics.maxDueLagMs) {
         metrics.maxDueLagMs = outcome.dueLagMs;
       }
@@ -1337,7 +1430,7 @@ export async function processAttendanceReminderJobs(params?: {
 export async function evaluateAttendanceReminderPushGuard(params: {
   eventId: string;
   now?: Date;
-}): Promise<{ allow: boolean; reason?: string }> {
+}): Promise<{ allow: boolean; reason?: string; dueAt?: Date; expiresAt?: Date }> {
   const now = params.now ?? new Date();
 
   const [job] = await db
@@ -1347,7 +1440,6 @@ export async function evaluateAttendanceReminderPushGuard(params: {
       workDate: attendanceReminderJobs.workDate,
       stage: attendanceReminderJobs.stage,
       state: attendanceReminderJobs.state,
-      expiresAt: attendanceReminderJobs.expiresAt,
     })
     .from(attendanceReminderJobs)
     .where(eq(attendanceReminderJobs.eventId, params.eventId))
@@ -1356,9 +1448,6 @@ export async function evaluateAttendanceReminderPushGuard(params: {
   if (!job) return { allow: false, reason: "REMINDER_JOB_MISSING" };
   if (job.state !== "emitted") {
     return { allow: false, reason: "REMINDER_NOT_EMITTED" };
-  }
-  if (now.getTime() >= job.expiresAt.getTime()) {
-    return { allow: false, reason: "REMINDER_EXPIRED" };
   }
 
   const [remindersEnabled, managedEnabled] = await Promise.all([
@@ -1380,6 +1469,7 @@ export async function evaluateAttendanceReminderPushGuard(params: {
 
   const schedule = await resolveAttendanceSchedule(job.userId, job.workDate, {
     now,
+    purpose: "live",
   });
   const stagePlan = computeReminderStagePlans(schedule).find(
     (plan) => plan.stage === (job.stage as AttendanceReminderStage),
@@ -1391,7 +1481,7 @@ export async function evaluateAttendanceReminderPushGuard(params: {
     };
   }
   if (now.getTime() >= stagePlan.expiresAt.getTime()) {
-    return { allow: false, reason: "STAGE_EXPIRED" };
+    return { allow: false, reason: "STAGE_EXPIRED", expiresAt: stagePlan.expiresAt };
   }
 
   const effective = await resolveEffectiveAttendance(job.userId, job.workDate, {
@@ -1418,8 +1508,16 @@ export async function evaluateAttendanceReminderPushGuard(params: {
   });
 
   if (!eligibility.eligible) {
+    if (eligibility.reason === "STAGE_NOT_DUE") {
+      return {
+        allow: false,
+        reason: eligibility.reason,
+        dueAt: stagePlan.dueAt,
+        expiresAt: stagePlan.expiresAt,
+      };
+    }
     return { allow: false, reason: eligibility.reason };
   }
 
-  return { allow: true };
+  return { allow: true, expiresAt: stagePlan.expiresAt };
 }

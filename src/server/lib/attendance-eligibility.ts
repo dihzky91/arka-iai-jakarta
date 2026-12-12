@@ -170,7 +170,9 @@ export function evaluateReminderEligibility(
   }
 
   const anchor = side === "in" ? schedule.startsAt : schedule.endsAt;
-  if (isAnchorCovered(anchor, localLeave.partialWindows)) {
+  const retimedPartialLeave = (schedule.currentLeave ?? schedule.leave) === "partial"
+    && (schedule.currentRequiredIntervals ?? schedule.requiredIntervals)?.length > 0;
+  if (!retimedPartialLeave && isAnchorCovered(anchor, localLeave.partialWindows)) {
     return { eligible: false, reason: "PARTIAL_LEAVE_SIDE" };
   }
 
