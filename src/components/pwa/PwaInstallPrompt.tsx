@@ -127,7 +127,7 @@ export function PwaInstallPrompt() {
   }
 
   return (
-    <div className="pwa-install-prompt fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-50 mx-auto max-w-md rounded-2xl border border-border bg-background/95 p-3.5 shadow-lg backdrop-blur sm:inset-x-auto sm:right-4 sm:bottom-4">
+    <div className="max-w-md rounded-2xl border border-border bg-background/95 p-3.5 shadow-lg backdrop-blur max-lg:m-3 lg:fixed lg:right-4 lg:bottom-[max(1rem,env(safe-area-inset-bottom))] lg:z-50">
       <div className="flex items-start gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img

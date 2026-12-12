@@ -40,36 +40,31 @@ describe("parser koordinat", () => {
   });
 });
 
-describe("pencarian lokasi", () => {
-  it("hanya mencari saat diminta, dan koordinat tidak dikirim ke provider", async () => {
+describe("input lokasi", () => {
+  it("menerapkan koordinat dan link panjang tanpa memanggil provider", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => [
-        { place_id: 1, display_name: "Gedung Uji", lat: "-6.2", lon: "106.8" },
-      ],
-    });
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     const onSelect = vi.fn();
     const container = document.createElement("div");
     const root = createRoot(container);
     await act(async () => root.render(<LocationSearch onSelect={onSelect} />));
     const input = container.querySelector("input")!;
-    const search = container.querySelector('[aria-label="Cari lokasi"]')!;
+    const apply = container.querySelector("button")!;
 
     await type(input, "-6.2262, 106.8583");
-    await click(search);
+    await click(apply);
     expect(onSelect).toHaveBeenLastCalledWith(-6.2262, 106.8583);
     await type(input, "https://maps.app.goo.gl/abc");
-    await click(search);
+    await click(apply);
     await type(input, "Gedung Uji");
-    expect(fetchMock).not.toHaveBeenCalled();
+    await click(apply);
+    expect(onSelect).toHaveBeenCalledTimes(1);
 
-    await click(search);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    await click(container.querySelector("li button")!);
+    await type(input, "https://www.google.com/maps/@-6.2,106.8,17z");
+    await click(apply);
     expect(onSelect).toHaveBeenLastCalledWith(-6.2, 106.8);
-    expect(container.querySelector("li")).toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
 
     await act(async () => root.unmount());
   });

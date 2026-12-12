@@ -224,3 +224,18 @@ Perubahan di atas `fa119cc`. Commit atas instruksi pemilik. Menunggu review Code
 - Chrome headless pada fixture PostgreSQL 18 sintetis: 390 px terang dan gelap, 320 px gelap, desktop gelap. Lima tab, dialog lokasi (cari lewat Nominatim asli, pilih, simpan) dan pratinjau jadwal lalu batal. Tanpa scroll horizontal, tanpa exception halaman, tanpa draf percobaan tersisa.
 - Catatan: banner global "Install Aplikasi ARKA" menutupi tombol "Simpan jadwal" pada 390 px sampai ditutup. Di luar scope E1.
 - Belum terverifikasi: PWA terpasang dan perangkat fisik, termasuk "Gunakan lokasi saya" dengan GPS asli.
+
+### F1 — Preflight staging (12 Desember 2026 WIB)
+
+Baseline `0d53341` pada `refactor/attendance-simplification`. Working tree menonaktifkan pencarian alamat publik pada dialog Kelola dan legacy. Kedua dialog memakai input koordinat/tautan Google Maps panjang dan GPS yang sama. Banner instalasi PWA sekarang berada dalam alur halaman pada viewport di bawah 1024 px sehingga ruangnya terpisah dari tombol jadwal. Pengujian sentuh pada HP fisik masih terbuka.
+
+- `npm test` dengan `DATABASE_URL` dummy loopback, exit 0, 607 lulus dan 29 opt-in dilewati. `npm run typecheck`, ESLint untuk file TS/TSX yang diubah dan `git diff --check` exit 0.
+- `node scripts/b1/rehearsal.cjs staging <direktori-sementara>`, exit 0. Koneksi direct cocok dengan fingerprint staging B1. PostgreSQL 18.7, enam entri ledger B1 sesuai checksum, empat rollout off, satu fixture bootstrap, nol indeks atau constraint invalid. Migrasi 0090–0093 masih perlu perluasan skema untuk kandidat F1.
+- `fa119cc` memuat commit pengamanan A2 `23d4d37`. Diff terhadap kandidat pada action absensi, auth, statistik, guard geofence, dan API absensi kosong. Ini bukti awal untuk menilai fallback, termasuk kebutuhan membawa penonaktifan Nominatim pada dialog legacy. Artefak fallback dan latihan rollback dua generasi belum terverifikasi.
+- Gate F1 masih terbuka. Deployment dan binding aplikasi staging, eksekusi flow reguler/Penugasan/koreksi, job Hostinger untuk reminder dan worker push, akun sintetis terdaftar di HP, serta latihan B1-D2 masih memerlukan verifikasi. Belum ada merge ke `main`.
+
+### F1 — Persiapan Preview Vercel
+
+Vercel `arka-iai-jakarta` telah memiliki override `STORAGE_ENV_PREFIX=staging-f1` dan `ATTENDANCE_REMINDER_MODE=shadow` khusus Preview branch `refactor/attendance-simplification`. `vercel.json` di working tree mengizinkan deployment dari branch itu. Pemeriksaan JSON dan `git diff --check` exit 0. Override `DATABASE_URL` branch belum ada dan default Preview saat ini satu entri dengan Production. Sebelum push yang memicu deployment, pasang dan verifikasi binding Neon staging, isolasi autentikasi dan integrasi eksternal, serta selesaikan preflight skema kandidat.
+
+Tindak lanjut memakai CLI Vercel yang diotorisasi. Binding pooled Neon staging dan secret autentikasi, cron, serta VAPID disimpan khusus Preview branch tersebut. Cloudinary dan WhatsApp diisolasi dari kredensial Production. Runner staging memverifikasi fingerprint endpoint, enam checksum ledger, rollout off, dan satu akun fixture. Migrasi `0090`–`0093` diterapkan per transaksi bersama ledger, exit 0, lalu tabel Penugasan dan validitas CHECK checkout diverifikasi. URL autentikasi dan VAPID sementara akan diikat ke URL HTTPS Preview setelah deployment pertama.

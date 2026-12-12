@@ -7,10 +7,6 @@
   html:has([data-mobile-navigation]) {
     scroll-padding-bottom: var(--mobile-nav-clearance);
   }
-
-  body:has([data-mobile-navigation]) .pwa-install-prompt {
-    bottom: var(--mobile-nav-clearance);
-  }
 }
 
 :root {
