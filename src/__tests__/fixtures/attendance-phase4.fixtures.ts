@@ -126,6 +126,8 @@ export function buildPhase4EffectiveDay(params: {
       params.checkOutAt ?? null,
       params.checkOutSource ?? (params.checkOutAt ? "arka" : null),
     ),
+    penugasanId: null,
+    outsideSchedule: false,
     status: null,
     modeKerja: "wfo",
     lateMinutes: 0,

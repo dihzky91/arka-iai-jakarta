@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/server/db";
 import {
+  absensiKaryawan,
   adminJaga,
   jadwalAdminJaga,
   jadwalUjian,
@@ -117,6 +118,12 @@ export type PenugasanRow = {
   riwayat: PenugasanRiwayatItem[];
   createdAt: Date;
   updatedAt: Date;
+  /** C2: sesi absensi ARKA yang merujuk penugasan ini (di luar jadwal). */
+  absensi: {
+    jamMasuk: Date | null;
+    jamPulang: Date | null;
+    modeKerja: "wfo" | "wfh" | "dinas_luar";
+  } | null;
 };
 
 export type CandidateScheduleItem = {
@@ -646,6 +653,35 @@ export async function listPengajuanPenugasan(): Promise<{
     }
   }
 
+  // C2: absensi terhubung hanya jam dan mode, tanpa koordinat (OD-10).
+  const absensiByPenugasan = new Map<string, NonNullable<PenugasanRow["absensi"]>>();
+  if (rawRows.length > 0) {
+    const linked = await db
+      .select({
+        penugasanId: absensiKaryawan.penugasanId,
+        userId: absensiKaryawan.userId,
+        jamMasuk: absensiKaryawan.jamMasuk,
+        jamPulang: absensiKaryawan.jamPulang,
+        modeKerja: absensiKaryawan.modeKerja,
+      })
+      .from(absensiKaryawan)
+      .where(
+        and(
+          inArray(absensiKaryawan.penugasanId, rawRows.map((r) => r.id)),
+          eq(absensiKaryawan.sumber, "arka"),
+        ),
+      );
+    const ownerById = new Map(rawRows.map((r) => [r.id, r.userId]));
+    for (const a of linked) {
+      if (!a.penugasanId || ownerById.get(a.penugasanId) !== a.userId) continue;
+      absensiByPenugasan.set(a.penugasanId, {
+        jamMasuk: a.jamMasuk,
+        jamPulang: a.jamPulang,
+        modeKerja: a.modeKerja,
+      });
+    }
+  }
+
   const rows: PenugasanRow[] = rawRows.map((r) => ({
     id: r.id,
     kode: r.kode,
@@ -691,6 +727,7 @@ export async function listPengajuanPenugasan(): Promise<{
     riwayat: r.riwayat ?? [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
+    absensi: absensiByPenugasan.get(r.id) ?? null,
   }));
 
   const hasAssignedPicRows = rows.some((r) => r.picUserId === session.user.id);

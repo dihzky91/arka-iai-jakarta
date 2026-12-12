@@ -93,3 +93,7 @@ SHA remediasi `3fa8823294eaae9669b3221168f963779ef44384` tetap **FAIL / REMEDIAT
 ## Penyelesaian scope C1-D1 — 12 Desember 2026
 
 Codex mengambil alih scope jadwal tetap weekday/weekend dan override individu. Verdict C1 lokal **PASS WITH NOTES**, 46 tes serial lulus tanpa skip, termasuk 11 B1 PG, 10 C1 PG, dan golden parity 780 pasangan. Mutasi roster, membership dan libur grup mempertahankan jalur legacy. Jadwal tetap efektif hari ini memakai Smart Validation, `0091` dan status terminal `superseded`. Pemeriksaan browser manual belum dilakukan. B1 tetap terbuka, Production NOT READY, dan B1-D2 tetap wajib. Pembukaan C2 mengikuti gate tersendiri. [Penyelesaian C1](execution/C1_FINALIZATION.md)
+
+## C2 — Clock jadwal tetap dan Penugasan — 12 Desember 2026
+
+Dikerjakan dari `e14b7dd` atas instruksi pemilik, tanpa roster. Hari terjadwal memakai alur clock existing. Di luar jadwal (off, libur, jadwal belum tersedia), Clock In wajib memilih Penugasan milik pegawai pada tanggal yang sama, berstatus selain dibatalkan, dan disimpan di `absensi_karyawan.penugasan_id` (migrasi aditif `0092`, belum dieksekusi di lingkungan mana pun). Tes PostgreSQL C2 1/1 dan regresi C1+C2 11/11 lulus, suite penuh 607 lulus/11 skip, typecheck lulus, lint 0 error. Uji UI perangkat, eksekusi `0092` (D-01), dan review Codex masih terbuka. Perubahan belum di-commit. [Checkpoint dan bukti C2](execution/C2_CHECKPOINT.md)

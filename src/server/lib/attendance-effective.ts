@@ -56,6 +56,7 @@ export interface RawAttendanceCandidateRow {
   sumber: string;
   catatan: string | null;
   attendanceSnapshotId?: string | null;
+  penugasanId?: string | null;
 }
 
 export interface EffectiveAttendanceDay {
@@ -72,6 +73,14 @@ export interface EffectiveAttendanceDay {
   catatan: string | null;
   conflictReason: AttendanceConflictReason | null;
   arkaRecordId: string | null;
+  /** C2: referensi Penugasan pada baris ARKA (absensi di luar jadwal). */
+  penugasanId: string | null;
+  /**
+   * C2/OD-04: ada kehadiran pada hari tanpa jadwal kerja (off, libur, jadwal
+   * belum tersedia). Ditampilkan sebagai "Hadir di Luar Jadwal" tanpa
+   * penilaian keterlambatan atau penambahan hari kerja reguler.
+   */
+  outsideSchedule: boolean;
 }
 
 function isOperationalLocalSource(
@@ -381,6 +390,12 @@ export function resolveEffectiveAttendanceForDay(params: {
     catatan: arkaRow?.catatan ?? manualSameDate?.catatan ?? null,
     conflictReason,
     arkaRecordId: arkaRow?.id ?? null,
+    penugasanId: arkaRow?.penugasanId ?? null,
+    outsideSchedule:
+      Boolean(checkIn.at || checkOut.at) &&
+      (schedule.state === "off" ||
+        schedule.state === "holiday" ||
+        schedule.state === "unresolved_roster"),
   };
 }
 
@@ -420,6 +435,7 @@ export async function resolveEffectiveAttendance(
         sumber: absensiKaryawan.sumber,
         catatan: absensiKaryawan.catatan,
         attendanceSnapshotId: absensiKaryawan.attendanceSnapshotId,
+        penugasanId: absensiKaryawan.penugasanId,
       })
       .from(absensiKaryawan)
       .where(
@@ -530,6 +546,7 @@ export async function resolveEffectiveAttendanceBatch(params: {
         sumber: absensiKaryawan.sumber,
         catatan: absensiKaryawan.catatan,
         attendanceSnapshotId: absensiKaryawan.attendanceSnapshotId,
+        penugasanId: absensiKaryawan.penugasanId,
       })
       .from(absensiKaryawan)
       .where(

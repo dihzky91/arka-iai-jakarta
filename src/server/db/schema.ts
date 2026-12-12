@@ -3038,10 +3038,19 @@ export const absensiKaryawan = pgTable(
       (): AnyPgColumn => attendanceDaySnapshots.id,
       { onDelete: "restrict" },
     ),
+    // C2: referensi Penugasan untuk absensi di luar jadwal. Pembatalan atau
+    // penghapusan Penugasan tidak menghapus fakta absensi.
+    penugasanId: text("penugasan_id").references(
+      (): AnyPgColumn => pengajuanPenugasan.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (t) => ({
+    idxPenugasanId: index("idx_absensi_penugasan_id")
+      .on(t.penugasanId)
+      .where(sql`penugasan_id IS NOT NULL`),
     // Partial unique index: untuk record yang ter-link ke ARKA user
     uniqArkaAbsensi: uniqueIndex("uniq_absensi_arka_user")
       .on(t.userId, t.tanggal, t.sumber)
@@ -3921,6 +3930,10 @@ export const pengajuanPenugasan = pgTable(
     ),
     idxPenugasanStatus: index("idx_pengajuan_penugasan_status").on(t.status),
     idxPenugasanTanggal: index("idx_pengajuan_penugasan_tanggal").on(t.tanggal),
+    idxPenugasanUserTanggal: index("idx_pengajuan_penugasan_user_tanggal").on(
+      t.userId,
+      t.tanggal,
+    ),
     idxPenugasanSumber: index("idx_pengajuan_penugasan_sumber").on(
       t.sumberJadwal,
       t.sumberJadwalId,

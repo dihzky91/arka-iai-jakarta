@@ -26,6 +26,20 @@ import {
   type TodayClockStatus,
 } from "@/server/actions/absensi-clock";
 import { haversineDistanceMeters } from "@/lib/absensi-utils";
+import Link from "next/link";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+const JENIS_PENUGASAN_LABEL: Record<string, string> = {
+  pengawas_ujian: "Pengawas Ujian",
+  admin_jaga: "Admin Jaga",
+  lainnya: "Lainnya",
+};
 
 type ModeKerja = "wfo" | "wfh" | "dinas_luar";
 
@@ -78,6 +92,7 @@ export function ClockInOutCard({
   const nowText = now === null ? "" : formatNowWib(new Date(now));
   const [modeKerja, setModeKerja] = useState<ModeKerja>("wfo");
   const [catatan, setCatatan] = useState("");
+  const [penugasanId, setPenugasanId] = useState<string>("");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
@@ -175,6 +190,20 @@ export function ClockInOutCard({
     }
   }, [allowedModes, modeKerja]);
 
+  const outsideSchedule = Boolean(managed?.outsideSchedule);
+  const penugasanOptions = useMemo(
+    () => managed?.penugasanOptions ?? [],
+    [managed?.penugasanOptions],
+  );
+  // Pilih otomatis bila hanya ada satu Penugasan; lebih dari satu harus dipilih eksplisit.
+  useEffect(() => {
+    if (penugasanOptions.length === 1) {
+      setPenugasanId(penugasanOptions[0]!.id);
+    } else if (!penugasanOptions.some((opt) => opt.id === penugasanId)) {
+      setPenugasanId("");
+    }
+  }, [penugasanOptions, penugasanId]);
+
   // Use the same active location candidates as server validation, without a request.
   const { matched, location } = useMemo(() => {
     if (!coords || !status) return { matched: undefined, location: undefined };
@@ -248,7 +277,9 @@ export function ClockInOutCard({
                 ? "Selamat sore"
                 : "Selamat malam") + ", siap memulai aktivitas?"
         : "";
-  const canClockInAction = !isManaged || Boolean(managed?.canClockIn);
+  const canClockInAction =
+    (!isManaged || Boolean(managed?.canClockIn)) &&
+    (!outsideSchedule || hasClockedIn || Boolean(penugasanId));
   const canClockOutAction = !isManaged || Boolean(managed?.canClockOut);
   const visibleModeOptions = MODE_OPTIONS.filter((opt) =>
     allowedModes.includes(opt.value),
@@ -269,6 +300,7 @@ export function ClockInOutCard({
         latitude: currentCoords?.lat ?? null,
         longitude: currentCoords?.lng ?? null,
         catatan: catatan.trim() || undefined,
+        penugasanId: outsideSchedule && penugasanId ? penugasanId : undefined,
       });
 
       if (!res.ok) {
@@ -398,7 +430,21 @@ export function ClockInOutCard({
               </Badge>
             )}
             {rec && rec.keterlambatanMenit > 0 && <span className="text-xs text-amber-600">Terlambat {rec.keterlambatanMenit} mnt</span>}
+            {outsideSchedule && rec?.jamMasuk && (
+              <Badge variant="outline" className="border-violet-500/50 text-violet-700 dark:text-violet-300">
+                Hadir di Luar Jadwal
+              </Badge>
+            )}
           </div>
+          {managed?.linkedPenugasan && (
+            <p className="mt-2 text-center text-xs text-muted-foreground">
+              Penugasan{" "}
+              <Link href="/lembur" className="font-medium text-primary underline-offset-4 hover:underline">
+                {managed.linkedPenugasan.kode}
+              </Link>{" "}
+              · {managed.linkedPenugasan.judulKegiatan} ({managed.linkedPenugasan.jamMulai}–{managed.linkedPenugasan.jamSelesai} WIB)
+            </p>
+          )}
           {managed?.conflictReason && (
             <p className="mt-2 flex items-center justify-center gap-1 text-xs text-amber-600">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
@@ -427,8 +473,39 @@ export function ClockInOutCard({
         {!hasClockedOut && (
           <div className="space-y-3">
             {managed?.blockReason && (
-              <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
-                {managed.blockReason}
+              <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                <p>{managed.blockReason}</p>
+                {outsideSchedule && !hasClockedIn && penugasanOptions.length === 0 && (
+                  <Button asChild size="sm" variant="outline" className="min-h-11 sm:min-h-8">
+                    <Link href="/lembur">Buka Penugasan</Link>
+                  </Button>
+                )}
+              </div>
+            )}
+            {outsideSchedule && !hasClockedIn && penugasanOptions.length > 0 && (
+              <div className="space-y-1.5">
+                <label htmlFor="clock-penugasan" className="text-xs font-medium">
+                  Penugasan di luar jadwal
+                </label>
+                <Select
+                  value={penugasanId}
+                  onValueChange={setPenugasanId}
+                  disabled={submitting || success !== null}
+                >
+                  <SelectTrigger id="clock-penugasan" className="w-full min-h-11">
+                    <SelectValue placeholder="Pilih penugasan" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {penugasanOptions.map((opt) => (
+                      <SelectItem key={opt.id} value={opt.id}>
+                        {opt.jamMulai}–{opt.jamSelesai} · {opt.judulKegiatan} ({JENIS_PENUGASAN_LABEL[opt.jenis] ?? opt.jenis})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Absensi dicatat sebagai Hadir di Luar Jadwal dan terhubung ke penugasan yang dipilih.
+                </p>
               </div>
             )}
             {!hasClockedIn && (

@@ -47,6 +47,14 @@ import {
   type AttendanceEvidenceSource,
   type EffectiveAttendanceDay,
 } from "@/server/lib/attendance-effective";
+import {
+  getPenugasanCheckoutDeadline,
+  isOutsideScheduleState,
+  listClockPenugasanOptions,
+  loadClockPenugasanById,
+  verifyClockPenugasan,
+  type ClockPenugasanOption,
+} from "@/server/lib/attendance-penugasan";
 
 export type AbsensiLocationItem = {
   id: number;
@@ -107,6 +115,8 @@ const clockInSchema = z.object({
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   catatan: z.string().trim().max(300).optional(),
+  /** C2: wajib untuk Clock In di luar jadwal, ditolak pada hari terjadwal. */
+  penugasanId: z.string().trim().min(1).max(64).optional(),
 });
 
 const clockOutSchema = z.object({
@@ -324,6 +334,12 @@ export type ManagedClockMeta = {
   canClockIn: boolean;
   canClockOut: boolean;
   blockReason: string | null;
+  /** C2: work date tanpa jadwal kerja; Clock In memerlukan Penugasan. */
+  outsideSchedule: boolean;
+  /** Penugasan aktif milik pegawai pada work date untuk dipilih saat Clock In. */
+  penugasanOptions: ClockPenugasanOption[];
+  /** Penugasan yang terhubung ke sesi absensi work date ini. */
+  linkedPenugasan: ClockPenugasanOption | null;
 };
 
 export type TodayClockStatus = {
@@ -425,6 +441,39 @@ async function resolveActiveClockContext(
         legacyArkaRow: null,
         isClosingOpenLegacyCutover: false,
       };
+    }
+  }
+
+  // 1b. C2: sesi di luar jadwal kemarin (berbasis Penugasan) yang masih terbuka
+  //     tetap dapat ditutup sampai jam selesai Penugasan + 8 jam.
+  if (isOutsideScheduleState(yesterdaySchedule.state)) {
+    const yesterdayEffective = await resolveEffectiveAttendance(
+      userId,
+      yesterdayWib,
+      { now, executor, schedule: yesterdaySchedule },
+    );
+    if (
+      yesterdayEffective.checkIn.at &&
+      !yesterdayEffective.checkOut.at &&
+      yesterdayEffective.penugasanId
+    ) {
+      const penugasan = await loadClockPenugasanById(
+        executor,
+        yesterdayEffective.penugasanId,
+      );
+      if (
+        penugasan &&
+        now.getTime() <= getPenugasanCheckoutDeadline(penugasan).getTime()
+      ) {
+        return {
+          workDate: yesterdayWib,
+          calendarDate: todayWib,
+          schedule: yesterdaySchedule,
+          effective: yesterdayEffective,
+          legacyArkaRow: null,
+          isClosingOpenLegacyCutover: false,
+        };
+      }
     }
   }
 
@@ -530,7 +579,8 @@ async function resolveActiveClockContext(
   if (
     todayEffective.checkIn.at &&
     !todayEffective.checkOut.at &&
-    todaySchedule.state === "scheduled"
+    (todaySchedule.state === "scheduled" ||
+      isOutsideScheduleState(todaySchedule.state))
   ) {
     return {
       workDate: todayWib,
@@ -598,12 +648,25 @@ function getManagedCheckoutWindowEnd(schedule: ResolvedAttendanceSchedule) {
   );
 }
 
+function describeOutsideSchedule(schedule: ResolvedAttendanceSchedule): string {
+  if (schedule.state === "holiday") {
+    return schedule.holidayLabel
+      ? `Hari libur: ${schedule.holidayLabel}.`
+      : "Hari ini merupakan hari libur.";
+  }
+  if (schedule.state === "unresolved_roster") {
+    return "Jadwal kerja untuk tanggal ini belum tersedia.";
+  }
+  return "Hari ini tidak dijadwalkan bekerja (Off).";
+}
+
 function getManagedBlockReason(
   schedule: ResolvedAttendanceSchedule,
   effective: EffectiveAttendanceDay | null,
   legacyArkaRow: LegacyArkaRow | null,
   now: Date,
   isClosingOpenLegacyCutover: boolean,
+  penugasanOptionCount = 0,
 ): { canClockIn: boolean; canClockOut: boolean; blockReason: string | null } {
   if (isClosingOpenLegacyCutover) {
     return { canClockIn: false, canClockOut: true, blockReason: null };
@@ -620,28 +683,21 @@ function getManagedBlockReason(
   const hasCheckIn = Boolean(effective?.checkIn.at);
   const hasCheckOut = Boolean(effective?.checkOut.at);
 
-  if (schedule.state === "off") {
+  // C2: di luar jadwal, Clock In lewat Penugasan; sesi terbuka selalu bisa ditutup.
+  if (isOutsideScheduleState(schedule.state)) {
+    if (hasCheckIn && hasCheckOut) {
+      return { canClockIn: false, canClockOut: false, blockReason: null };
+    }
+    if (hasCheckIn) {
+      return { canClockIn: false, canClockOut: true, blockReason: null };
+    }
+    if (penugasanOptionCount > 0) {
+      return { canClockIn: true, canClockOut: false, blockReason: null };
+    }
     return {
       canClockIn: false,
       canClockOut: false,
-      blockReason: "Hari ini tidak dijadwalkan bekerja (Off).",
-    };
-  }
-  if (schedule.state === "holiday") {
-    return {
-      canClockIn: false,
-      canClockOut: false,
-      blockReason: schedule.holidayLabel
-        ? `Hari libur: ${schedule.holidayLabel}.`
-        : "Hari ini merupakan hari libur.",
-    };
-  }
-  if (schedule.state === "unresolved_roster") {
-    return {
-      canClockIn: false,
-      canClockOut: false,
-      blockReason:
-        "Roster belum diterbitkan untuk tanggal ini. Hubungi pengelola absensi.",
+      blockReason: `${describeOutsideSchedule(schedule)} Untuk bekerja di luar jadwal, ajukan Penugasan untuk tanggal ini di menu Penugasan, lalu pilih penugasan tersebut saat Clock In.`,
     };
   }
 
@@ -733,12 +789,23 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
               schedule.state === "holiday"
                 ? "Libur"
                 : schedule.state === "unresolved_roster"
-                  ? "Roster belum diterbitkan"
+                  ? "Jadwal belum tersedia"
                   : "Tidak dijadwalkan",
             jamMasuk: "—",
             jamPulang: "—",
           }
         : legacyShift;
+
+  const outsideSchedule =
+    isManaged && !isClosingOpenLegacyCutover && isOutsideScheduleState(schedule.state);
+  const [penugasanOptions, linkedPenugasan] = await Promise.all([
+    outsideSchedule && !effective?.checkIn.at
+      ? listClockPenugasanOptions(access.userId, workDate, db)
+      : Promise.resolve([] as ClockPenugasanOption[]),
+    effective?.penugasanId
+      ? loadClockPenugasanById(db, effective.penugasanId)
+      : Promise.resolve(null),
+  ]);
 
   const guard = getManagedBlockReason(
     schedule,
@@ -746,6 +813,7 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
     legacyArkaRow,
     now,
     isClosingOpenLegacyCutover,
+    penugasanOptions.length,
   );
 
   let record: TodayClockStatus["record"] = null;
@@ -831,6 +899,9 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
       canClockIn: guard.canClockIn,
       canClockOut: guard.canClockOut,
       blockReason: guard.blockReason,
+      outsideSchedule,
+      penugasanOptions,
+      linkedPenugasan,
     },
   };
 }
@@ -845,7 +916,7 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
     };
   }
 
-  const { modeKerja, latitude, longitude, catatan } = parsed.data;
+  const { modeKerja, latitude, longitude, catatan, penugasanId } = parsed.data;
   const now = new Date();
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
 
@@ -924,16 +995,32 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
           error: "Anda sudah melakukan Clock In untuk hari kerja ini.",
         };
       }
-      if (schedule.state !== "scheduled") {
-        const msg =
-          schedule.state === "holiday"
-            ? schedule.holidayLabel
-              ? `Tidak dapat Clock In karena hari libur (${schedule.holidayLabel}).`
-              : "Tidak dapat Clock In pada hari libur."
-            : schedule.state === "unresolved_roster"
-              ? "Roster belum diterbitkan untuk tanggal ini. Hubungi pengelola absensi."
-              : "Hari ini tidak dijadwalkan bekerja (Off).";
-        return { ok: false as const, error: msg };
+      // C2: hari terjadwal mengikuti jadwal tetap; di luar jadwal wajib Penugasan.
+      let linkedPenugasanId: string | null = null;
+      const outsideSchedule = isOutsideScheduleState(schedule.state);
+      if (outsideSchedule) {
+        if (!penugasanId) {
+          return {
+            ok: false as const,
+            error: `${describeOutsideSchedule(schedule)} Pilih Penugasan untuk tanggal ini agar dapat Clock In di luar jadwal.`,
+          };
+        }
+        const verified = await verifyClockPenugasan(tx, {
+          userId: session.user.id,
+          workDate: targetWorkDate,
+          penugasanId,
+        });
+        if (!verified.ok) {
+          return { ok: false as const, error: verified.error };
+        }
+        linkedPenugasanId = verified.penugasan.id;
+      } else if (schedule.state !== "scheduled") {
+        return { ok: false as const, error: describeOutsideSchedule(schedule) };
+      } else if (penugasanId) {
+        return {
+          ok: false as const,
+          error: "Referensi Penugasan hanya dipakai untuk absensi di luar jadwal.",
+        };
       }
 
       if (
@@ -1034,6 +1121,7 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
             jarakMasukMeter: jarakMeter,
             catatan: catatan || existingArka.catatan,
             attendanceSnapshotId: snapshotId,
+            penugasanId: linkedPenugasanId,
             updatedAt: now,
           })
           .where(eq(absensiKaryawan.id, existingArka.id));
@@ -1052,6 +1140,7 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
           jarakMasukMeter: jarakMeter,
           catatan: catatan || null,
           attendanceSnapshotId: snapshotId,
+          penugasanId: linkedPenugasanId,
           updatedAt: now,
         });
       }
@@ -1068,6 +1157,8 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
             modeKerja,
             status,
             keterlambatanMenit,
+            outsideSchedule,
+            penugasanId: linkedPenugasanId,
           },
         },
         tx,
@@ -1082,6 +1173,8 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
           status,
           keterlambatanMenit,
           jarakMeter,
+          outsideSchedule,
+          penugasanId: linkedPenugasanId,
         },
       };
     }
@@ -1096,6 +1189,12 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
       return {
         ok: false as const,
         error: "Anda sudah melakukan Clock In hari ini.",
+      };
+    }
+    if (penugasanId) {
+      return {
+        ok: false as const,
+        error: "Referensi Penugasan hanya dipakai untuk absensi di luar jadwal.",
       };
     }
 
@@ -1196,6 +1295,8 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
         status,
         keterlambatanMenit,
         jarakMeter,
+        outsideSchedule: false,
+        penugasanId: null,
       },
     };
       }),
