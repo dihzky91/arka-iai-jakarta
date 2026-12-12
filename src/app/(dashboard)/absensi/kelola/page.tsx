@@ -11,7 +11,7 @@ import {
   listAttendanceLocations,
   listAttendanceShifts,
 } from "@/server/actions/attendance-management";
-import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
+import { getTodayIsoInJakarta } from "@/lib/utils";
 
 export const metadata: Metadata = {
   title: "Kelola Absensi | ARKA",
@@ -26,22 +26,26 @@ export default async function KelolaAbsensiPage() {
     redirect("/absensi");
   }
 
-  const [shifts, locations, groups, holidays, eligibleUsers, approverCandidates] =
-    await Promise.all([
-      listAttendanceShifts(),
-      listAttendanceLocations(),
-      listAttendanceGroups(),
-      listAttendanceHolidayOverview(),
-      listAttendanceEligibleUsers(),
-      listAttendanceCorrectionApprovers(),
-    ]);
-
-  const tomorrowIso = addDaysToIsoDate(getTodayIsoInJakarta(), 1);
+  const [
+    shifts,
+    locations,
+    groups,
+    holidays,
+    eligibleUsers,
+    approverCandidates,
+  ] = await Promise.all([
+    listAttendanceShifts(),
+    listAttendanceLocations(),
+    listAttendanceGroups(),
+    listAttendanceHolidayOverview(),
+    listAttendanceEligibleUsers(),
+    listAttendanceCorrectionApprovers(),
+  ]);
 
   return (
     <PageWrapper
       title="Kelola Absensi"
-      description="Atur master shift, lokasi GPS, grup & versi jadwal, roster pegawai, serta kalender libur."
+      description="Atur jadwal kerja per grup, anggota grup, pengecualian individu, lokasi GPS, dan libur."
       backHref="/absensi"
     >
       <AttendanceManagement
@@ -51,7 +55,7 @@ export default async function KelolaAbsensiPage() {
         initialHolidays={holidays}
         eligibleUsers={eligibleUsers}
         approverCandidates={approverCandidates}
-        defaultEffectiveFrom={tomorrowIso}
+        today={getTodayIsoInJakarta()}
       />
     </PageWrapper>
   );

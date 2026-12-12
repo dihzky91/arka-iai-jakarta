@@ -156,3 +156,11 @@ Basis `7213002` pada `refactor/attendance-simplification`. Clock-in dan clock-ou
 - `npm test` exit 0, 599 lulus dan 25 tes opt-in dilewati. `npm exec -- vitest run src/__tests__/server/phase2-clock-effective-rbac.test.ts src/__tests__/server/phase4-reminder-timing.test.ts` exit 0, 11/11.
 - `npm exec -- vitest run src/__tests__/server/c2-clock-postgres.test.ts src/__tests__/server/d2-reminder-postgres.test.ts --no-file-parallelism` dengan `C1_PG_BIN` PostgreSQL 18 loopback disposable exit 0, 4/4. Clock-in terhitung terlambat setelah jam pulang, clock-out reguler diterima pada 23.59.59,999 WIB, dan tepat 00.00 WIB kedua aksi beralih ke tanggal berikutnya. Clock-in shift lintas hari pada 01.00 WIB dan clock-out sesudah shift berakhir tetap memakai tanggal asal.
 - Tidak ada migrasi. Cron Hostinger dan Web Push staging tetap menjadi gate sebelum merge ke `main`.
+
+## E1 — Penyederhanaan Kelola Absensi (12 Desember 2026 WIB)
+
+Dikerjakan dari `c6c0e4c` pada `refactor/attendance-simplification` atas instruksi pemilik. `/absensi/kelola` kini berisi Jadwal, Pegawai, Pengecualian, Lokasi GPS dan Kalender Libur. Tab Shift dan Roster dihapus dari tampilan. Action, tabel dan data roster tetap ada. Admin mengisi jam weekday/weekend dan tanggal efektif. Versi shift dicocokkan atau dibuat lewat action existing (kode kelolaan `JDW_*`), lalu jadwal diterbitkan lewat draf, pratinjau dan commit existing. Jam antarhari yang berbeda pada blok yang tidak diubah dipertahankan. Tidak ada perubahan server action, skema atau migrasi.
+
+- `npm test` exit 0, 603 lulus dan 25 tes opt-in dilewati. `npm run typecheck` exit 0, ESLint pada file berubah 0 error. `next build` pada salinan dengan binding dummy exit 0.
+- Alur browser Chrome headless pada fixture PostgreSQL 18 loopback dengan data sintetis, desktop 1366×900 dan mobile 390×844: tambah lokasi, buat grup, terbit jadwal efektif hari ini, tempatkan pegawai, pengecualian jam khusus, ubah jadwal dengan tanggal efektif mendatang, libur grup. Semua lolos, tanpa error browser atau overflow horizontal. Versi jadwal lama tetap tersimpan.
+- Gap: belum diuji pada perangkat fisik, tema gelap dan PWA. Daftar pengecualian tersimpan belum ditampilkan karena belum ada action baca. Review Codex terbuka. Gate B1 dan B1-D2 tidak berubah.
