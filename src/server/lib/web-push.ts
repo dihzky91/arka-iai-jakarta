@@ -2,7 +2,7 @@ import "server-only";
 
 import crypto from "node:crypto";
 import { isIP } from "node:net";
-import webpush from "web-push";
+import { sendNotification } from "web-push";
 
 export const DEFAULT_ALLOWED_PUSH_ORIGINS = [
   "https://fcm.googleapis.com",
@@ -67,7 +67,7 @@ export interface PushTransportSender {
 
 const defaultTransportSender: PushTransportSender = {
   async sendNotification(subscription, payload, options) {
-    const result = await webpush.sendNotification(subscription, payload, {
+    const result = await sendNotification(subscription, payload, {
       vapidDetails: options.vapidDetails,
       TTL: options.TTL,
       timeout: options.timeout,
