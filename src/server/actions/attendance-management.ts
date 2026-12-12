@@ -64,6 +64,7 @@ import {
 import {
   commitScheduleChangeInTx,
   previewScheduleChange,
+  ScheduleChangeStaleError,
 } from "@/server/lib/attendance-schedule-change";
 import {
   ATTENDANCE_REMINDER_HORIZON_DAYS,
@@ -784,6 +785,8 @@ export async function createAttendanceGroup(input: unknown) {
   return txResult;
 }
 
+const TRIAL_DRAFT_ID_PREFIX = "grpvt_";
+
 export async function saveAttendanceGroupVersionDraft(input: unknown) {
   const session = await requireExplicitCapability("absensi:manage");
   const parsed = saveAttendanceGroupVersionDraftSchema.safeParse(input);
@@ -952,7 +955,8 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
         .delete(attendanceFixedWeekdays)
         .where(eq(attendanceFixedWeekdays.groupVersionId, versionId));
     } else {
-      versionId = `grpv_${nanoid(20)}`;
+      const prefix = data.trial ? TRIAL_DRAFT_ID_PREFIX : "grpv_";
+      versionId = `${prefix}${nanoid(20)}`;
       await tx.insert(attendanceGroupVersions).values({
         id: versionId,
         groupId: group.id,
@@ -1017,13 +1021,24 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
 }
 
 /**
- * Buang draf percobaan yang batal diterbitkan. Hanya draf milik pemanggil yang
- * belum pernah terbit; lokasi dan hari tetapnya ikut terhapus lewat cascade.
+ * Buang draf percobaan yang batal diterbitkan. Hanya draf percobaan milik
+ * pemanggil yang belum pernah terbit; lokasi dan hari tetapnya ikut terhapus
+ * lewat cascade. Lock grup menyerialkan penghapusan dengan penerbitan.
  */
 export async function discardAttendanceGroupVersionDraft(versionId: string) {
   const session = await requireExplicitCapability("absensi:manage");
 
+  const notFound = { ok: false as const, error: "Draf tidak ditemukan." };
+  if (!versionId.startsWith(TRIAL_DRAFT_ID_PREFIX)) return notFound;
+
   const result = await db.transaction(async (tx) => {
+    const [draft] = await tx
+      .select({ groupId: attendanceGroupVersions.groupId })
+      .from(attendanceGroupVersions)
+      .where(eq(attendanceGroupVersions.id, versionId));
+    if (!draft) return notFound;
+    await lockAttendanceGroupRows(tx, [draft.groupId]);
+
     const [removed] = await tx
       .delete(attendanceGroupVersions)
       .where(
@@ -1036,9 +1051,7 @@ export async function discardAttendanceGroupVersionDraft(versionId: string) {
       )
       .returning({ groupId: attendanceGroupVersions.groupId });
 
-    if (!removed) {
-      return { ok: false as const, error: "Draf tidak ditemukan." };
-    }
+    if (!removed) return notFound;
 
     await writeAuditLog(
       {
@@ -1106,6 +1119,13 @@ async function commitAttendanceGroupChangeWithToken(params: {
       3,
     );
   } catch (error) {
+    if (error instanceof ScheduleChangeStaleError) {
+      return {
+        ok: false as const,
+        code: "PREVIEW_STALE" as const,
+        error: error.message,
+      };
+    }
     if (isRetryableAttendanceConflict(error)) {
       console.error(
         "[attendance] group change retryable conflict",
@@ -1275,6 +1295,14 @@ async function runGroupChangeAutoCommit(params: {
       3,
     );
   } catch (error) {
+    if (error instanceof ScheduleChangeStaleError) {
+      return {
+        success: false as const,
+        ok: false as const,
+        code: "PREVIEW_STALE" as const,
+        error: error.message,
+      };
+    }
     if (isRetryableAttendanceConflict(error)) {
       console.error(
         "[attendance] group change retryable conflict",

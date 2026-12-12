@@ -122,6 +122,8 @@ export const saveAttendanceGroupVersionDraftSchema = z
     correctionApproverUserId: z.string().trim().min(1).nullable().optional(),
     locationIds: z.array(z.number().int().positive()).default([]),
     fixedWeekdays: z.array(fixedWeekdayItemSchema).optional(),
+    /** Draf baru untuk pratinjau; hanya draf jenis ini yang boleh dibuang. */
+    trial: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
     if (

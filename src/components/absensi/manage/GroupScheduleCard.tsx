@@ -283,6 +283,7 @@ function ScheduleEditor({
         correctionApproverUserId: approverId || null,
         locationIds,
         fixedWeekdays,
+        trial: true,
       });
       if (!draft.ok) return void toast.error(draft.error);
 

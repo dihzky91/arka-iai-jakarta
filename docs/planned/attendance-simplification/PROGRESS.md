@@ -188,3 +188,22 @@ Perubahan di atas `dcc9e27`. Commit atas instruksi pemilik. Menunggu review ulan
 - `next build` pada salinan dengan binding dummy exit 0.
 - Chrome headless desktop pada `next dev` dan fixture PostgreSQL 18 sintetis: batal pratinjau menghapus draf percobaan, draf lama utuh, simpan setelah batal terbit, tanpa exception halaman.
 - Gap: draf percobaan bisa tertinggal bila tab ditutup atau koneksi putus saat dialog pratinjau terbuka.
+
+### Review ulang Codex E1
+
+**Perlu perbaikan** pada `16bcd8bad595d60adf27092d9f00e1bc8387a21f`. Dua temuan awal tertutup. Setiap percobaan membuat draf terpisah dan jam shift arsip dipertahankan per hari.
+
+- P1. Penghapusan draf tidak memakai lock grup yang dipakai commit penerbitan. Jika penghapusan terjadi setelah penerbitan selesai memvalidasi ulang draf tetapi sebelum update, penerbitan bisa menandai versi yang berlaku pada tanggal yang sama sebagai `superseded`, lalu update draf yang telah hilang mengenai nol baris. Transaksi masih dapat mengembalikan sukses. Sinkronkan penghapusan dengan lock grup dan pastikan update penerbitan benar-benar mengubah satu baris atau transaksi dibatalkan. Tambahkan uji dua sesi PostgreSQL untuk kedua urutan. [Action hapus](../../../src/server/actions/attendance-management.ts#L1023) · [Mutasi penerbitan](../../../src/server/lib/attendance-group-plans.ts#L290)
+- P2. Action baru membolehkan penghapusan semua draf milik pemanggil, termasuk draf biasa yang sudah ada. Kontrak yang diserahkan hanya mencakup draf percobaan. Ikat penghapusan pada draf yang memang dibuat untuk pratinjau, atau minta persetujuan pemilik untuk cakupan hapus semua draf sendiri. Uji kasus draf biasa milik pemanggil.
+
+Verifikasi Codex: `npm test` exit 0, 605 lulus dan 26 dilewati. `npm run typecheck` dan `git diff --check 16bcd8b^ 16bcd8b` exit 0. Temuan berasal dari penelusuran transaksi dan kondisi penghapusan. Uji browser, PostgreSQL opt-in, lint dan build dari handoff belum diulang pada review ini.
+
+### Perbaikan temuan review ulang E1
+
+Perubahan di atas `16bcd8b`. Commit atas instruksi pemilik. Menunggu review ulang Codex.
+
+- P1. Hapus draf mengambil lock grup yang sama dengan penerbitan. Penerbitan wajib memperbarui tepat satu baris; bila tidak, transaksi batal (termasuk supersede) dan hasilnya `PREVIEW_STALE`.
+- P2. Hapus dibatasi ke draf percobaan. Simpan draf dengan `trial: true` menghasilkan id berawalan `grpvt_`; action hapus menolak id lain. Tanpa perubahan schema. Draf yang dibuat sebelum perbaikan ini tidak bisa dihapus lewat action.
+- Uji PostgreSQL 18 (`C1_PG_BIN`, `c1-group-change-postgres.test.ts`): exit 0, 7/7. Mencakup dua sesi untuk kedua urutan lock, rollback saat draf hilang sebelum terbit, dan draf biasa milik pemanggil. Tanpa lock pada action hapus, kedua uji urutan gagal.
+- `npm test` exit 0, 605 lulus, 29 dilewati. `npm run typecheck`, ESLint pada file berubah dan `git diff --check` exit 0.
+- Belum diulang: uji browser dan `next build`.

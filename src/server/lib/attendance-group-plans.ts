@@ -19,7 +19,10 @@ import {
   type AttendanceGroupVersionOverride,
 } from "@/server/lib/attendance-schedule";
 import { sortAttendancePairs, type AttendanceLockPair } from "@/server/lib/attendance-lock";
-import type { ScheduleChangePlan } from "@/server/lib/attendance-schedule-change";
+import {
+  ScheduleChangeStaleError,
+  type ScheduleChangePlan,
+} from "@/server/lib/attendance-schedule-change";
 import { userHasExplicitCapability } from "@/server/lib/user-capabilities";
 import { normalizeTimeToHHmm } from "@/lib/absensi-utils";
 import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
@@ -301,7 +304,7 @@ export async function buildGroupVersionPublishPlan(
             ),
           );
       }
-      await tx
+      const published = await tx
         .update(attendanceGroupVersions)
         .set({ state: "published", publishedAt: now, updatedAt: now })
         .where(
@@ -310,7 +313,13 @@ export async function buildGroupVersionPublishPlan(
             eq(attendanceGroupVersions.state, "draft"),
             isNull(attendanceGroupVersions.publishedAt),
           ),
+        )
+        .returning({ id: attendanceGroupVersions.id });
+      if (published.length !== 1) {
+        throw new ScheduleChangeStaleError(
+          "Draf berubah atau terhapus sebelum terbit. Muat ulang preview.",
         );
+      }
     },
   };
   return { ok: true, plan };

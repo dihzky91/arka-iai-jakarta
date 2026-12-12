@@ -44,6 +44,8 @@ import {
   saveAttendanceGroupVersionDraft,
 } from "@/server/actions/attendance-management";
 import { ensureAttendanceDaySnapshot, resolveAttendanceSchedule } from "@/server/lib/attendance-schedule";
+import { buildGroupVersionPublishPlan } from "@/server/lib/attendance-group-plans";
+import { ScheduleChangeStaleError } from "@/server/lib/attendance-schedule-change";
 
 const require = createRequire(import.meta.url);
 const { withFixture } = require("../../../scripts/c1/fixture.cjs") as {
@@ -125,6 +127,40 @@ async function seedGroupFor2026(
     .onConflictDoNothing();
 }
 
+async function saveTrialDraft() {
+  const draft = await saveAttendanceGroupVersionDraft({
+    groupId: "c1-group",
+    effectiveFrom: EFFECTIVE,
+    scheduleType: "fixed",
+    allowedModes: ["wfh"],
+    requireWfoGps: false,
+    respectNationalHoliday: true,
+    respectCollectiveLeave: true,
+    locationIds: [],
+    fixedWeekdays: [1, 2, 3, 4, 5, 6, 7].map((isoWeekday) => ({
+      isoWeekday,
+      shiftVersionId: "c1-we-v1",
+    })),
+    trial: true,
+  });
+  if (!draft.ok) throw new Error(draft.error);
+  return draft.versionId;
+}
+
+async function publishedVersionIds(db: ReturnType<typeof makeDb>["db"]) {
+  const rows = await db
+    .select({ id: schema.attendanceGroupVersions.id })
+    .from(schema.attendanceGroupVersions)
+    .where(
+      and(
+        eq(schema.attendanceGroupVersions.groupId, "c1-group"),
+        eq(schema.attendanceGroupVersions.effectiveFrom, EFFECTIVE),
+        eq(schema.attendanceGroupVersions.state, "published"),
+      ),
+    );
+  return rows.map((row) => row.id);
+}
+
 describe.skipIf(!hasFixture)("C1-R01 group-level Smart Validation", () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -199,6 +235,7 @@ describe.skipIf(!hasFixture)("C1-R01 group-level Smart Validation", () => {
               isoWeekday,
               shiftVersionId: null,
             })),
+            trial: true,
           });
           if (!trial.ok) throw new Error(trial.error);
           expect(trial.versionId).not.toBe("c1-group-new");
@@ -211,7 +248,11 @@ describe.skipIf(!hasFixture)("C1-R01 group-level Smart Validation", () => {
             }),
           ).toMatchObject({ ok: true });
 
-          // Draf lama bukan milik pemanggil, jadi tidak boleh ikut terbuang.
+          // Draf biasa tidak boleh terbuang, sekalipun milik pemanggil.
+          await db
+            .update(schema.attendanceGroupVersions)
+            .set({ createdBy: holder.session.user.id })
+            .where(eq(schema.attendanceGroupVersions.id, "c1-group-new"));
           expect(
             await discardAttendanceGroupVersionDraft("c1-group-new"),
           ).toMatchObject({ ok: false });
@@ -252,6 +293,105 @@ describe.skipIf(!hasFixture)("C1-R01 group-level Smart Validation", () => {
           expect(days.map((day) => day.shiftVersionId)).toEqual(
             Array(7).fill("c1-we-v1"),
           );
+        } finally {
+          await pool.end();
+        }
+      });
+    },
+    120000,
+  );
+
+  it.each(["publish", "discard"] as const)(
+    "serializes discard and publish of one trial draft when %s locks first",
+    async (first) => {
+      await withFixture(async (_client, config) => {
+        const { pool, db } = makeDb(config);
+        holder.db = db;
+        const blocker = await pool.connect();
+        try {
+          await seedGroupFor2026(db);
+          const versionId = await saveTrialDraft();
+          const preview = await previewAttendanceGroupChange({
+            kind: "group_version_publish",
+            versionId,
+            reason: "Uji konkurensi",
+          });
+          if (!preview.ok) throw new Error(preview.error);
+          const publish = () =>
+            commitAttendanceGroupChange({
+              kind: "group_version_publish",
+              versionId,
+              reason: "Uji konkurensi",
+              previewToken: preview.data.token,
+              confirmed: true,
+            });
+          const discard = () => discardAttendanceGroupVersionDraft(versionId);
+          const lockWaiters = async (count: number) => {
+            await vi.waitFor(
+              async () => {
+                const { rows } = await blocker.query(
+                  "select count(*)::int as count from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'",
+                );
+                expect(rows[0].count).toBe(count);
+              },
+              { timeout: 15000, interval: 50 },
+            );
+          };
+
+          // Tahan pemegang lock grup di langkah sesudahnya: penerbitan pada lock
+          // hari kerja, penghapusan pada penulisan audit.
+          await blocker.query("begin");
+          await blocker.query(
+            first === "publish"
+              ? `select pg_advisory_xact_lock(hashtext('arka-attendance-day'), hashtext('${USER}:${EFFECTIVE}'))`
+              : "lock table audit_log in share mode",
+          );
+          const winner = first === "publish" ? publish() : discard();
+          await lockWaiters(1);
+          const loser = first === "publish" ? discard() : publish();
+          await lockWaiters(2);
+          await blocker.query("commit");
+
+          expect(await winner).toMatchObject({ ok: true });
+          expect(await loser).toMatchObject(
+            first === "publish"
+              ? { ok: false }
+              : { ok: false, code: "PREVIEW_STALE" },
+          );
+          expect(await publishedVersionIds(db)).toEqual([
+            first === "publish" ? versionId : "c1-group-old",
+          ]);
+        } finally {
+          blocker.release();
+          await pool.end();
+        }
+      });
+    },
+    120000,
+  );
+
+  it(
+    "rolls back the supersede when the draft vanishes before it is published",
+    async () => {
+      await withFixture(async (_client, config) => {
+        const { pool, db } = makeDb(config);
+        holder.db = db;
+        try {
+          await seedGroupFor2026(db);
+          const versionId = await saveTrialDraft();
+          const built = await buildGroupVersionPublishPlan(db as never, {
+            versionId,
+            now: new Date(),
+          });
+          if (!built.ok) throw new Error(built.error);
+          await discardAttendanceGroupVersionDraft(versionId);
+
+          await expect(
+            db.transaction((tx) =>
+              built.plan.apply(tx, holder.session.user.id, new Date()),
+            ),
+          ).rejects.toBeInstanceOf(ScheduleChangeStaleError);
+          expect(await publishedVersionIds(db)).toEqual(["c1-group-old"]);
         } finally {
           await pool.end();
         }

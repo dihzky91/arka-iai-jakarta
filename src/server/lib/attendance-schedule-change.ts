@@ -49,6 +49,9 @@ export type ScheduleChangeResult<T> =
   | { ok: true; data: T }
   | { ok: false; code: ScheduleChangeErrorCode; error: string };
 
+/** Dilempar dari `apply` agar transaksi batal bila data berubah saat ditulis. */
+export class ScheduleChangeStaleError extends Error {}
+
 export interface ScheduleChangeProjection {
   userId: string;
   workDate: string;
