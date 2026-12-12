@@ -260,7 +260,9 @@ export function AttendanceCorrectionList({
                     </div>
                     <p className="text-xs text-muted-foreground">
                       Pemohon: {row.requesterName}
-                      {row.approverName ? ` · Approver: ${row.approverName}` : ""}
+                      {row.approverName
+                        ? ` · Approver: ${row.approverName}`
+                        : row.state === "diajukan" && " · Perlu penetapan approver"}
                       {" · Diajukan "}
                       {formatWib(row.createdAt)}
                     </p>

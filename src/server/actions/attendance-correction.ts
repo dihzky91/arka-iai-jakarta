@@ -27,6 +27,7 @@ import {
   resolveAttendanceSchedule,
 } from "@/server/lib/attendance-schedule";
 import { markAttendanceReminderScopeDirty } from "@/server/lib/attendance-reminders";
+import { isFeatureEnabledForUser } from "@/server/lib/attendance-notification-rollout";
 import {
   buildCorrectionNotificationKey,
   computeAttendanceCorrectionRequestHash,
@@ -56,7 +57,7 @@ type CorrectionErrorCode =
   | "CLIENT_REQUEST_CONFLICT"
   | "PENDING_EXISTS"
   | "NOT_WORK_DAY"
-  | "NO_APPROVER"
+  | "ROLLOUT_DISABLED"
   | "SELF_APPROVER_CONFIG"
   | "APPROVER_NOT_ELIGIBLE"
   | "NOT_FOUND"
@@ -89,15 +90,8 @@ async function resolveApproverForSchedule(
   executor: CapabilityExecutor,
   schedule: ResolvedAttendanceSchedule,
   requesterId: string,
-): Promise<
-  { ok: true; approverId: string } | { ok: false; code: CorrectionErrorCode; error: string }
-> {
-  if (!schedule.groupVersionId) {
-    return fail(
-      "NO_APPROVER",
-      "Grup absensi tidak memiliki approver koreksi yang ditetapkan.",
-    );
-  }
+): Promise<string | null> {
+  if (!schedule.groupVersionId) return null;
 
   const [version] = await executor
     .select({
@@ -109,32 +103,11 @@ async function resolveApproverForSchedule(
     .limit(1);
 
   const approverId = version?.correctionApproverUserId ?? null;
-  if (!approverId) {
-    return fail(
-      "NO_APPROVER",
-      "Grup absensi belum memiliki approver koreksi. Hubungi pengelola absensi.",
-    );
-  }
-  if (approverId === requesterId) {
-    return fail(
-      "SELF_APPROVER_CONFIG",
-      "Approver koreksi tidak boleh sama dengan pemohon.",
-    );
-  }
-  if (
-    !(await userHasExplicitCapability(
-      approverId,
-      "absensi:correction_approve",
-      executor,
-    ))
-  ) {
-    return fail(
-      "APPROVER_NOT_ELIGIBLE",
-      "Approver koreksi tidak aktif atau tidak memiliki izin yang diperlukan.",
-    );
-  }
+  if (!approverId || approverId === requesterId) return null;
 
-  return { ok: true, approverId };
+  return (await userHasExplicitCapability(approverId, "absensi:correction_approve", executor))
+    ? approverId
+    : null;
 }
 
 async function mapUserNames(
@@ -206,6 +179,10 @@ export async function submitAttendanceCorrection(input: unknown) {
       );
     }
 
+    if (!(await isFeatureEnabledForUser("attendance_correction", session.user.id, tx))) {
+      return fail("ROLLOUT_DISABLED", "Pengajuan koreksi absensi belum tersedia untuk akun Anda.");
+    }
+
     const todayIso = getTodayIsoInJakarta(now);
     if (data.workDate > todayIso) {
       return fail(
@@ -267,15 +244,11 @@ export async function submitAttendanceCorrection(input: unknown) {
       return fail(validation.code, validation.error);
     }
 
-    const approver = await resolveApproverForSchedule(
+    const approverId = await resolveApproverForSchedule(
       tx,
       previewSchedule,
       session.user.id,
     );
-    if (!approver.ok) {
-      return fail(approver.code, approver.error);
-    }
-
     // F3.2-REV-01: persist snapshot dari objek schedule yang SAMA dengan yang
     // dipakai untuk validasi dan penetapan approver (tanpa resolusi ulang).
     const { snapshotId } = await ensureAttendanceDaySnapshot(
@@ -294,7 +267,7 @@ export async function submitAttendanceCorrection(input: unknown) {
       userId: session.user.id,
       workDate: data.workDate,
       snapshotId,
-      assignedApproverId: approver.approverId,
+      assignedApproverId: approverId,
       state: "diajukan",
       clientRequestId: data.clientRequestId,
       requestHash,
@@ -334,22 +307,22 @@ export async function submitAttendanceCorrection(input: unknown) {
         entitasId: requestId,
         detail: {
           workDate: data.workDate,
-          approverId: approver.approverId,
+          approverId,
         },
       },
       tx,
     );
 
-    await emitNotification(
+    if (approverId) await emitNotification(
       {
-        userId: approver.approverId,
+        userId: approverId,
         type: "absensi_correction_requested",
         title: "Pengajuan koreksi absensi",
         message:
           "Ada pengajuan koreksi absensi yang menunggu keputusan Anda.",
         entitasType: "attendance_correction",
         entitasId: requestId,
-        eventKey: buildCorrectionNotificationKey(eventId, approver.approverId),
+        eventKey: buildCorrectionNotificationKey(eventId, approverId),
       },
       tx,
     );
@@ -607,46 +580,47 @@ export async function decideAttendanceCorrection(input: unknown) {
       );
     }
 
-    await acquireAttendanceDayLock(tx, request.userId, request.workDate);
-    const { schedule } = await ensureAttendanceDaySnapshot(
-      request.userId,
-      request.workDate,
-      tx,
-      now,
-    );
-    const effective = await resolveEffectiveAttendance(
-      request.userId,
-      request.workDate,
-      { executor: tx, now, schedule },
-    );
-
     const base = (request.baseValues ?? {}) as {
       checkInAt?: string | null;
       checkOutAt?: string | null;
     };
-    const proposedInAt = request.proposedInAt ?? null;
-    const proposedOutAt = request.proposedOutAt ?? null;
-
-    if (
-      proposedInAt &&
-      (base.checkInAt ?? null) !== toIsoOrNull(effective.checkIn.at)
-    ) {
-      return fail(
-        "STALE_BASE",
-        "Data absensi berubah. Muat ulang dan tinjau pengajuan.",
-      );
-    }
-    if (
-      proposedOutAt &&
-      (base.checkOutAt ?? null) !== toIsoOrNull(effective.checkOut.at)
-    ) {
-      return fail(
-        "STALE_BASE",
-        "Data absensi berubah. Muat ulang dan tinjau pengajuan.",
-      );
-    }
 
     if (decision === "approve") {
+      await acquireAttendanceDayLock(tx, request.userId, request.workDate);
+      const { schedule } = await ensureAttendanceDaySnapshot(
+        request.userId,
+        request.workDate,
+        tx,
+        now,
+      );
+      const effective = await resolveEffectiveAttendance(
+        request.userId,
+        request.workDate,
+        { executor: tx, now, schedule },
+      );
+
+      const proposedInAt = request.proposedInAt ?? null;
+      const proposedOutAt = request.proposedOutAt ?? null;
+
+      if (
+        proposedInAt &&
+        (base.checkInAt ?? null) !== toIsoOrNull(effective.checkIn.at)
+      ) {
+        return fail(
+          "STALE_BASE",
+          "Data absensi berubah. Muat ulang dan tinjau pengajuan.",
+        );
+      }
+      if (
+        proposedOutAt &&
+        (base.checkOutAt ?? null) !== toIsoOrNull(effective.checkOut.at)
+      ) {
+        return fail(
+          "STALE_BASE",
+          "Data absensi berubah. Muat ulang dan tinjau pengajuan.",
+        );
+      }
+
       const resolvedIn = proposedInAt ?? effective.checkIn.at;
       const resolvedOut = proposedOutAt ?? effective.checkOut.at;
       if (resolvedIn && resolvedOut && resolvedOut.getTime() < resolvedIn.getTime()) {
@@ -907,6 +881,9 @@ export async function reassignAttendanceCorrection(input: unknown) {
         { state: request.state },
       );
     }
+    if (session.user.id === request.userId) {
+      return fail("FORBIDDEN", "Pemohon tidak dapat mengalihkan pengajuannya sendiri.");
+    }
     if (approverUserId === request.userId) {
       return fail(
         "SELF_APPROVER_CONFIG",
@@ -924,6 +901,10 @@ export async function reassignAttendanceCorrection(input: unknown) {
         "APPROVER_NOT_ELIGIBLE",
         "Approver tujuan harus akun aktif dengan izin absensi:correction_approve.",
       );
+    }
+
+    if (approverUserId === request.assignedApproverId) {
+      return { ok: true as const, state: "diajukan", approverUserId };
     }
 
     const eventId = `correv_${nanoid(20)}`;
@@ -987,6 +968,21 @@ export async function reassignAttendanceCorrection(input: unknown) {
       },
       tx,
     );
+
+    if (request.assignedApproverId && request.assignedApproverId !== request.userId) {
+      await emitNotification(
+        {
+          userId: request.assignedApproverId,
+          type: "absensi_correction_status",
+          title: "Pengajuan koreksi dialihkan",
+          message: "Pengajuan koreksi ini telah dialihkan ke approver lain.",
+          entitasType: "attendance_correction",
+          entitasId: requestId,
+          eventKey: buildCorrectionNotificationKey(eventId, request.assignedApproverId),
+        },
+        tx,
+      );
+    }
 
     return { ok: true as const, state: "diajukan", approverUserId };
   });

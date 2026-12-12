@@ -39,6 +39,9 @@ vi.mock("@/server/lib/user-capabilities", () => ({
   userHasExplicitCapability: userHasExplicitCapabilityMock,
 }));
 vi.mock("@/server/lib/audit", () => ({ writeAuditLog: writeAuditLogMock }));
+vi.mock("@/server/lib/attendance-notification-rollout", () => ({
+  isFeatureEnabledForUser: vi.fn().mockResolvedValue(true),
+}));
 vi.mock("@/server/lib/notifications", () => ({
   emitNotification: emitNotificationMock,
   revalidateNotificationPaths: vi.fn(),
@@ -274,7 +277,7 @@ describe("F3.2 — attendance correction actions", () => {
     expect(ensureAttendanceDaySnapshotMock).not.toHaveBeenCalled();
   });
 
-  it("F3.2-REV-01: ineligible approver leaves zero changes (no snapshot)", async () => {
+  it("queues a request for assignment when the configured approver is ineligible", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-09T03:00:00.000Z"));
     userHasExplicitCapabilityMock.mockResolvedValue(false);
@@ -290,10 +293,10 @@ describe("F3.2 — attendance correction actions", () => {
     );
 
     const res = await submitAttendanceCorrection(validSubmitInput);
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.code).toBe("APPROVER_NOT_ELIGIBLE");
-    expect(fake.inserts).toHaveLength(0);
-    expect(ensureAttendanceDaySnapshotMock).not.toHaveBeenCalled();
+    expect(res).toMatchObject({ ok: true, state: "diajukan" });
+    expect(fake.inserts.find(({ table }) => table === attendanceCorrectionRequests)?.values)
+      .toMatchObject({ assignedApproverId: null });
+    expect(emitNotificationMock).not.toHaveBeenCalled();
   });
 
   it("F3.2-REV-01: validates and persists the same resolved schedule with a single read", async () => {
@@ -388,7 +391,7 @@ describe("F3.2 — attendance correction actions", () => {
     if (!res.ok) expect(res.code).toBe("CLIENT_REQUEST_CONFLICT");
   });
 
-  it("rejects submit when the configured approver equals the requester", async () => {
+  it("queues a request for assignment when the configured approver is the requester", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-09T03:00:00.000Z"));
 
@@ -403,9 +406,10 @@ describe("F3.2 — attendance correction actions", () => {
     );
 
     const res = await submitAttendanceCorrection(validSubmitInput);
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.code).toBe("SELF_APPROVER_CONFIG");
-    expect(fake.inserts).toHaveLength(0);
+    expect(res).toMatchObject({ ok: true, state: "diajukan" });
+    expect(fake.inserts.find(({ table }) => table === attendanceCorrectionRequests)?.values)
+      .toMatchObject({ assignedApproverId: null });
+    expect(emitNotificationMock).not.toHaveBeenCalled();
   });
 
   it("accepts a valid submit and notifies the assigned approver", async () => {
@@ -699,7 +703,7 @@ describe("F3.2 — attendance correction actions", () => {
     if (!res.ok) expect(res.code).toBe("APPROVER_NOT_ELIGIBLE");
   });
 
-  it("reassign succeeds and notifies both requester and new approver", async () => {
+  it("reassign notifies the requester and both approvers", async () => {
     requireExplicitCapabilityMock.mockResolvedValue({ user: { id: "u-mgr" } });
     const fake = installTx(
       new Map<unknown, unknown[][]>([
@@ -733,7 +737,8 @@ describe("F3.2 — attendance correction actions", () => {
     expect(
       fake.updates.some((u) => u.values.assignedApproverId === "u-new-appr"),
     ).toBe(true);
-    expect(emitNotificationMock).toHaveBeenCalledTimes(2);
+    expect(emitNotificationMock.mock.calls.map(([notification]) => notification.userId))
+      .toEqual(["u-req", "u-new-appr", "u-appr"]);
   });
 
   it("F3.2-REV-04: manage list hides terminal states without querying", async () => {

@@ -20,11 +20,17 @@ vi.mock("@/server/db", () => ({
 }));
 vi.mock("@/server/actions/auth", () => ({
   requireSession: async () => holder.session,
-  requireExplicitCapability: async () => holder.session,
+  requireExplicitCapability: async (capability: string) => {
+    if (capability === "absensi:manage" && !["c1-user-4", "c1-user-6"].includes(holder.session.user.id)) {
+      throw new Error("Forbidden");
+    }
+    return holder.session;
+  },
   getAttendanceAccess: async () => ({
     userId: holder.session.user.id,
     isSuperAdmin: false,
     isActive: true,
+    canViewAbsensi: true,
     canManageAttendanceGroups: false,
     canViewAllAttendanceReport: false,
     canManageLegacyAbsensiConfig: false,
@@ -36,7 +42,21 @@ vi.mock("@/server/actions/auth", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/actions/statistics", () => ({ revalidateDashboardTag: vi.fn() }));
+vi.mock("@/server/lib/user-capabilities", () => ({
+  userHasExplicitCapability: async (userId: string, capability: string) => {
+    if (capability === "absensi:manage") return ["c1-user-4", "c1-user-6"].includes(userId);
+    return capability === "absensi:correction_approve" && ["c1-user-4", "c1-user-5"].includes(userId);
+  },
+}));
 
+import { listEffectiveAttendance } from "@/server/actions/absensi";
+import {
+  decideAttendanceCorrection,
+  getAttendanceCorrectionDetail,
+  listAttendanceCorrections,
+  reassignAttendanceCorrection,
+  submitAttendanceCorrection,
+} from "@/server/actions/attendance-correction";
 import {
   clockIn,
   clockInPenugasan,
@@ -55,6 +75,146 @@ const { withFixture } = require("../../../scripts/c1/fixture.cjs") as {
 };
 
 const hasFixture = Boolean(process.env.C1_PG_BIN);
+
+describe.skipIf(!hasFixture)("C3 correction and attendance report (PostgreSQL 18)", () => {
+  it("approves and rejects corrections without changing original or Penugasan records", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await withFixture(async (_client, config) => {
+      const pool = new Pool({ ...config, max: 6 });
+      const db = drizzle(pool, { schema });
+      holder.db = db;
+      const workDate = "2026-12-11";
+      const employee = "c1-user-3";
+      const approver = "c1-user-4";
+      const penugasanId = "c3-evening";
+      const setRollout = (mode: "off" | "on") => db.update(schema.attendanceNotificationRollouts)
+        .set({ mode }).where(eq(schema.attendanceNotificationRollouts.feature, "attendance_correction"));
+      const readReport = async () => (await listEffectiveAttendance({
+        scope: "mine", from: workDate, to: workDate, includeStats: true,
+      })).rows;
+      const submit = async (clientRequestId: string, proposal: { proposedInAt?: string; proposedOutAt?: string }) => {
+        const result = await submitAttendanceCorrection({
+          workDate, clientRequestId, reason: "Koreksi jam sintetis", ...proposal,
+        });
+        if (!result.ok) throw new Error(`${result.code}: ${result.error}`);
+        return result.requestId;
+      };
+
+      try {
+        await setupFixedSchedule(db, [employee, approver]);
+        await db.update(schema.attendanceGroupVersions)
+          .set({ correctionApproverUserId: approver })
+          .where(eq(schema.attendanceGroupVersions.id, "c2-group-v0"));
+        await insertPenugasan(db, { id: penugasanId, userId: employee, tanggal: workDate, jamMulai: "19:00", jamSelesai: "21:00" });
+
+        as(employee);
+        at("2026-12-11T02:15:00.000Z");
+        expect(await clockIn({ modeKerja: "wfh", catatan: "Catatan masuk asli" })).toMatchObject({ ok: true });
+        at("2026-12-11T09:00:00.000Z");
+        expect(await clockOut({ catatan: "Catatan pulang asli" })).toMatchObject({ ok: true });
+        at("2026-12-11T12:00:00.000Z");
+        expect(await clockInPenugasan({
+          penugasanId, modeKerja: "wfh", catatan: "Catatan Penugasan",
+        })).toMatchObject({ ok: true });
+        at("2026-12-11T14:00:00.000Z");
+        expect(await clockOutPenugasan({ penugasanId })).toMatchObject({ ok: true });
+        const original = await arkaRow(db, employee, workDate);
+        const originalPenugasan = await penugasanSessionsOf(db, penugasanId);
+        expect(original?.catatan).toContain("Catatan masuk asli");
+        expect(original?.catatan).toContain("Catatan pulang asli");
+        expect(originalPenugasan).toHaveLength(1);
+
+        const proposedInAt = "2026-12-11T02:00:00.000Z";
+        const proposedOutAt = "2026-12-11T09:05:00.000Z";
+        expect(await submitAttendanceCorrection({
+          workDate, clientRequestId: "c3-disabled", reason: "Koreksi jam sintetis", proposedInAt,
+        })).toMatchObject({ ok: false, code: "ROLLOUT_DISABLED" });
+        await setRollout("on");
+        const inRequest = await submit("c3-in", { proposedInAt });
+        expect(await readReport()).toMatchObject([{
+          checkIn: { at: "2026-12-11T02:15:00.000Z", source: "arka" },
+          checkOut: { at: "2026-12-11T09:00:00.000Z", source: "arka" },
+        }]);
+
+        as(approver);
+        expect(await listAttendanceCorrections({ scope: "assigned", state: "diajukan" }))
+          .toMatchObject({ rows: [{ id: inRequest }] });
+        await setRollout("off");
+        const approvals = await Promise.all([
+          decideAttendanceCorrection({ requestId: inRequest, decision: "approve" }),
+          decideAttendanceCorrection({ requestId: inRequest, decision: "approve" }),
+        ]);
+        expect(approvals).toEqual(expect.arrayContaining([
+          expect.objectContaining({ ok: true, state: "disetujui" }),
+          expect.objectContaining({ ok: false, code: "ALREADY_DECIDED" }),
+        ]));
+        const approvalEvents = await db.select().from(schema.attendanceCorrectionEvents)
+          .where(and(eq(schema.attendanceCorrectionEvents.requestId, inRequest), eq(schema.attendanceCorrectionEvents.action, "approve")));
+        expect(approvalEvents).toHaveLength(1);
+
+        await setRollout("on");
+        as(employee);
+        const rejectedOut = await submit("c3-reject-out", { proposedOutAt });
+        as(approver);
+        expect(await decideAttendanceCorrection({
+          requestId: rejectedOut, decision: "reject", reason: "Bukti belum sesuai",
+        })).toMatchObject({ ok: true, state: "ditolak" });
+        as(employee);
+        expect(await getAttendanceCorrectionDetail({ requestId: rejectedOut })).toMatchObject({
+          request: { events: expect.arrayContaining([expect.objectContaining({ action: "reject", reason: "Bukti belum sesuai" })]) },
+        });
+        expect(await readReport()).toMatchObject([{
+          checkIn: { at: proposedInAt, source: "correction" },
+          checkOut: { at: "2026-12-11T09:00:00.000Z", source: "arka" },
+        }]);
+
+        const outRequest = await submit("c3-approve-out", { proposedOutAt });
+        as(approver);
+        expect(await decideAttendanceCorrection({ requestId: outRequest, decision: "approve" }))
+          .toMatchObject({ ok: true, state: "disetujui" });
+        as(employee);
+        expect(await readReport()).toMatchObject([{
+          checkIn: { at: proposedInAt, source: "correction" },
+          checkOut: { at: proposedOutAt, source: "correction" },
+        }]);
+        expect(await arkaRow(db, employee, workDate)).toEqual(original);
+        expect(await penugasanSessionsOf(db, penugasanId)).toEqual(originalPenugasan);
+
+        as(approver);
+        at("2026-12-11T02:10:00.000Z");
+        const unassigned = await submit("c3-unassigned", { proposedInAt });
+        expect(await getAttendanceCorrectionDetail({ requestId: unassigned }))
+          .toMatchObject({ request: { assignedApproverId: null } });
+        expect(await decideAttendanceCorrection({ requestId: unassigned, decision: "approve" }))
+          .toMatchObject({ ok: false, code: "SELF_APPROVAL" });
+        expect(await reassignAttendanceCorrection({
+          requestId: unassigned, approverUserId: "c1-user-5", reason: "Penetapan approver",
+        })).toMatchObject({ ok: false, code: "FORBIDDEN" });
+
+        as("c1-user-6");
+        expect(await listAttendanceCorrections({ scope: "manage" }))
+          .toMatchObject({ rows: [{ id: unassigned, approverName: null }] });
+        expect(await reassignAttendanceCorrection({
+          requestId: unassigned, approverUserId: "c1-user-5", reason: "Penetapan approver",
+        })).toMatchObject({ ok: true, approverUserId: "c1-user-5" });
+
+        // A clock-in after submit changes the basis for approval but still permits rejection.
+        as(approver);
+        at("2026-12-11T02:20:00.000Z");
+        expect(await clockIn({ modeKerja: "wfh", catatan: "Clock setelah pengajuan" })).toMatchObject({ ok: true });
+        at("2026-12-11T14:00:00.000Z");
+        as("c1-user-5");
+        expect(await decideAttendanceCorrection({ requestId: unassigned, decision: "approve" }))
+          .toMatchObject({ ok: false, code: "STALE_BASE" });
+        expect(await decideAttendanceCorrection({
+          requestId: unassigned, decision: "reject", reason: "Jam masuk sudah tercatat",
+        })).toMatchObject({ ok: true, state: "ditolak" });
+      } finally {
+        await pool.end();
+      }
+    });
+  }, 120_000);
+});
 
 afterEach(() => {
   vi.useRealTimers();

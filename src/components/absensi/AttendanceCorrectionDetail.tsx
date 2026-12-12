@@ -322,7 +322,9 @@ export function AttendanceCorrectionDetail({
         <CardContent className="space-y-2 text-sm">
           <p className="text-muted-foreground">
             Pemohon: <span className="text-foreground">{req.requesterName}</span>
-            {req.approverName ? ` · Approver: ${req.approverName}` : ""}
+            {req.approverName
+              ? ` · Approver: ${req.approverName}`
+              : isPending && " · Perlu penetapan approver"}
           </p>
           <p className="text-muted-foreground">
             Diajukan {formatWib(req.createdAt)}

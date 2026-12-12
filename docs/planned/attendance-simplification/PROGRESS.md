@@ -106,3 +106,15 @@ Dilanjutkan dari `334cadb`. `ClockInOutCard.tsx` menampilkan sesi Penugasan dari
 
 - `npx vitest run src/__tests__/server/c2-clock-postgres.test.ts --no-file-parallelism` dengan `C1_PG_BIN` PostgreSQL 18, exit 0, 2/2 lulus. Fixture loopback menerapkan migrasi hingga `0093`. Absensi reguler 09.00–16.00 WIB dan sesi Penugasan 19.00–21.00 WIB tersimpan terpisah pada tanggal yang sama.
 - `npm run typecheck` dan `npx eslint src/components/absensi/ClockInOutCard.tsx src/__tests__/server/c2-clock-postgres.test.ts` masing-masing exit 0.
+
+### D-01 — Migrasi C1/C2 di Development
+
+Setelah dashboard dev gagal membaca `checkout_expected_at`, pemeriksaan read-only pada koneksi aplikasi menunjukkan ledger hanya sampai `0089`. Pada Neon Development `manajemen_surat_dev`, checksum `0084`–`0089` cocok. Migrasi `0090`–`0093` dan entri ledger diterapkan dalam satu transaksi lewat koneksi direct, exit 0. Verifikasi pasca-commit dan smoke read-only via koneksi aplikasi lulus, termasuk kolom checkout dan tabel sesi Penugasan. Uji browser masih terbuka.
+
+## C3 — Koreksi absensi reguler
+
+Dilanjutkan dari `bf420a1`. AF-09, AF-10, dan AF-20 diterapkan pada server action koreksi. Pengajuan dengan approver yang belum tersedia, tidak memenuhi syarat, atau sama dengan pemohon masuk antrean penetapan. Pengelola dapat menunjuk approver pengganti dan pemohon tidak dapat mengalihkan pengajuannya sendiri. Data dasar yang berubah memblokir persetujuan dan penolakan tetap dapat dilakukan. Rollout `attendance_correction` membatasi pengajuan baru. Pengajuan pending masih dapat diputuskan.
+
+- `npx vitest run src/__tests__/server/c2-clock-postgres.test.ts --no-file-parallelism` dengan `C1_PG_BIN` PostgreSQL 18, exit 0, 3/3 lulus. Fixture sintetis dengan migrasi hingga `0093` menguji pengajuan, keputusan, dan rekap efektif. Persetujuan paralel menulis satu event persetujuan. Koreksi jam masuk dan pulang tampil di rekap setelah disetujui, sementara catatan dan seluruh baris reguler asli beserta sesi Penugasan di tanggal yang sama tetap tersimpan.
+- `npx vitest run src/__tests__/server/phase3-correction-actions.test.ts src/__tests__/server/phase3-correction-lib.test.ts src/__tests__/server/phase3-correction-validator.test.ts`, exit 0, 40/40 lulus. `npm run typecheck` dan ESLint pada file TS/TSX yang diubah, exit 0.
+- Bukti PostgreSQL memakai action dan rekap server dengan identitas serta capability fixture. Uji browser dan aktivasi rollout di lingkungan bersama masih terbuka. C3 memakai skema yang sudah ada.
