@@ -105,11 +105,13 @@ function stateVariant(state: StateKey) {
 
 function formatWib(iso: string | null | undefined): string {
   if (!iso) return "—";
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "—";
   return new Intl.DateTimeFormat("id-ID", {
     timeZone: APP_TIME_ZONE,
     dateStyle: "medium",
     timeStyle: "short",
-  }).format(new Date(iso));
+  }).format(date);
 }
 
 function actionIcon(action: ActionKey) {
@@ -120,9 +122,9 @@ function actionIcon(action: ActionKey) {
   return <Clock className="h-3.5 w-3.5 text-muted-foreground" />;
 }
 
-function valueAt(values: Record<string, unknown> | null, key: string): string {
+function valueAt(values: Record<string, unknown> | null, key: string): string | null {
   const v = values?.[key];
-  return typeof v === "string" ? v : "—";
+  return typeof v === "string" ? v : null;
 }
 
 function approverLabel(

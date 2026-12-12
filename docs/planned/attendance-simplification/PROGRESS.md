@@ -118,3 +118,7 @@ Dilanjutkan dari `bf420a1`. AF-09, AF-10, dan AF-20 diterapkan pada server actio
 - `npx vitest run src/__tests__/server/c2-clock-postgres.test.ts --no-file-parallelism` dengan `C1_PG_BIN` PostgreSQL 18, exit 0, 3/3 lulus. Fixture sintetis dengan migrasi hingga `0093` menguji pengajuan, keputusan, dan rekap efektif. Persetujuan paralel menulis satu event persetujuan. Koreksi jam masuk dan pulang tampil di rekap setelah disetujui, sementara catatan dan seluruh baris reguler asli beserta sesi Penugasan di tanggal yang sama tetap tersimpan.
 - `npx vitest run src/__tests__/server/phase3-correction-actions.test.ts src/__tests__/server/phase3-correction-lib.test.ts src/__tests__/server/phase3-correction-validator.test.ts`, exit 0, 40/40 lulus. `npm run typecheck` dan ESLint pada file TS/TSX yang diubah, exit 0.
 - Bukti PostgreSQL memakai action dan rekap server dengan identitas serta capability fixture. Uji browser dan aktivasi rollout di lingkungan bersama masih terbuka. C3 memakai skema yang sudah ada.
+
+### C3 — Perbaikan timeline detail
+
+Uji manual di Development berhasil mengirim pengajuan dan memunculkan notifikasi, lalu menemukan `RangeError` pada detail. Timeline kini meneruskan nilai waktu kosong sebagai `null` dan menampilkan tanda pisah untuk waktu kosong atau tidak valid. `npx vitest run src/__tests__/lib/attendance-correction-detail.test.tsx` lulus 1/1, exit 0, untuk usulan satu sisi dan riwayat persetujuan dengan jam asli kosong. Browser belum diuji ulang.
