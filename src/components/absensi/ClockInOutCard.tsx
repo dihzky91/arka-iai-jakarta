@@ -21,8 +21,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   clockIn,
+  clockInPenugasan,
   clockOut,
+  clockOutPenugasan,
   getTodayClockStatus,
+  type PenugasanSessionStatus,
   type TodayClockStatus,
 } from "@/server/actions/absensi-clock";
 import { haversineDistanceMeters } from "@/lib/absensi-utils";
@@ -92,6 +95,7 @@ export function ClockInOutCard({
   const nowText = now === null ? "" : formatNowWib(new Date(now));
   const [modeKerja, setModeKerja] = useState<ModeKerja>("wfo");
   const [catatan, setCatatan] = useState("");
+  const [catatanPenugasan, setCatatanPenugasan] = useState("");
   const [penugasanId, setPenugasanId] = useState<string>("");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
@@ -284,6 +288,49 @@ export function ClockInOutCard({
   const visibleModeOptions = MODE_OPTIONS.filter((opt) =>
     allowedModes.includes(opt.value),
   );
+  const penugasanSessions = managed?.penugasanSessions ?? [];
+  const canStartPenugasan = penugasanSessions.some((session) => session.canClockIn);
+  const clockBusy = submitting || locating || success !== null;
+
+  const handlePenugasanClock = async (session: PenugasanSessionStatus) => {
+    const isClockOut = session.canClockOut;
+    if (submittingRef.current || clockBusy || (!isClockOut && !session.canClockIn)) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    const actionLabel = isClockOut ? "Clock Out Penugasan" : "Clock In Penugasan";
+    try {
+      let currentCoords = coords;
+      const sessionMode = isClockOut ? session.modeKerja : modeKerja;
+      if (!currentCoords && sessionMode === "wfo" && (requireWfoGps || isClockOut)) {
+        currentCoords = await requestLocation();
+      }
+      const input = {
+        penugasanId: session.penugasan.id,
+        latitude: currentCoords?.lat ?? null,
+        longitude: currentCoords?.lng ?? null,
+        catatan: catatanPenugasan.trim() || undefined,
+      };
+      const result = isClockOut
+        ? await clockOutPenugasan(input)
+        : await clockInPenugasan({ ...input, modeKerja });
+      if (!result.ok) {
+        toast.error(result.error);
+        await refreshStatus();
+        return;
+      }
+
+      showSuccess(isClockOut ? "out" : "in");
+      toast.success(`${actionLabel} berhasil.`);
+      setCatatanPenugasan("");
+      await refreshStatus();
+      onSuccess?.();
+    } catch {
+      toast.error(`Gagal melakukan ${actionLabel}.`);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
 
   const handleClockIn = async () => {
     if (submittingRef.current || locating || success) return;
@@ -621,6 +668,83 @@ export function ClockInOutCard({
             </div>
             <p className="text-center text-xs text-muted-foreground">Durasi tercatat termasuk waktu istirahat.</p>
           </div>
+        )}
+        {penugasanSessions.length > 0 && (
+          <section aria-label="Sesi Penugasan" className="space-y-3 rounded-xl border p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Sesi Penugasan</h3>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="min-h-11"
+                disabled={clockBusy}
+                onClick={() => void refreshStatus()}
+              >
+                <RefreshCw className="size-4" />
+                Perbarui status
+              </Button>
+            </div>
+            {canStartPenugasan && (
+              <Select value={modeKerja} onValueChange={(value: ModeKerja) => setModeKerja(value)} disabled={clockBusy}>
+                <SelectTrigger aria-label="Mode kerja Penugasan" className="min-h-11 w-full">
+                  <SelectValue placeholder="Mode kerja Penugasan" />
+                </SelectTrigger>
+                <SelectContent>
+                  {visibleModeOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {(canStartPenugasan || penugasanSessions.some((session) => session.canClockOut)) && (
+              <Input
+                aria-label="Catatan Penugasan"
+                placeholder={canStartPenugasan && modeKerja !== "wfo"
+                  ? `Catatan wajib (${modeKerja === "wfh" ? "aktivitas WFH" : "lokasi dinas luar"})...`
+                  : "Catatan Penugasan (opsional)"}
+                value={catatanPenugasan}
+                onChange={(event) => setCatatanPenugasan(event.target.value)}
+                maxLength={300}
+                disabled={clockBusy}
+              />
+            )}
+            {gpsError && hasClockedOut && <p role="status" className="text-xs text-destructive">{gpsError}</p>}
+            {penugasanSessions.map((session) => {
+              const { penugasan } = session;
+              const actionLabel = session.canClockOut ? "Clock Out Penugasan" : "Clock In Penugasan";
+              return (
+                <div key={penugasan.id} className="space-y-2 rounded-lg bg-muted/20 p-3">
+                  <div>
+                    <p className="break-words text-sm font-medium">{penugasan.judulKegiatan}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {penugasan.tanggal} · {penugasan.jamMulai}–{penugasan.jamSelesai} WIB
+                    </p>
+                  </div>
+                  {session.jamMasuk && (
+                    <p className="text-xs tabular-nums">
+                      Masuk {formatJakartaTime(session.jamMasuk)} WIB
+                      {session.jamPulang && ` · Pulang ${formatJakartaTime(session.jamPulang)} WIB`}
+                    </p>
+                  )}
+                  {session.canClockIn || session.canClockOut ? (
+                    <Button
+                      type="button"
+                      variant={session.canClockOut ? "default" : "outline"}
+                      className="min-h-11 w-full"
+                      disabled={clockBusy}
+                      onClick={() => void handlePenugasanClock(session)}
+                      aria-label={`${actionLabel} ${penugasan.judulKegiatan}`}
+                    >
+                      {actionLabel}
+                    </Button>
+                  ) : !session.jamPulang && session.blockReason && (
+                    <p className="text-xs text-muted-foreground">{session.blockReason}</p>
+                  )}
+                </div>
+              );
+            })}
+          </section>
         )}
       </CardContent>
       {success && (

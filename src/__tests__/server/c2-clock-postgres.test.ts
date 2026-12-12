@@ -440,6 +440,45 @@ describe.skipIf(!hasFixture)("C2 clock on fixed schedule and Penugasan (PostgreS
           expect(sepRow?.absensi?.jamMasuk?.toISOString()).toBe("2026-12-11T11:30:00.000Z");
           expect(sepRow?.absensi?.jamPulang?.toISOString()).toBe("2026-12-12T01:30:00.000Z");
 
+          // Alur kartu: shift reguler selesai, lalu Penugasan masuk dan pulang di hari yang sama.
+          await insertPenugasan(db, {
+            id: "c2-sep-same-day", userId: "c1-user-5", tanggal: "2026-12-11",
+            jamMulai: "19:00", jamSelesai: "21:00",
+          });
+          as("c1-user-5");
+          at("2026-12-11T02:00:00.000Z"); // 09:00 WIB
+          expect(await clockIn({ modeKerja: "wfh", catatan: "Shift reguler" })).toMatchObject({ ok: true });
+          at("2026-12-11T09:00:00.000Z"); // 16:00 WIB
+          expect(await clockOut({})).toMatchObject({ ok: true });
+          const regularBefore = await arkaRow(db, "c1-user-5", "2026-12-11");
+          expect(regularBefore).toMatchObject({
+            penugasanId: null,
+            jamMasuk: new Date("2026-12-11T02:00:00.000Z"),
+            jamPulang: new Date("2026-12-11T09:00:00.000Z"),
+          });
+
+          at("2026-12-11T12:00:00.000Z"); // 19:00 WIB
+          const readSession = async () => {
+            const status = await getTodayClockStatus();
+            return status?.managed?.penugasanSessions.find(({ penugasan }) => penugasan.id === "c2-sep-same-day");
+          };
+          expect(await readSession()).toMatchObject({ canClockIn: true, canClockOut: false });
+          expect(await clockInPenugasan({
+            penugasanId: "c2-sep-same-day", modeKerja: "wfh", catatan: "Sesi malam",
+          })).toMatchObject({ ok: true });
+          expect(await readSession()).toMatchObject({ canClockIn: false, canClockOut: true });
+
+          at("2026-12-11T14:00:00.000Z"); // 21:00 WIB
+          expect(await clockOutPenugasan({ penugasanId: "c2-sep-same-day" })).toMatchObject({ ok: true });
+          expect(await readSession()).toMatchObject({ canClockIn: false, canClockOut: false });
+          expect(await arkaRow(db, "c1-user-5", "2026-12-11")).toEqual(regularBefore);
+          expect(await penugasanSessionsOf(db, "c2-sep-same-day")).toMatchObject([{
+            userId: "c1-user-5",
+            workDate: "2026-12-11",
+            jamMasuk: new Date("2026-12-11T12:00:00.000Z"),
+            jamPulang: new Date("2026-12-11T14:00:00.000Z"),
+          }]);
+
           // ── Guard: Penugasan dibatalkan dan milik orang lain ──
           await insertPenugasan(db, {
             id: "c2-sep-cancel", userId: "c1-user-4", tanggal: "2026-12-11",
