@@ -82,6 +82,10 @@ type PaymentInput = {
   proofId?: string;
   overrideReason?: string;
   fullBatch?: boolean;
+  onBecamePaid?: (
+    tx: DBTransaction,
+    info: { paymentId: string; documentNumber: string },
+  ) => Promise<void>;
 };
 
 export async function saveHonorariumPayment(input: PaymentInput) {
@@ -263,6 +267,12 @@ export async function saveHonorariumPayment(input: PaymentInput) {
           paymentAmount: totalPaid / paymentScale,
         },
       });
+      if (input.onBecamePaid) {
+        await input.onBecamePaid(tx, {
+          paymentId,
+          documentNumber: batch.documentNumber,
+        });
+      }
     }
 
     return {

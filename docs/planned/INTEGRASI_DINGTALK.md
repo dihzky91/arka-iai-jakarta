@@ -3,6 +3,8 @@
 > **Arsip.** Integrasi DingTalk telah dihentikan. Login, absensi, dan cuti menggunakan fitur ARKA.
 
 ## Status
+
+**Arsip historis.** Pemilik ARKA mengonfirmasi bahwa integrasi DingTalk telah dihentikan dan absensi ARKA beroperasi mandiri. Rencana aktif tersedia di [Fase 0 Notifikasi dan Absensi](attendance-notifications/README.md).
 Draft perencanaan
 
 Checkpoint terakhir: 3 Mei 2026 (Asia/Jakarta) — Dokumentasi awal dibuat.

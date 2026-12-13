@@ -138,8 +138,8 @@ export default function RootLayout({
           storageKey="arka-color-theme"
           disableTransitionOnChange={false}
         >
-          {children}
           <PwaInstallPrompt />
+          {children}
         </ThemeProvider>
         <Toaster richColors position="top-right" />
       </body>

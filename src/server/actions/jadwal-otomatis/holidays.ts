@@ -13,6 +13,8 @@ import {
 } from "@/server/db/schema";
 import { requirePermission, requireSession } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
+import { recordHolidaySourceHistory } from "@/server/lib/attendance-holidays";
+import { markAttendanceReminderScopeDirty } from "@/server/lib/attendance-reminders";
 import { expandIsoDateRange } from "@/lib/jadwal-otomatis/scheduleSimulator";
 import { regenerateScheduleForKelas } from "./kelasOtomatis";
 
@@ -82,55 +84,82 @@ export async function createGlobalHoliday(input: unknown) {
     }
   }
 
-  const existingRows = await db
-    .select({ id: nationalHolidays.id, date: nationalHolidays.date })
-    .from(nationalHolidays)
-    .where(inArray(nationalHolidays.date, dates));
-  const existingMap = new Map(existingRows.map((r) => [r.date, r.id]));
+  const { addedCount, updatedCount } = await db.transaction(async (tx) => {
+    const existingRows = await tx
+      .select({ id: nationalHolidays.id, date: nationalHolidays.date })
+      .from(nationalHolidays)
+      .where(inArray(nationalHolidays.date, dates));
+    const existingMap = new Map(existingRows.map((r) => [r.date, r.id]));
 
-  let addedCount = 0;
-  let updatedCount = 0;
-  const toInsert: Array<{ id: string; date: string; name: string; year: number }> = [];
+    let added = 0;
+    let updated = 0;
+    const toInsert: Array<{ id: string; date: string; name: string; year: number }> = [];
 
-  for (const dateStr of dates) {
-    const year = Number.parseInt(dateStr.slice(0, 4), 10);
-    const existingId = existingMap.get(dateStr);
-    if (existingId) {
-      await db
-        .update(nationalHolidays)
-        .set({ name: parsed.data.name, year })
-        .where(eq(nationalHolidays.id, existingId));
-      updatedCount++;
-    } else {
-      toInsert.push({
-        id: nanoid(),
-        date: dateStr,
-        name: parsed.data.name,
-        year,
-      });
-      addedCount++;
+    for (const dateStr of dates) {
+      const year = Number.parseInt(dateStr.slice(0, 4), 10);
+      const existingId = existingMap.get(dateStr);
+      if (existingId) {
+        await tx
+          .update(nationalHolidays)
+          .set({ name: parsed.data.name, year })
+          .where(eq(nationalHolidays.id, existingId));
+        updated++;
+      } else {
+        toInsert.push({
+          id: nanoid(),
+          date: dateStr,
+          name: parsed.data.name,
+          year,
+        });
+        added++;
+      }
     }
-  }
 
-  if (toInsert.length > 0) {
-    await db.insert(nationalHolidays).values(toInsert).onConflictDoNothing();
-  }
+    if (toInsert.length > 0) {
+      await tx.insert(nationalHolidays).values(toInsert).onConflictDoNothing();
+    }
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: dates.length > 1 ? "CREATE_GLOBAL_HOLIDAY_RANGE" : "CREATE_GLOBAL_HOLIDAY",
-    entitasType: "national_holiday",
-    entitasId: toInsert[0]?.id ?? existingRows[0]?.id ?? "bulk",
-    detail: {
-      startDate: parsed.data.date,
-      endDate: parsed.data.endDate ?? parsed.data.date,
-      name: parsed.data.name,
-      addedCount,
-      updatedCount,
-    },
+    await recordHolidaySourceHistory(
+      dates.map((workDate) => ({
+        source: "national_holiday" as const,
+        workDate,
+        operation: "upsert" as const,
+        label: parsed.data.name,
+        changedBy: session.user.id,
+      })),
+      tx,
+    );
+
+    // F4.1-REV-04: libur bersama memengaruhi eligibility reminder; tandai
+    // tanggal terdampak dalam transaksi yang sama.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: dates,
+      reason: "shared_holiday_upserted",
+    });
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: dates.length > 1 ? "CREATE_GLOBAL_HOLIDAY_RANGE" : "CREATE_GLOBAL_HOLIDAY",
+        entitasType: "national_holiday",
+        entitasId: toInsert[0]?.id ?? existingRows[0]?.id ?? "bulk",
+        detail: {
+          startDate: parsed.data.date,
+          endDate: parsed.data.endDate ?? parsed.data.date,
+          name: parsed.data.name,
+          addedCount: added,
+          updatedCount: updated,
+        },
+      },
+      tx,
+    );
+
+    return { addedCount: added, updatedCount: updated };
   });
 
   revalidateHolidayPaths();
+  revalidatePath("/absensi");
+  revalidatePath("/absensi/kelola");
   return {
     ok: true as const,
     updated: dates.length === 1 && updatedCount === 1,
@@ -142,28 +171,58 @@ export async function createGlobalHoliday(input: unknown) {
 export async function deleteGlobalHoliday(id: string) {
   const session = await requirePermission("jadwalPelatihan", "manage");
 
-  const deleted = await db
-    .delete(nationalHolidays)
-    .where(eq(nationalHolidays.id, id))
-    .returning({
-      id: nationalHolidays.id,
-      date: nationalHolidays.date,
-      name: nationalHolidays.name,
+  const deletedRow = await db.transaction(async (tx) => {
+    const deleted = await tx
+      .delete(nationalHolidays)
+      .where(eq(nationalHolidays.id, id))
+      .returning({
+        id: nationalHolidays.id,
+        date: nationalHolidays.date,
+        name: nationalHolidays.name,
+      });
+
+    if (deleted.length === 0) return null;
+
+    await recordHolidaySourceHistory(
+      [
+        {
+          source: "national_holiday",
+          workDate: deleted[0]!.date,
+          operation: "delete",
+          label: deleted[0]!.name,
+          changedBy: session.user.id,
+        },
+      ],
+      tx,
+    );
+
+    // F4.1-REV-04: tanggal yang kembali menjadi hari kerja perlu dibangun ulang.
+    await markAttendanceReminderScopeDirty(tx, {
+      workDates: [deleted[0]!.date],
+      reason: "shared_holiday_deleted",
     });
 
-  if (deleted.length === 0) {
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "DELETE_GLOBAL_HOLIDAY",
+        entitasType: "national_holiday",
+        entitasId: id,
+        detail: { date: deleted[0]?.date, name: deleted[0]?.name },
+      },
+      tx,
+    );
+
+    return deleted[0]!;
+  });
+
+  if (!deletedRow) {
     return { ok: false as const, error: "Tanggal libur global tidak ditemukan." };
   }
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "DELETE_GLOBAL_HOLIDAY",
-    entitasType: "national_holiday",
-    entitasId: id,
-    detail: { date: deleted[0]?.date, name: deleted[0]?.name },
-  });
-
   revalidateHolidayPaths();
+  revalidatePath("/absensi");
+  revalidatePath("/absensi/kelola");
   return { ok: true as const };
 }
 
@@ -189,41 +248,66 @@ export async function importGlobalHolidaysFromExistingClasses() {
     };
   }
 
-  const existingGlobals = await db
-    .select({ date: nationalHolidays.date })
-    .from(nationalHolidays);
-  const existingSet = new Set(existingGlobals.map((g) => g.date));
+  const importedCount = await db.transaction(async (tx) => {
+    const existingGlobals = await tx
+      .select({ date: nationalHolidays.date })
+      .from(nationalHolidays);
+    const existingSet = new Set(existingGlobals.map((g) => g.date));
 
-  const toInsert: Array<{ id: string; date: string; name: string; year: number }> = [];
-  const seen = new Set<string>();
+    const toInsert: Array<{ id: string; date: string; name: string; year: number }> = [];
+    const seen = new Set<string>();
 
-  for (const item of classExclusions) {
-    if (existingSet.has(item.date) || seen.has(item.date)) continue;
-    const year = Number.parseInt(item.date.slice(0, 4), 10);
-    if (Number.isNaN(year)) continue;
-    seen.add(item.date);
-    toInsert.push({
-      id: nanoid(),
-      date: item.date,
-      name: item.reason?.trim() || "Libur Nasional / Eksklusi",
-      year,
-    });
-  }
+    for (const item of classExclusions) {
+      if (existingSet.has(item.date) || seen.has(item.date)) continue;
+      const year = Number.parseInt(item.date.slice(0, 4), 10);
+      if (Number.isNaN(year)) continue;
+      seen.add(item.date);
+      toInsert.push({
+        id: nanoid(),
+        date: item.date,
+        name: item.reason?.trim() || "Libur Nasional / Eksklusi",
+        year,
+      });
+    }
 
-  if (toInsert.length > 0) {
-    await db.insert(nationalHolidays).values(toInsert).onConflictDoNothing();
-  }
+    if (toInsert.length > 0) {
+      await tx.insert(nationalHolidays).values(toInsert).onConflictDoNothing();
+      await recordHolidaySourceHistory(
+        toInsert.map((item) => ({
+          source: "national_holiday" as const,
+          workDate: item.date,
+          operation: "upsert" as const,
+          label: item.name,
+          changedBy: session.user.id,
+        })),
+        tx,
+      );
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "IMPORT_GLOBAL_HOLIDAYS_FROM_CLASSES",
-    entitasType: "national_holiday",
-    entitasId: "bulk",
-    detail: { importedCount: toInsert.length },
+      // F4.1-REV-04: tandai seluruh tanggal impor untuk rebuild reminder.
+      await markAttendanceReminderScopeDirty(tx, {
+        workDates: toInsert.map((item) => item.date),
+        reason: "shared_holiday_imported",
+      });
+    }
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "IMPORT_GLOBAL_HOLIDAYS_FROM_CLASSES",
+        entitasType: "national_holiday",
+        entitasId: "bulk",
+        detail: { importedCount: toInsert.length },
+      },
+      tx,
+    );
+
+    return toInsert.length;
   });
 
   revalidateHolidayPaths();
-  return { ok: true as const, importedCount: toInsert.length };
+  revalidatePath("/absensi");
+  revalidatePath("/absensi/kelola");
+  return { ok: true as const, importedCount };
 }
 
 /**

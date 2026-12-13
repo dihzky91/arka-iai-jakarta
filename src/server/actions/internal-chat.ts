@@ -13,7 +13,11 @@ import {
   users,
 } from "@/server/db/schema";
 import { requireSession } from "@/server/actions/auth";
-import { createNotification } from "@/server/lib/notifications";
+import {
+  buildNotificationEventKey,
+  emitNotification,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import { getStorageProvider } from "@/lib/storage";
 import { sanitizeFileName } from "@/lib/storage/utils";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
@@ -304,47 +308,62 @@ export async function sendChatMessage(
     };
   }
 
-  const [created] = await db
-    .insert(internalChatMessages)
-    .values({
-      senderId: session.user.id,
-      receiverId,
-      body,
-      attachmentUrl: attachmentUrl || null,
-      attachmentName: attachmentName || null,
-      attachmentType: attachmentType || null,
-      replyToId: replyToId || null,
-      replyToPreview: replyToPreview || null,
-      reactions: {},
-      isRead: false,
-    })
-    .returning();
+  const created = await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(internalChatMessages)
+      .values({
+        senderId: session.user.id,
+        receiverId,
+        body,
+        attachmentUrl: attachmentUrl || null,
+        attachmentName: attachmentName || null,
+        attachmentType: attachmentType || null,
+        replyToId: replyToId || null,
+        replyToPreview: replyToPreview || null,
+        reactions: {},
+        isRead: false,
+      })
+      .returning();
+
+    if (!inserted) {
+      return null;
+    }
+
+    const [senderRow] = await tx
+      .select({ namaLengkap: users.namaLengkap })
+      .from(users)
+      .where(eq(users.id, session.user.id))
+      .limit(1);
+
+    const previewText =
+      body.length > 0
+        ? body.length > 80
+          ? `${body.slice(0, 80)}…`
+          : body
+        : `📎 ${attachmentName ?? "Mengirim lampiran"}`;
+
+    await emitNotification(
+      {
+        userId: receiverId,
+        type: "system",
+        title: `Pesan Baru dari ${senderRow?.namaLengkap ?? "Rekan Kerja"}`,
+        message: previewText,
+        entitasType: "internal_chat",
+        entitasId: session.user.id,
+        eventKey: buildNotificationEventKey("internal-chat", inserted.id),
+        legacyAlwaysInApp: true,
+      },
+      tx,
+    );
+
+    return inserted;
+  });
 
   if (!created) {
     return { ok: false as const, error: "Gagal mengirim pesan." };
   }
 
-  const [senderRow] = await db
-    .select({ namaLengkap: users.namaLengkap })
-    .from(users)
-    .where(eq(users.id, session.user.id))
-    .limit(1);
-
-  const previewText =
-    body.length > 0
-      ? body.length > 80
-        ? `${body.slice(0, 80)}…`
-        : body
-      : `📎 ${attachmentName ?? "Mengirim lampiran"}`;
-
-  await createNotification({
-    userId: receiverId,
-    type: "system",
-    title: `Pesan Baru dari ${senderRow?.namaLengkap ?? "Rekan Kerja"}`,
-    message: previewText,
-    entitasType: "internal_chat",
-    entitasId: session.user.id,
-  });
+  revalidateNotificationPaths();
 
   return {
     ok: true as const,

@@ -4,6 +4,7 @@ import {
   timestamp,
   boolean,
   date,
+  time,
   integer,
   doublePrecision,
   numeric,
@@ -15,6 +16,7 @@ import {
   uniqueIndex,
   index,
   primaryKey,
+  check,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -27,7 +29,7 @@ export interface MateriItem {
   urutan: number;
 }
 
-// ─── ENUMS ───────────────────────────────────────────────────────────────────
+// â”€â”€â”€ ENUMS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const roleEnum = pgEnum("role", ["admin", "staff", "pejabat", "viewer"]);
 
@@ -159,7 +161,7 @@ export type TemplateFieldMap = Partial<
   Record<TemplateFieldKey, TemplateFieldPosition>
 >;
 
-// ─── DIVISI ──────────────────────────────────────────────────────────────────
+// â”€â”€â”€ DIVISI â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const divisi = pgTable("divisi", {
   id: serial("id").primaryKey(),
@@ -234,7 +236,7 @@ export const userCapabilityOverrides = pgTable(
   }),
 );
 
-// ─── DASHBOARD PREFERENCES ───────────────────────────────────────────────────
+// â”€â”€â”€ DASHBOARD PREFERENCES â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const userDashboardPreferences = pgTable(
   "user_dashboard_preferences",
@@ -255,14 +257,14 @@ export const userDashboardPreferences = pgTable(
   }),
 );
 
-// ─── USERS (akun login + data dasar pegawai) ─────────────────────────────────
+// â”€â”€â”€ USERS (akun login + data dasar pegawai) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const users = pgTable("users", {
   id: text("id").primaryKey(),
   // "name" di Better Auth di-mapping ke kolom ini via user.fields.name
   namaLengkap: varchar("nama_lengkap", { length: 200 }).notNull(),
   email: varchar("email", { length: 150 }).unique().notNull(),
-  // Wajib ada untuk Better Auth — kita tidak pakai verifikasi email, default true
+  // Wajib ada untuk Better Auth â€” kita tidak pakai verifikasi email, default true
   emailVerified: boolean("email_verified").notNull().default(false),
   emailPribadi: varchar("email_pribadi", { length: 150 }),
   noHp: varchar("no_hp", { length: 20 }),
@@ -284,9 +286,9 @@ export const users = pgTable("users", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// ─── BETTER AUTH tables (sessions, accounts, verification) ───────────────────
+// â”€â”€â”€ BETTER AUTH tables (sessions, accounts, verification) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Better Auth menyimpan credentials/session di tabel terpisah dari `users`.
-// Tabel `users` di atas adalah data domain (pegawai) — di-link via userId.
+// Tabel `users` di atas adalah data domain (pegawai) â€” di-link via userId.
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),
@@ -351,7 +353,7 @@ export const passkey = pgTable(
   }),
 );
 
-// ─── PEGAWAI DETAIL — Tab 1: Biodata ────────────────────────────────────────
+// â”€â”€â”€ PEGAWAI DETAIL â€” Tab 1: Biodata â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pegawaiBiodata = pgTable("pegawai_biodata", {
   id: serial("id").primaryKey(),
@@ -372,7 +374,7 @@ export const pegawaiBiodata = pgTable("pegawai_biodata", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// ─── PEGAWAI DETAIL — Tab 2: Kelengkapan Karyawan ───────────────────────────
+// â”€â”€â”€ PEGAWAI DETAIL â€” Tab 2: Kelengkapan Karyawan â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pegawaiKelengkapan = pgTable("pegawai_kelengkapan", {
   id: serial("id").primaryKey(),
@@ -389,7 +391,7 @@ export const pegawaiKelengkapan = pgTable("pegawai_kelengkapan", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// ─── PEGAWAI DETAIL — Tab 3: Data Keluarga ──────────────────────────────────
+// â”€â”€â”€ PEGAWAI DETAIL â€” Tab 3: Data Keluarga â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pegawaiKeluarga = pgTable("pegawai_keluarga", {
   id: serial("id").primaryKey(),
@@ -404,7 +406,7 @@ export const pegawaiKeluarga = pgTable("pegawai_keluarga", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-// ─── PEGAWAI DETAIL — Tab 4: Riwayat Pendidikan ─────────────────────────────
+// â”€â”€â”€ PEGAWAI DETAIL â€” Tab 4: Riwayat Pendidikan â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pegawaiPendidikan = pgTable("pegawai_pendidikan", {
   id: serial("id").primaryKey(),
@@ -420,7 +422,7 @@ export const pegawaiPendidikan = pgTable("pegawai_pendidikan", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-// ─── PEGAWAI DETAIL — Tab 5: Riwayat Pekerjaan ──────────────────────────────
+// â”€â”€â”€ PEGAWAI DETAIL â€” Tab 5: Riwayat Pekerjaan â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pegawaiRiwayatPekerjaan = pgTable("pegawai_riwayat_pekerjaan", {
   id: serial("id").primaryKey(),
@@ -435,7 +437,7 @@ export const pegawaiRiwayatPekerjaan = pgTable("pegawai_riwayat_pekerjaan", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-// ─── PEGAWAI DETAIL — Tab 6: Riwayat Kesehatan ──────────────────────────────
+// â”€â”€â”€ PEGAWAI DETAIL â€” Tab 6: Riwayat Kesehatan â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pegawaiKesehatan = pgTable("pegawai_kesehatan", {
   id: serial("id").primaryKey(),
@@ -452,7 +454,7 @@ export const pegawaiKesehatan = pgTable("pegawai_kesehatan", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// ─── PEGAWAI DETAIL — Tab 7: Pernyataan Integritas ──────────────────────────
+// â”€â”€â”€ PEGAWAI DETAIL â€” Tab 7: Pernyataan Integritas â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pegawaiPernyataanIntegritas = pgTable(
   "pegawai_pernyataan_integritas",
@@ -470,7 +472,7 @@ export const pegawaiPernyataanIntegritas = pgTable(
   },
 );
 
-// ─── PEJABAT PENANDATANGAN ───────────────────────────────────────────────────
+// â”€â”€â”€ PEJABAT PENANDATANGAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pejabatPenandatangan = pgTable("pejabat_penandatangan", {
   id: serial("id").primaryKey(),
@@ -482,8 +484,8 @@ export const pejabatPenandatangan = pgTable("pejabat_penandatangan", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-// ─── KODE JENIS SURAT ─────────────────────────────────────────────────────────
-// Master data: mapping jenis_surat (enum) → kode singkat (DE, K, P, dll)
+// â”€â”€â”€ KODE JENIS SURAT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// Master data: mapping jenis_surat (enum) â†’ kode singkat (DE, K, P, dll)
 // Admin bisa CRUD; perubahan hanya berlaku untuk nomor surat baru.
 
 export const kodeJenisSurat = pgTable("kode_jenis_surat", {
@@ -494,8 +496,8 @@ export const kodeJenisSurat = pgTable("kode_jenis_surat", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// ─── NOMOR SURAT COUNTER ─────────────────────────────────────────────────────
-// UNIQUE constraint (tahun, bulan) — unified counter per bulan, atomic increment
+// â”€â”€â”€ NOMOR SURAT COUNTER â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// UNIQUE constraint (tahun, bulan) â€” unified counter per bulan, atomic increment
 
 export const nomorSuratCounter = pgTable(
   "nomor_surat_counter",
@@ -514,7 +516,7 @@ export const nomorSuratCounter = pgTable(
   }),
 );
 
-// ─── SURAT KELUAR ────────────────────────────────────────────────────────────
+// â”€â”€â”€ SURAT KELUAR â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const suratKeluar = pgTable("surat_keluar", {
   id: text("id").primaryKey(),
@@ -551,7 +553,7 @@ export const suratKeluar = pgTable("surat_keluar", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// ─── SURAT MASUK ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ SURAT MASUK â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const suratMasuk = pgTable("surat_masuk", {
   id: text("id").primaryKey(),
@@ -572,7 +574,7 @@ export const suratMasuk = pgTable("surat_masuk", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// ─── DISPOSISI ───────────────────────────────────────────────────────────────
+// â”€â”€â”€ DISPOSISI â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const disposisi = pgTable("disposisi", {
   id: text("id").primaryKey(),
@@ -596,7 +598,7 @@ export const disposisi = pgTable("disposisi", {
   parentDisposisiId: text("parent_disposisi_id"),
 });
 
-// ─── AUDIT LOG ───────────────────────────────────────────────────────────────
+// â”€â”€â”€ AUDIT LOG â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const auditLog = pgTable("audit_log", {
   id: serial("id").primaryKey(),
@@ -609,12 +611,12 @@ export const auditLog = pgTable("audit_log", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
-// ─── EMAIL PROVIDER ────────────────────────────────────────────────────────────
+// â”€â”€â”€ EMAIL PROVIDER â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const emailProviderEnum = pgEnum("email_provider", ["mailjet", "brevo"]);
 
-// ─── SYSTEM SETTINGS ─────────────────────────────────────────────────────────
-// Singleton row — aplikasi hanya punya satu baris konfigurasi identitas sistem.
+// â”€â”€â”€ SYSTEM SETTINGS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// Singleton row â€” aplikasi hanya punya satu baris konfigurasi identitas sistem.
 
 export const systemSettings = pgTable("system_settings", {
   id: serial("id").primaryKey(),
@@ -650,7 +652,7 @@ export const systemSettings = pgTable("system_settings", {
   updatedBy: text("updated_by").references(() => users.id),
 });
 
-// ─── NOTIFICATIONS ─────────────────────────────────────────────────────────────
+// â”€â”€â”€ NOTIFICATIONS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const notificationTypeEnum = pgEnum("notification_type", [
   "disposisi_baru",
@@ -665,26 +667,184 @@ export const notificationTypeEnum = pgEnum("notification_type", [
   "honorarium_status",
   "cuti_approval",
   "cuti_status",
+  "absensi_correction_requested",
+  "absensi_correction_status",
+  "absensi_reminder",
   "system",
 ]);
 
-export const notifications = pgTable("notifications", {
-  id: text("id").primaryKey(),
+export const notificationEvents = pgTable(
+  "notification_events",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    eventKey: text("event_key").notNull(),
+    type: notificationTypeEnum("type").notNull(),
+    entityType: varchar("entity_type", { length: 50 }),
+    entityId: varchar("entity_id", { length: 100 }),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    emailState: varchar("email_state", { length: 20 }),
+    emailClaimedAt: timestamp("email_claimed_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("notification_events_user_event_key_uidx").on(t.userId, t.eventKey),
+    index("notification_events_user_created_idx").on(t.userId, t.createdAt),
+  ],
+);
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .references(() => users.id)
+      .notNull(),
+    type: notificationTypeEnum("type").notNull(),
+    title: varchar("title", { length: 200 }).notNull(),
+    message: text("message").notNull(),
+    entitasType: varchar("entitas_type", { length: 50 }),
+    entitasId: varchar("entitas_id", { length: 100 }),
+    eventId: text("event_id").references(() => notificationEvents.id, {
+      onDelete: "set null",
+    }),
+    isRead: boolean("is_read").default(false).notNull(),
+    isEmailSent: boolean("is_email_sent").default(false).notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    readAt: timestamp("read_at"),
+  },
+  (t) => [
+    uniqueIndex("notifications_event_id_uidx")
+      .on(t.eventId)
+      .where(sql`${t.eventId} IS NOT NULL`),
+  ],
+);
+
+export const notificationPushSettings = pgTable("notification_push_settings", {
   userId: text("user_id")
-    .references(() => users.id)
-    .notNull(),
-  type: notificationTypeEnum("type").notNull(),
-  title: varchar("title", { length: 200 }).notNull(),
-  message: text("message").notNull(),
-  entitasType: varchar("entitas_type", { length: 50 }),
-  entitasId: varchar("entitas_id", { length: 100 }),
-  isRead: boolean("is_read").default(false).notNull(),
-  isEmailSent: boolean("is_email_sent").default(false).notNull(),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  readAt: timestamp("read_at"),
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").default(false).notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
-// ─── NOTIFICATION PREFERENCES ──────────────────────────────────────────────────
+export const notificationPushTypePreferences = pgTable(
+  "notification_push_type_preferences",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: notificationTypeEnum("type").notNull(),
+    enabled: boolean("enabled").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.type] })],
+);
+
+export const notificationPushSubscriptions = pgTable(
+  "notification_push_subscriptions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .references(() => users.id, { onDelete: "cascade" })
+      .notNull(),
+    sessionId: text("session_id").notNull(),
+    endpoint: text("endpoint"),
+    endpointHash: varchar("endpoint_hash", { length: 64 }).notNull(),
+    p256dh: text("p256dh"),
+    auth: text("auth"),
+    vapidKeyId: varchar("vapid_key_id", { length: 64 }).notNull(),
+    label: varchar("label", { length: 80 }).default("Perangkat ini").notNull(),
+    state: varchar("state", { length: 20 }).default("active").notNull(),
+    stateReason: varchar("state_reason", { length: 120 }),
+    registeredAt: timestamp("registered_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("notification_push_subscriptions_active_endpoint_hash_uidx")
+      .on(t.endpointHash)
+      .where(sql`${t.state} = 'active'`),
+    index("notification_push_subscriptions_active_user_idx")
+      .on(t.userId)
+      .where(sql`${t.state} = 'active'`),
+  ],
+);
+
+export const notificationPushDeliveries = pgTable(
+  "notification_push_deliveries",
+  {
+    id: text("id").primaryKey(),
+    eventId: text("event_id")
+      .references(() => notificationEvents.id, { onDelete: "cascade" })
+      .notNull(),
+    subscriptionId: text("subscription_id")
+      .references(() => notificationPushSubscriptions.id, { onDelete: "cascade" })
+      .notNull(),
+    state: varchar("state", { length: 24 }).default("pending").notNull(),
+    attemptCount: integer("attempt_count").default(0).notNull(),
+    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    claimToken: text("claim_token"),
+    lastErrorCode: varchar("last_error_code", { length: 64 }),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("notification_push_deliveries_event_sub_uidx").on(
+      t.eventId,
+      t.subscriptionId,
+    ),
+    index("notification_push_deliveries_due_queue_idx")
+      .on(t.nextAttemptAt, t.id)
+      .where(sql`${t.state} IN ('pending', 'retry')`),
+    index("notification_push_deliveries_lease_expiry_idx")
+      .on(t.leaseUntil, t.id)
+      .where(sql`${t.state} IN ('leased', 'sending')`),
+  ],
+);
+
+export const attendanceNotificationRollouts = pgTable(
+  "attendance_notification_rollouts",
+  {
+    feature: varchar("feature", { length: 64 }).primaryKey(),
+    mode: varchar("mode", { length: 16 }).default("off").notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedBy: text("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+  },
+);
+
+export const attendanceNotificationRolloutUsers = pgTable(
+  "attendance_notification_rollout_users",
+  {
+    feature: varchar("feature", { length: 64 })
+      .notNull()
+      .references(() => attendanceNotificationRollouts.feature, {
+        onDelete: "cascade",
+      }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.feature, t.userId] })],
+);
+
+// â”€â”€â”€ NOTIFICATION PREFERENCES â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Per-user toggle: untuk tiap tipe notifikasi, user bisa enable/disable in-app & email.
 
 export const notificationPreferences = pgTable("notification_preferences", {
@@ -724,6 +884,17 @@ export const notificationPreferences = pgTable("notification_preferences", {
     .notNull(),
   inAppCutiApproval: boolean("in_app_cuti_approval").default(true).notNull(),
   inAppCutiStatus: boolean("in_app_cuti_status").default(true).notNull(),
+  inAppAbsensiCorrectionRequested: boolean(
+    "in_app_absensi_correction_requested",
+  )
+    .default(true)
+    .notNull(),
+  inAppAbsensiCorrectionStatus: boolean("in_app_absensi_correction_status")
+    .default(true)
+    .notNull(),
+  inAppAbsensiReminder: boolean("in_app_absensi_reminder")
+    .default(true)
+    .notNull(),
   inAppSystem: boolean("in_app_system").default(true).notNull(),
   // Email notification toggles
   emailDisposisiBaru: boolean("email_disposisi_baru").default(true).notNull(),
@@ -763,7 +934,7 @@ export const notificationPreferences = pgTable("notification_preferences", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-// ─── CALENDAR EVENTS ───────────────────────────────────────────────────────────
+// â”€â”€â”€ CALENDAR EVENTS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const calendarEventTypeEnum = pgEnum("calendar_event_type", [
   "surat_deadline",
@@ -792,7 +963,7 @@ export const calendarEvents = pgTable("calendar_events", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-// ─── SERTIFIKAT & KEGIATAN ───────────────────────────────────────────────────
+// â”€â”€â”€ SERTIFIKAT & KEGIATAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const certificateTemplates = pgTable(
   "certificate_templates",
@@ -1358,9 +1529,9 @@ export const participantRevisions = pgTable(
   }),
 );
 
-// ─── JADWAL UJIAN ────────────────────────────────────────────────────────────
+// â”€â”€â”€ JADWAL UJIAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-// Nilai lookup (program, tipe, mode) dikelola admin dari UI — tidak pakai enum
+// Nilai lookup (program, tipe, mode) dikelola admin dari UI â€” tidak pakai enum
 export const jadwalUjianConfig = pgTable(
   "jadwal_ujian_config",
   {
@@ -1556,8 +1727,8 @@ export const announcementReads = pgTable(
   }),
 );
 
-// ─── USER INVITATIONS ────────────────────────────────────────────────────────
-// Fase 2 — Invitation lifecycle: invite → aktivasi → login.
+// â”€â”€â”€ USER INVITATIONS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// Fase 2 â€” Invitation lifecycle: invite â†’ aktivasi â†’ login.
 // Token dikirim via email, berlaku 24 jam. Setelah user set password, usedAt diisi.
 
 export const userInvitationStatusEnum = pgEnum("user_invitation_status", [
@@ -1599,7 +1770,7 @@ export const userInvitations = pgTable(
   }),
 );
 
-// ─── INVOICE ─────────────────────────────────────────────────────────────────
+// â”€â”€â”€ INVOICE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Nomor invoice = nomor surat (dialokasikan via allocateNomorSurat, kodeJenis dari kode_jenis_surat)
 
 export const statusInvoiceEnum = pgEnum("status_invoice", [
@@ -1640,7 +1811,7 @@ export const invoices = pgTable(
   ],
 );
 
-// ─── KUITANSI ──────────────────────────────────────────────────────────────────
+// â”€â”€â”€ KUITANSI â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Penomoran berdiri sendiri, terpisah dari sistem nomor surat.
 
 export const kuitansiCounter = pgTable(
@@ -1696,7 +1867,7 @@ export const kuitansi = pgTable(
   ],
 );
 
-// ─── TYPE EXPORTS ────────────────────────────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
@@ -1716,8 +1887,20 @@ export type KodeJenisSurat = typeof kodeJenisSurat.$inferSelect;
 export type NewKodeJenisSurat = typeof kodeJenisSurat.$inferInsert;
 export type AuditLog = typeof auditLog.$inferSelect;
 export type SystemSettings = typeof systemSettings.$inferSelect;
+export type NotificationEvent = typeof notificationEvents.$inferSelect;
+export type NewNotificationEvent = typeof notificationEvents.$inferInsert;
 export type Notification = typeof notifications.$inferSelect;
 export type NewNotification = typeof notifications.$inferInsert;
+export type NotificationPushSetting = typeof notificationPushSettings.$inferSelect;
+export type NotificationPushTypePreference =
+  typeof notificationPushTypePreferences.$inferSelect;
+export type NotificationPushSubscription =
+  typeof notificationPushSubscriptions.$inferSelect;
+export type NotificationPushDelivery = typeof notificationPushDeliveries.$inferSelect;
+export type AttendanceNotificationRollout =
+  typeof attendanceNotificationRollouts.$inferSelect;
+export type AttendanceNotificationRolloutUser =
+  typeof attendanceNotificationRolloutUsers.$inferSelect;
 export type CalendarEvent = typeof calendarEvents.$inferSelect;
 export type NewCalendarEvent = typeof calendarEvents.$inferInsert;
 export type NotificationPreferences =
@@ -1787,7 +1970,7 @@ export type NewAnnouncementRead = typeof announcementReads.$inferInsert;
 export type UserInvitation = typeof userInvitations.$inferSelect;
 export type NewUserInvitation = typeof userInvitations.$inferInsert;
 
-// ─── PENOMORAN SERTIFIKAT (Certificate Hub) ──────────────────────────────────
+// â”€â”€â”€ PENOMORAN SERTIFIKAT (Certificate Hub) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 // Sub-modul terpisah dari modul sertifikat kegiatan/event.
 // Fokus: penomoran batch formal (Brevet AB, Brevet C, BFA, dll.)
 // dengan sistem serial counter global yang berkesinambungan antar batch.
@@ -1812,7 +1995,7 @@ export const certificateClassTypes = pgTable("certificate_class_types", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-// Singleton config — hanya 1 baris: { key: 'last_serial_number', value: '0' }
+// Singleton config â€” hanya 1 baris: { key: 'last_serial_number', value: '0' }
 export const certificateSerialConfig = pgTable("certificate_serial_config", {
   key: text("key").primaryKey(),
   value: text("value").notNull(),
@@ -1887,7 +2070,7 @@ export const certificateItems = pgTable(
   ],
 );
 
-// ─── JADWAL OTOMATIS BREVET ──────────────────────────────────────────────────
+// â”€â”€â”€ JADWAL OTOMATIS BREVET â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 // Enum untuk status sesi kelas (Phase 3)
 export const classSessionStatusEnum = pgEnum("class_session_status", [
@@ -2093,7 +2276,7 @@ export const makeupSessions = pgTable(
   ],
 );
 
-// ─── INSTRUKTUR (Phase 2) ─────────────────────────────────────────────────────
+// â”€â”€â”€ INSTRUKTUR (Phase 2) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const instructors = pgTable("instructors", {
   id: text("id")
@@ -2534,7 +2717,7 @@ export const whatsappMessageLogs = pgTable(
   ],
 );
 
-// ─── TABEL PESERTA KELAS (Peserta & Nilai — Program Pelatihan) ──────────────
+// â”€â”€â”€ TABEL PESERTA KELAS (Peserta & Nilai â€” Program Pelatihan) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 // 1. Enrollment peserta per kelas pelatihan + cached status
 export const pesertaKelas = pgTable(
@@ -2680,7 +2863,7 @@ export const ujianSusulanPeserta = pgTable(
   ],
 );
 
-// ─── TYPE EXPORTS (Peserta & Nilai) ──────────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (Peserta & Nilai) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type PesertaKelas = typeof pesertaKelas.$inferSelect;
 export type NewPesertaKelas = typeof pesertaKelas.$inferInsert;
@@ -2693,7 +2876,7 @@ export type NewNilaiUjian = typeof nilaiUjian.$inferInsert;
 export type UjianSusulanPeserta = typeof ujianSusulanPeserta.$inferSelect;
 export type NewUjianSusulanPeserta = typeof ujianSusulanPeserta.$inferInsert;
 
-// ─── TYPE EXPORTS (Jadwal Otomatis Brevet) ────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (Jadwal Otomatis Brevet) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type Program = typeof programs.$inferSelect;
 export type NewProgram = typeof programs.$inferInsert;
@@ -2740,7 +2923,7 @@ export type NewWhatsappMessageTemplate = typeof whatsappMessageTemplates.$inferI
 export type WhatsappMessageLog = typeof whatsappMessageLogs.$inferSelect;
 export type NewWhatsappMessageLog = typeof whatsappMessageLogs.$inferInsert;
 
-// ─── DINGTALK INTEGRATION ────────────────────────────────────────────────────
+// â”€â”€â”€ DINGTALK INTEGRATION â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const statusAbsensiEnum = pgEnum("status_absensi", [
   "hadir",
@@ -2831,7 +3014,7 @@ export const absensiKaryawan = pgTable(
   "absensi_karyawan",
   {
     id: text("id").primaryKey(),
-    // nullable — null berarti user belum punya akun ARKA (hanya DingTalk)
+    // nullable â€” null berarti user belum punya akun ARKA (hanya DingTalk)
     userId: text("user_id").references(() => users.id, { onDelete: "set null" }),
     // diisi saat userId null (user DingTalk tanpa akun ARKA)
     dingtalkUserId: text("dingtalk_user_id"),
@@ -2851,10 +3034,23 @@ export const absensiKaryawan = pgTable(
     jarakPulangMeter: integer("jarak_pulang_meter"),
     dingtalkRecordId: text("dingtalk_record_id"),
     catatan: text("catatan"),
+    attendanceSnapshotId: text("attendance_snapshot_id").references(
+      (): AnyPgColumn => attendanceDaySnapshots.id,
+      { onDelete: "restrict" },
+    ),
+    // C2: referensi Penugasan untuk absensi di luar jadwal. Pembatalan atau
+    // penghapusan Penugasan tidak menghapus fakta absensi.
+    penugasanId: text("penugasan_id").references(
+      (): AnyPgColumn => pengajuanPenugasan.id,
+      { onDelete: "set null" },
+    ),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
   (t) => ({
+    idxPenugasanId: index("idx_absensi_penugasan_id")
+      .on(t.penugasanId)
+      .where(sql`penugasan_id IS NOT NULL`),
     // Partial unique index: untuk record yang ter-link ke ARKA user
     uniqArkaAbsensi: uniqueIndex("uniq_absensi_arka_user")
       .on(t.userId, t.tanggal, t.sumber)
@@ -2954,7 +3150,7 @@ export const dingtalkConfig = pgTable("dingtalk_config", {
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });
 
-// ─── KONFIGURASI ABSENSI MANDIRI (PWA GPS & SHIFT) ───────────────────────────
+// â”€â”€â”€ KONFIGURASI ABSENSI MANDIRI (PWA GPS & SHIFT) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const absensiConfig = pgTable("absensi_config", {
   id: serial("id").primaryKey(),
@@ -3003,7 +3199,640 @@ export const absensiLocations = pgTable("absensi_locations", {
     .notNull(),
 });
 
-// ─── PENGAJUAN LEMBUR (OVERTIME) ─────────────────────────────────────────────
+// â”€â”€â”€ ATTENDANCE MANAGEMENT (FASE 2 â€” SHIFT, GROUP, ROSTER, LIBUR, SNAPSHOT) â”€
+
+export type AttendanceMode = "wfo" | "wfh" | "dinas_luar";
+export type AttendanceScheduleType = "fixed" | "roster";
+export type AttendanceScheduleState =
+  | "scheduled"
+  | "off"
+  | "holiday"
+  | "unresolved_roster"
+  | "legacy";
+
+export interface AttendanceSnapshotLocation {
+  locationId: number;
+  label: string;
+  lat: number;
+  lng: number;
+  radiusMeter: number;
+}
+
+export interface AttendanceDaySnapshotPayload {
+  version: 1;
+  workDate: string;
+  state: AttendanceScheduleState;
+  groupId: string | null;
+  groupCode: string | null;
+  groupName: string | null;
+  scheduleType: AttendanceScheduleType | null;
+  shiftCode: string | null;
+  shiftName: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  endDayOffset: 0 | 1 | null;
+  lateToleranceMinutes: number;
+  allowedModes: AttendanceMode[];
+  requireWfoGps: boolean;
+  respectNationalHoliday: boolean;
+  respectCollectiveLeave: boolean;
+  locations: AttendanceSnapshotLocation[];
+  holidayLabel: string | null;
+  holidaySource:
+    | "national_holiday"
+    | "cuti_bersama"
+    | "group_off"
+    | "working_override"
+    | null;
+  freezeAt: string | null;
+}
+
+export const attendanceShifts = pgTable("attendance_shifts", {
+  id: text("id").primaryKey(),
+  code: varchar("code", { length: 64 }).notNull().unique(),
+  name: varchar("name", { length: 150 }).notNull(),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  createdBy: text("created_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const attendanceShiftVersions = pgTable(
+  "attendance_shift_versions",
+  {
+    id: text("id").primaryKey(),
+    shiftId: text("shift_id")
+      .notNull()
+      .references(() => attendanceShifts.id, { onDelete: "restrict" }),
+    version: integer("version").notNull(),
+    startTime: time("start_time").notNull(),
+    endTime: time("end_time").notNull(),
+    endDayOffset: integer("end_day_offset").notNull().default(0),
+    lateToleranceMinutes: integer("late_tolerance_minutes")
+      .notNull()
+      .default(0),
+    createdBy: text("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("attendance_shift_versions_shift_version_uidx").on(
+      t.shiftId,
+      t.version,
+    ),
+  ],
+);
+
+export const attendanceGroups = pgTable("attendance_groups", {
+  id: text("id").primaryKey(),
+  code: varchar("code", { length: 64 }).notNull().unique(),
+  name: varchar("name", { length: 150 }).notNull(),
+  archivedAt: timestamp("archived_at", { withTimezone: true }),
+  createdBy: text("created_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});
+
+export const attendanceGroupVersions = pgTable(
+  "attendance_group_versions",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => attendanceGroups.id, { onDelete: "restrict" }),
+    effectiveFrom: date("effective_from").notNull(),
+    state: varchar("state", { length: 16 }).notNull().default("draft"),
+    scheduleType: varchar("schedule_type", { length: 16 })
+      .notNull()
+      .default("fixed"),
+    allowedModes: jsonb("allowed_modes")
+      .$type<AttendanceMode[]>()
+      .notNull()
+      .default(["wfo", "wfh", "dinas_luar"]),
+    requireWfoGps: boolean("require_wfo_gps").notNull().default(true),
+    respectNationalHoliday: boolean("respect_national_holiday")
+      .notNull()
+      .default(true),
+    respectCollectiveLeave: boolean("respect_collective_leave")
+      .notNull()
+      .default(true),
+    correctionApproverUserId: text("correction_approver_user_id").references(
+      () => users.id,
+      { onDelete: "set null" },
+    ),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    createdBy: text("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    check(
+      "attendance_group_versions_state_chk",
+      sql`${t.state} IN ('draft', 'published', 'superseded')`,
+    ),
+    uniqueIndex("attendance_group_versions_published_group_date_uidx")
+      .on(t.groupId, t.effectiveFrom)
+      .where(sql`${t.state} = 'published'`),
+    index("attendance_group_versions_group_effective_idx").on(
+      t.groupId,
+      t.effectiveFrom,
+    ),
+  ],
+);
+
+export const attendanceGroupMemberships = pgTable(
+  "attendance_group_memberships",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => attendanceGroups.id, { onDelete: "restrict" }),
+    effectiveFrom: date("effective_from").notNull(),
+    effectiveTo: date("effective_to"),
+    createdBy: text("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("attendance_group_memberships_user_effective_idx").on(
+      t.userId,
+      t.effectiveFrom,
+    ),
+    index("attendance_group_memberships_group_idx").on(t.groupId),
+  ],
+);
+
+export const attendanceGroupLocations = pgTable(
+  "attendance_group_locations",
+  {
+    groupVersionId: text("group_version_id")
+      .notNull()
+      .references(() => attendanceGroupVersions.id, { onDelete: "cascade" }),
+    locationId: integer("location_id")
+      .notNull()
+      .references(() => absensiLocations.id, { onDelete: "restrict" }),
+    label: varchar("label", { length: 150 }).notNull(),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    radiusMeter: integer("radius_meter").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.groupVersionId, t.locationId] })],
+);
+
+export const attendanceFixedWeekdays = pgTable(
+  "attendance_fixed_weekdays",
+  {
+    groupVersionId: text("group_version_id")
+      .notNull()
+      .references(() => attendanceGroupVersions.id, { onDelete: "cascade" }),
+    isoWeekday: integer("iso_weekday").notNull(), // 1=Senin .. 7=Minggu
+    shiftVersionId: text("shift_version_id").references(
+      () => attendanceShiftVersions.id,
+      { onDelete: "restrict" },
+    ),
+  },
+  (t) => [primaryKey({ columns: [t.groupVersionId, t.isoWeekday] })],
+);
+
+export const attendanceRosterDays = pgTable(
+  "attendance_roster_days",
+  {
+    id: text("id").primaryKey(),
+    groupId: text("group_id")
+      .notNull()
+      .references(() => attendanceGroups.id, { onDelete: "restrict" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workDate: date("work_date").notNull(),
+    shiftVersionId: text("shift_version_id").references(
+      () => attendanceShiftVersions.id,
+      { onDelete: "restrict" },
+    ),
+    state: varchar("state", { length: 16 }).notNull().default("draft"),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    updatedBy: text("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("attendance_roster_days_published_uidx")
+      .on(t.groupId, t.userId, t.workDate)
+      .where(sql`${t.state} = 'published'`),
+    uniqueIndex("attendance_roster_days_draft_uidx")
+      .on(t.groupId, t.userId, t.workDate)
+      .where(sql`${t.state} = 'draft'`),
+    index("attendance_roster_days_group_date_user_idx").on(
+      t.groupId,
+      t.workDate,
+      t.userId,
+    ),
+  ],
+);
+
+export const attendanceGroupHolidays = pgTable(
+  "attendance_group_holidays",
+  {
+    groupId: text("group_id")
+      .notNull()
+      .references(() => attendanceGroups.id, { onDelete: "restrict" }),
+    workDate: date("work_date").notNull(),
+    kind: varchar("kind", { length: 24 }).notNull(), // 'off' | 'working_override'
+    label: varchar("label", { length: 200 }).notNull(),
+    updatedBy: text("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.groupId, t.workDate] })],
+);
+
+export const attendanceHolidaySourceHistory = pgTable(
+  "attendance_holiday_source_history",
+  {
+    id: text("id").primaryKey(),
+    source: varchar("source", { length: 24 }).notNull(), // 'national_holiday' | 'cuti_bersama'
+    workDate: date("work_date").notNull(),
+    operation: varchar("operation", { length: 16 }).notNull(), // 'upsert' | 'delete'
+    label: varchar("label", { length: 200 }),
+    changedBy: text("changed_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    changedAt: timestamp("changed_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("attendance_holiday_source_history_lookup_idx").on(
+      t.source,
+      t.workDate,
+      t.changedAt,
+      t.id,
+    ),
+  ],
+);
+
+export const attendanceScheduleOverrides = pgTable(
+  "attendance_schedule_overrides",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    workDate: date("work_date").notNull(),
+    kind: varchar("kind", { length: 4 }).$type<"work" | "off">().notNull(),
+    shiftVersionId: text("shift_version_id").references(
+      () => attendanceShiftVersions.id,
+      { onDelete: "restrict" },
+    ),
+    updatedBy: text("updated_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.workDate] }),
+    index("attendance_schedule_overrides_date_user_idx").on(t.workDate, t.userId),
+    check(
+      "attendance_schedule_overrides_kind_shift_check",
+      sql`(${t.kind} = 'work' AND ${t.shiftVersionId} IS NOT NULL) OR (${t.kind} = 'off' AND ${t.shiftVersionId} IS NULL)`,
+    ),
+  ],
+);
+
+export const attendanceDaySnapshots = pgTable(
+  "attendance_day_snapshots",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    workDate: date("work_date").notNull(),
+    groupMembershipId: text("group_membership_id").references(
+      () => attendanceGroupMemberships.id,
+      { onDelete: "restrict" },
+    ),
+    groupVersionId: text("group_version_id").references(
+      () => attendanceGroupVersions.id,
+      { onDelete: "restrict" },
+    ),
+    shiftVersionId: text("shift_version_id").references(
+      () => attendanceShiftVersions.id,
+      { onDelete: "restrict" },
+    ),
+    state: varchar("state", { length: 24 }).notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }),
+    endsAt: timestamp("ends_at", { withTimezone: true }),
+    snapshot: jsonb("snapshot").$type<AttendanceDaySnapshotPayload>().notNull(),
+    checkoutExpectedAt: timestamp("checkout_expected_at", { withTimezone: true }),
+    checkoutFinalizedAt: timestamp("checkout_finalized_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("attendance_day_snapshots_user_work_date_uidx").on(
+      t.userId,
+      t.workDate,
+    ),
+    check(
+      "attendance_day_snapshots_checkout_finalization_check",
+      sql`${t.checkoutExpectedAt} IS NULL OR ${t.checkoutFinalizedAt} IS NOT NULL`,
+    ),
+  ],
+);
+
+export type AttendanceShift = typeof attendanceShifts.$inferSelect;
+export type AttendanceShiftVersion = typeof attendanceShiftVersions.$inferSelect;
+export type AttendanceGroup = typeof attendanceGroups.$inferSelect;
+export type AttendanceGroupVersion = typeof attendanceGroupVersions.$inferSelect;
+export type AttendanceGroupMembership =
+  typeof attendanceGroupMemberships.$inferSelect;
+export type AttendanceGroupLocation =
+  typeof attendanceGroupLocations.$inferSelect;
+export type AttendanceFixedWeekday =
+  typeof attendanceFixedWeekdays.$inferSelect;
+export type AttendanceRosterDay = typeof attendanceRosterDays.$inferSelect;
+export type AttendanceGroupHoliday =
+  typeof attendanceGroupHolidays.$inferSelect;
+export type AttendanceHolidaySourceHistory =
+  typeof attendanceHolidaySourceHistory.$inferSelect;
+export type AttendanceDaySnapshot =
+  typeof attendanceDaySnapshots.$inferSelect;
+
+// ─── ATTENDANCE CORRECTION (F3) ──────────────────────────────────────────────
+
+export const attendanceCorrectionStatusEnum = pgEnum(
+  "attendance_correction_status",
+  ["diajukan", "disetujui", "ditolak", "dibatalkan"],
+);
+
+export const attendanceCorrectionActionEnum = pgEnum(
+  "attendance_correction_action",
+  ["submit", "approve", "reject", "cancel", "reassign"],
+);
+
+export const attendanceCorrectionSideEnum = pgEnum("attendance_correction_side", [
+  "in",
+  "out",
+]);
+
+export const attendanceCorrectionRequests = pgTable(
+  "attendance_correction_requests",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workDate: date("work_date").notNull(),
+    snapshotId: text("snapshot_id").references(() => attendanceDaySnapshots.id, {
+      onDelete: "restrict",
+    }),
+    assignedApproverId: text("assigned_approver_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    state: attendanceCorrectionStatusEnum("state").notNull().default("diajukan"),
+    clientRequestId: text("client_request_id").notNull(),
+    requestHash: text("request_hash").notNull(),
+    proposedInAt: timestamp("proposed_in_at", { withTimezone: true }),
+    proposedOutAt: timestamp("proposed_out_at", { withTimezone: true }),
+    baseValues: jsonb("base_values").$type<Record<string, unknown>>().notNull().default({}),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("attendance_correction_client_req_uidx").on(
+      t.userId,
+      t.clientRequestId,
+    ),
+    uniqueIndex("attendance_correction_pending_uidx")
+      .on(t.userId, t.workDate)
+      .where(sql`${t.state} = 'diajukan'`),
+    index("attendance_correction_queue_idx").on(
+      t.assignedApproverId,
+      t.state,
+      t.createdAt,
+      t.id,
+    ),
+    index("attendance_correction_history_idx").on(
+      t.userId,
+      t.workDate,
+      t.id,
+    ),
+    check(
+      "attendance_correction_proposal_chk",
+      sql`${t.proposedInAt} IS NOT NULL OR ${t.proposedOutAt} IS NOT NULL`,
+    ),
+    check(
+      "attendance_correction_reason_chk",
+      sql`char_length(btrim(${t.reason})) BETWEEN 3 AND 500`,
+    ),
+  ],
+);
+
+export const attendanceCorrectionEvents = pgTable(
+  "attendance_correction_events",
+  {
+    id: text("id").primaryKey(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => attendanceCorrectionRequests.id, { onDelete: "cascade" }),
+    actorId: text("actor_id").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    action: attendanceCorrectionActionEnum("action").notNull(),
+    oldState: attendanceCorrectionStatusEnum("old_state"),
+    newState: attendanceCorrectionStatusEnum("new_state"),
+    beforeValues: jsonb("before_values").$type<Record<string, unknown>>(),
+    afterValues: jsonb("after_values").$type<Record<string, unknown>>(),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("attendance_correction_events_idx").on(
+      t.requestId,
+      t.createdAt,
+      t.id,
+    ),
+  ],
+);
+
+export const attendanceCorrectionEffective = pgTable(
+  "attendance_correction_effective",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workDate: date("work_date").notNull(),
+    side: attendanceCorrectionSideEnum("side").notNull(),
+    correctedAt: timestamp("corrected_at", { withTimezone: true }).notNull(),
+    requestId: text("request_id")
+      .notNull()
+      .references(() => attendanceCorrectionRequests.id, { onDelete: "restrict" }),
+    approvalEventId: text("approval_event_id")
+      .notNull()
+      .references(() => attendanceCorrectionEvents.id, { onDelete: "restrict" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.workDate, t.side] })],
+);
+
+export type AttendanceCorrectionRequest =
+  typeof attendanceCorrectionRequests.$inferSelect;
+export type AttendanceCorrectionEvent =
+  typeof attendanceCorrectionEvents.$inferSelect;
+export type AttendanceCorrectionEffective =
+  typeof attendanceCorrectionEffective.$inferSelect;
+
+// ─── ATTENDANCE REMINDER (F4) ────────────────────────────────────────────────
+
+/**
+ * Ledger job reminder absensi per `(userId, workDate, stage)`.
+ * Stage: `in_before`, `in_followup`, `out_after`, `out_followup`.
+ * State: `pending`, `leased`, `emitted`, `suppressed`, `expired`.
+ * Unik per `(user_id, work_date, stage)`; job terminal tidak dibuka kembali.
+ */
+export const attendanceReminderJobs = pgTable(
+  "attendance_reminder_jobs",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    workDate: date("work_date").notNull(),
+    stage: varchar("stage", { length: 20 }).notNull(),
+    snapshotId: text("snapshot_id").references(
+      () => attendanceDaySnapshots.id,
+      { onDelete: "set null" },
+    ),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    state: varchar("state", { length: 16 }).notNull().default("pending"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    claimToken: text("claim_token"),
+    lastReason: varchar("last_reason", { length: 64 }),
+    eventId: text("event_id").references(() => notificationEvents.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    uniqueIndex("attendance_reminder_jobs_user_date_stage_uidx").on(
+      t.userId,
+      t.workDate,
+      t.stage,
+    ),
+    index("attendance_reminder_jobs_due_idx")
+      .on(t.dueAt, t.id)
+      .where(sql`${t.state} = 'pending'`),
+    index("attendance_reminder_jobs_lease_idx")
+      .on(t.leaseUntil)
+      .where(sql`${t.state} = 'leased'`),
+    index("attendance_reminder_jobs_date_user_idx").on(t.workDate, t.userId),
+    check("attendance_reminder_jobs_expiry_chk", sql`${t.expiresAt} > ${t.dueAt}`),
+    check(
+      "attendance_reminder_jobs_state_chk",
+      sql`${t.state} IN ('pending','leased','emitted','suppressed','expired')`,
+    ),
+    check(
+      "attendance_reminder_jobs_stage_chk",
+      sql`${t.stage} IN ('in_before','in_followup','out_after','out_followup')`,
+    ),
+  ],
+);
+
+/**
+ * Watermark/cursor rekonsiliasi proyeksi horizon reminder (batch periodik).
+ */
+export const attendanceReminderReconciliation = pgTable(
+  "attendance_reminder_reconciliation",
+  {
+    jobKey: text("job_key").primaryKey(),
+    cursor: text("cursor"),
+    watermark: timestamp("watermark", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+);
+
+/**
+ * Penanda tanggal/user terdampak yang dibangun ulang secara batch.
+ * `user_id` null berarti seluruh anggota grup pada tanggal tersebut.
+ * Baris penanda dikonsumsi dan dihapus oleh proses rebuild.
+ */
+export const attendanceReminderDirtyDates = pgTable(
+  "attendance_reminder_dirty_dates",
+  {
+    id: text("id").primaryKey(),
+    workDate: date("work_date").notNull(),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    reason: varchar("reason", { length: 64 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  },
+  (t) => [
+    index("attendance_reminder_dirty_dates_date_idx").on(t.workDate, t.userId),
+  ],
+);
+
+export type AttendanceReminderJob = typeof attendanceReminderJobs.$inferSelect;
+export type AttendanceReminderReconciliation =
+  typeof attendanceReminderReconciliation.$inferSelect;
+export type AttendanceReminderDirtyDate =
+  typeof attendanceReminderDirtyDates.$inferSelect;
+
+// â”€â”€â”€ PENGAJUAN LEMBUR (OVERTIME) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pengajuanLembur = pgTable(
   "pengajuan_lembur",
@@ -3037,7 +3866,7 @@ export const pengajuanLembur = pgTable(
   }),
 );
 
-// ─── PENGAJUAN PENUGASAN (PENGAWAS UJIAN / ADMIN JAGA / LAINNYA) ─────────────
+// â”€â”€â”€ PENGAJUAN PENUGASAN (PENGAWAS UJIAN / ADMIN JAGA / LAINNYA) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pengajuanPenugasan = pgTable(
   "pengajuan_penugasan",
@@ -3101,6 +3930,10 @@ export const pengajuanPenugasan = pgTable(
     ),
     idxPenugasanStatus: index("idx_pengajuan_penugasan_status").on(t.status),
     idxPenugasanTanggal: index("idx_pengajuan_penugasan_tanggal").on(t.tanggal),
+    idxPenugasanUserTanggal: index("idx_pengajuan_penugasan_user_tanggal").on(
+      t.userId,
+      t.tanggal,
+    ),
     idxPenugasanSumber: index("idx_pengajuan_penugasan_sumber").on(
       t.sumberJadwal,
       t.sumberJadwalId,
@@ -3108,7 +3941,52 @@ export const pengajuanPenugasan = pgTable(
   }),
 );
 
-// ─── SALDO CUTI KARYAWAN ──────────────────────────────────────────────────────
+/**
+ * C2: sesi clock khusus Penugasan yang terpisah dari absensi harian. Dipakai
+ * ketika pegawai sudah/akan punya sesi reguler pada work date yang sama
+ * (mis. shift 09–16 lalu Penugasan 19–21). Sesi reguler di
+ * `absensi_karyawan` tidak berubah dan rekap reguler tetap membaca tabel itu.
+ */
+export const attendancePenugasanSessions = pgTable(
+  "attendance_penugasan_sessions",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    penugasanId: text("penugasan_id").references(() => pengajuanPenugasan.id, {
+      onDelete: "set null",
+    }),
+    workDate: date("work_date").notNull(),
+    modeKerja: modeKerjaAbsensiEnum("mode_kerja").notNull(),
+    jamMasuk: timestamp("jam_masuk", { withTimezone: true }).notNull(),
+    jamPulang: timestamp("jam_pulang", { withTimezone: true }),
+    latMasuk: doublePrecision("lat_masuk"),
+    lngMasuk: doublePrecision("lng_masuk"),
+    jarakMasukMeter: integer("jarak_masuk_meter"),
+    latPulang: doublePrecision("lat_pulang"),
+    lngPulang: doublePrecision("lng_pulang"),
+    jarakPulangMeter: integer("jarak_pulang_meter"),
+    catatan: text("catatan"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    uniqueIndex("attendance_penugasan_sessions_penugasan_uidx")
+      .on(t.penugasanId)
+      .where(sql`penugasan_id IS NOT NULL`),
+    uniqueIndex("attendance_penugasan_sessions_open_user_uidx")
+      .on(t.userId)
+      .where(sql`jam_pulang IS NULL`),
+    index("attendance_penugasan_sessions_user_date_idx").on(t.userId, t.workDate),
+    check(
+      "attendance_penugasan_sessions_order_chk",
+      sql`${t.jamPulang} IS NULL OR ${t.jamPulang} >= ${t.jamMasuk}`,
+    ),
+  ],
+);
+
+// â”€â”€â”€ SALDO CUTI KARYAWAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const saldoCutiTahunan = pgTable(
   "saldo_cuti_tahunan",
@@ -3194,7 +4072,7 @@ export const konfigurasiCuti = pgTable(
   }),
 );
 
-// ─── PENILAIAN KINERJA KARYAWAN ───────────────────────────────────────────────
+// â”€â”€â”€ PENILAIAN KINERJA KARYAWAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const statusPenilaianEnum = pgEnum("status_penilaian", [
   "draft",
@@ -3332,7 +4210,7 @@ export const penilaianKinerjaDetail = pgTable(
   }),
 );
 
-// ─── TYPE EXPORTS (Penilaian Kinerja) ────────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (Penilaian Kinerja) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type PenilaianPeriode = typeof penilaianPeriode.$inferSelect;
 export type NewPenilaianPeriode = typeof penilaianPeriode.$inferInsert;
@@ -3345,7 +4223,7 @@ export type NewPenilaianKinerja = typeof penilaianKinerja.$inferInsert;
 export type PenilaianKinerjaDetail = typeof penilaianKinerjaDetail.$inferSelect;
 export type NewPenilaianKinerjaDetail = typeof penilaianKinerjaDetail.$inferInsert;
 
-// ─── TYPE EXPORTS (DingTalk) ──────────────────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (DingTalk) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type AbsensiKaryawan = typeof absensiKaryawan.$inferSelect;
 export type NewAbsensiKaryawan = typeof absensiKaryawan.$inferInsert;
@@ -3362,7 +4240,7 @@ export type NewPengajuanLembur = typeof pengajuanLembur.$inferInsert;
 export type PengajuanPenugasan = typeof pengajuanPenugasan.$inferSelect;
 export type NewPengajuanPenugasan = typeof pengajuanPenugasan.$inferInsert;
 
-// ─── TYPE EXPORTS (Saldo Cuti) ────────────────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (Saldo Cuti) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type SaldoCutiTahunan = typeof saldoCutiTahunan.$inferSelect;
 export type NewSaldoCutiTahunan = typeof saldoCutiTahunan.$inferInsert;
@@ -3373,7 +4251,7 @@ export type NewCutiBersama = typeof cutiBersama.$inferInsert;
 export type KonfigurasiCuti = typeof konfigurasiCuti.$inferSelect;
 export type NewKonfigurasiCuti = typeof konfigurasiCuti.$inferInsert;
 
-// ─── TYPE EXPORTS (Penomoran Sertifikat) ─────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (Penomoran Sertifikat) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type CertificateProgram = typeof certificatePrograms.$inferSelect;
 export type NewCertificateProgram = typeof certificatePrograms.$inferInsert;
@@ -3384,7 +4262,7 @@ export type NewCertificateBatch = typeof certificateBatches.$inferInsert;
 export type CertificateItem = typeof certificateItems.$inferSelect;
 export type NewCertificateItem = typeof certificateItems.$inferInsert;
 
-// ─── TYPE EXPORTS (Invoice & Kuitansi) ────────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (Invoice & Kuitansi) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type Invoice = typeof invoices.$inferSelect;
 export type NewInvoice = typeof invoices.$inferInsert;
@@ -3393,7 +4271,7 @@ export type Kuitansi = typeof kuitansi.$inferSelect;
 export type NewKuitansi = typeof kuitansi.$inferInsert;
 
 
-// ─── PPL EVALUASI ENUMS ──────────────────────────────────────────────────────
+// â”€â”€â”€ PPL EVALUASI ENUMS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const kategoriPplEnum = pgEnum("kategori_ppl", [
   "Perpajakan",
@@ -3423,7 +4301,7 @@ export const tipeEvaluasiEnum = pgEnum("tipe_evaluasi", [
   "evaluasi_logistik",
 ]);
 
-// ─── PPL KEGIATAN ────────────────────────────────────────────────────────────
+// â”€â”€â”€ PPL KEGIATAN â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pplKegiatan = pgTable("ppl_kegiatan", {
   id: serial("id").primaryKey(),
@@ -3442,7 +4320,7 @@ export const pplKegiatan = pgTable("ppl_kegiatan", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// ─── PPL NARASUMBER ──────────────────────────────────────────────────────────
+// â”€â”€â”€ PPL NARASUMBER â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pplNarasumber = pgTable("ppl_narasumber", {
   id: serial("id").primaryKey(),
@@ -3467,7 +4345,7 @@ export const pplNarasumberExpertise = pgTable("ppl_narasumber_expertise", {
   uniqueNarasumberKategori: uniqueIndex("ppl_narasumber_expertise_unique").on(t.narasumberId, t.kategoriPpl),
 }));
 
-// ─── PPL KEGIATAN-NARASUMBER ASSIGNMENT ──────────────────────────────────────
+// â”€â”€â”€ PPL KEGIATAN-NARASUMBER ASSIGNMENT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pplKegiatanNarasumber = pgTable("ppl_kegiatan_narasumber", {
   id: serial("id").primaryKey(),
@@ -3484,7 +4362,7 @@ export const pplKegiatanNarasumber = pgTable("ppl_kegiatan_narasumber", {
   narasumberIdx: index("ppl_kegiatan_narasumber_narasumber_idx").on(t.narasumberId),
 }));
 
-// ─── PPL KUESIONER TEMPLATE ──────────────────────────────────────────────────
+// â”€â”€â”€ PPL KUESIONER TEMPLATE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pplKuesionerTemplate = pgTable("ppl_kuesioner_template", {
   id: serial("id").primaryKey(),
@@ -3495,7 +4373,7 @@ export const pplKuesionerTemplate = pgTable("ppl_kuesioner_template", {
   updatedAt: timestamp("updated_at").defaultNow(),
 });
 
-// ─── PPL KUESIONER LINK (kegiatan <-> template) ─────────────────────────────
+// â”€â”€â”€ PPL KUESIONER LINK (kegiatan <-> template) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pplKuesionerLink = pgTable("ppl_kuesioner_link", {
   id: serial("id").primaryKey(),
@@ -3515,7 +4393,7 @@ export const pplKuesionerLink = pgTable("ppl_kuesioner_link", {
   tokenIdx: uniqueIndex("ppl_kuesioner_link_token_idx").on(t.accessToken),
 }));
 
-// ─── PPL KUESIONER RESPONSE ─────────────────────────────────────────────────
+// â”€â”€â”€ PPL KUESIONER RESPONSE â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pplKuesionerResponse = pgTable("ppl_kuesioner_response", {
   id: serial("id").primaryKey(),
@@ -3535,7 +4413,7 @@ export const pplKuesionerResponse = pgTable("ppl_kuesioner_response", {
   ),
 }));
 
-// ─── PPL TEMA BANK ────────────────────────────────────────────────────────────
+// â”€â”€â”€ PPL TEMA BANK â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const pplTemaBank = pgTable("ppl_tema_bank", {
   id: serial("id").primaryKey(),
@@ -3567,7 +4445,7 @@ export const pplTemaBank = pgTable("ppl_tema_bank", {
   tagsIdx: index("ppl_tema_bank_tags_idx").on(t.tags),
 }));
 
-// ─── TYPE EXPORTS (PPL Evaluasi) ─────────────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (PPL Evaluasi) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type PplKegiatan = typeof pplKegiatan.$inferSelect;
 export type NewPplKegiatan = typeof pplKegiatan.$inferInsert;
@@ -3586,7 +4464,7 @@ export type NewPplKuesionerResponse = typeof pplKuesionerResponse.$inferInsert;
 export type PplTemaBank = typeof pplTemaBank.$inferSelect;
 export type NewPplTemaBank = typeof pplTemaBank.$inferInsert;
 
-// ─── PEOPLE LINK (Unified People Directory) ──────────────────────────────────
+// â”€â”€â”€ PEOPLE LINK (Unified People Directory) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const peopleLink = pgTable("people_link", {
   id: serial("id").primaryKey(),
@@ -3603,7 +4481,7 @@ export const peopleLink = pgTable("people_link", {
 export type PeopleLink = typeof peopleLink.$inferSelect;
 export type NewPeopleLink = typeof peopleLink.$inferInsert;
 
-// ─── EMAIL TEMPLATE MANAGER ─────────────────────────────────────────────────
+// â”€â”€â”€ EMAIL TEMPLATE MANAGER â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const emailTemplateCategoryEnum = pgEnum("email_template_category", [
   "persuratan",
@@ -3711,7 +4589,7 @@ export const emailSendLogs = pgTable(
   ],
 );
 
-// ─── TYPE EXPORTS (Email Template Manager) ────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (Email Template Manager) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type EmailLayout = typeof emailLayouts.$inferSelect;
 export type NewEmailLayout = typeof emailLayouts.$inferInsert;
@@ -3722,7 +4600,7 @@ export type NewEmailTemplateVersion = typeof emailTemplateVersions.$inferInsert;
 export type EmailSendLog = typeof emailSendLogs.$inferSelect;
 export type NewEmailSendLog = typeof emailSendLogs.$inferInsert;
 
-// ─── TFT (Training for Trainers) ─────────────────────────────────────────────
+// â”€â”€â”€ TFT (Training for Trainers) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const statusPeriodeTftEnum = pgEnum("status_periode_tft", [
   "draft",
@@ -3877,7 +4755,7 @@ export const nilaiTft = pgTable(
   }),
 );
 
-// ─── PERTANYAAN CUSTOM TFT ───────────────────────────────────────────────────
+// â”€â”€â”€ PERTANYAAN CUSTOM TFT â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const tipePertanyaanTftEnum = pgEnum("tipe_pertanyaan_tft", [
   "text",
@@ -3933,7 +4811,7 @@ export const jawabanTft = pgTable(
   }),
 );
 
-// ─── TYPE EXPORTS (TFT) ──────────────────────────────────────────────────────
+// â”€â”€â”€ TYPE EXPORTS (TFT) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export type PeriodeTft = typeof periodeTft.$inferSelect;
 export type NewPeriodeTft = typeof periodeTft.$inferInsert;
@@ -3950,7 +4828,7 @@ export type NewPertanyaanTft = typeof pertanyaanTft.$inferInsert;
 export type JawabanTft = typeof jawabanTft.$inferSelect;
 export type NewJawabanTft = typeof jawabanTft.$inferInsert;
 
-// ─── CATATAN & LOGBOOK ADMIN WEEKEND ─────────────────────────────────────────
+// â”€â”€â”€ CATATAN & LOGBOOK ADMIN WEEKEND â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const weekendBriefings = pgTable(
   "weekend_briefings",
@@ -4051,7 +4929,7 @@ export type WeekendBriefingComment = typeof weekendBriefingComments.$inferSelect
 export type WeekendBriefingAck = typeof weekendBriefingAcks.$inferSelect;
 export type WeekendLogbookEntry = typeof weekendLogbookEntries.$inferSelect;
 
-// ─── TUKAR JADWAL ADMIN JAGA & PENGAWAS UJIAN (2-ARAH + CC MANDATORY) ───────
+// â”€â”€â”€ TUKAR JADWAL ADMIN JAGA & PENGAWAS UJIAN (2-ARAH + CC MANDATORY) â”€â”€â”€â”€â”€â”€â”€
 
 export const tukarJadwalRequests = pgTable(
   "tukar_jadwal_requests",
@@ -4089,7 +4967,7 @@ export const tukarJadwalRequests = pgTable(
 
 export type TukarJadwalRequest = typeof tukarJadwalRequests.$inferSelect;
 
-// ─── CHAT INTERNAL 1-ON-1 ANTAR ANGGOTA ─────────────────────────────────────
+// â”€â”€â”€ CHAT INTERNAL 1-ON-1 ANTAR ANGGOTA â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export const internalChatMessages = pgTable(
   "internal_chat_messages",

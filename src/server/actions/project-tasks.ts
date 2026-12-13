@@ -22,9 +22,11 @@ import {
   projectMilestoneCreateSchema,
   projectMilestoneUpdateSchema,
 } from "@/lib/validators/project-task.schema";
+import { revalidateNotificationPaths } from "@/server/lib/notifications";
 import {
   uuidSchema,
   logProjectActivity,
+  buildNotificationEventKey,
   notifyProjectUser,
   requireProjectMember,
   requireProjectRole,
@@ -163,47 +165,70 @@ export async function createProjectTask(projectId: string, data: unknown) {
       }
     }
 
-    const [row] = await db
-      .insert(projectTasks)
-      .values({
-        projectId: parsedId,
-        title: parsed.title,
-        description: normalizeOptionalText(parsed.description),
-        assigneeId: parsed.assigneeId ?? null,
-        status: parsed.status ?? "todo",
-        dueDate: parsed.dueDate ?? null,
-        milestoneId: parsed.milestoneId ?? null,
-        relatedEntityType: parsed.relatedEntityType ?? null,
-        relatedEntityId: parsed.relatedEntityId ?? null,
-        createdBy: session.user.id,
-        updatedAt: new Date(),
-      })
-      .returning({ id: projectTasks.id, title: projectTasks.title });
+    const row = await db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(projectTasks)
+        .values({
+          projectId: parsedId,
+          title: parsed.title,
+          description: normalizeOptionalText(parsed.description),
+          assigneeId: parsed.assigneeId ?? null,
+          status: parsed.status ?? "todo",
+          dueDate: parsed.dueDate ?? null,
+          milestoneId: parsed.milestoneId ?? null,
+          relatedEntityType: parsed.relatedEntityType ?? null,
+          relatedEntityId: parsed.relatedEntityId ?? null,
+          createdBy: session.user.id,
+          updatedAt: new Date(),
+        })
+        .returning({
+          id: projectTasks.id,
+          title: projectTasks.title,
+          updatedAt: projectTasks.updatedAt,
+        });
 
-    if (!row) throw new Error("INSERT_FAILED");
+      if (!inserted) throw new Error("INSERT_FAILED");
 
-    await logProjectActivity(parsedId, session.user.id, "task_created", `Task "${row.title}" dibuat.`);
+      await logProjectActivity(
+        parsedId,
+        session.user.id,
+        "task_created",
+        `Task "${inserted.title}" dibuat.`,
+        tx,
+      );
 
-    if (parsed.assigneeId && parsed.assigneeId !== session.user.id) {
-      const [project] = await db
-        .select({ title: projects.title })
-        .from(projects)
-        .where(eq(projects.id, parsedId))
-        .limit(1);
-      const authorName =
-        (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
-        session.user.name ??
-        "User";
-      await notifyProjectUser({
-        userId: parsed.assigneeId,
-        type: "project_update",
-        title: "Task Di-assign",
-        message: `**${authorName}** menugaskan **"${row.title}"** di project **${project?.title ?? "Project"}**`,
-        entitasId: parsedId,
-      });
-    }
+      if (parsed.assigneeId && parsed.assigneeId !== session.user.id) {
+        const [project] = await tx
+          .select({ title: projects.title })
+          .from(projects)
+          .where(eq(projects.id, parsedId))
+          .limit(1);
+        const authorName =
+          (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
+          session.user.name ??
+          "User";
+        await notifyProjectUser(
+          {
+            userId: parsed.assigneeId,
+            type: "project_update",
+            title: "Task Di-assign",
+            message: `**${authorName}** menugaskan **"${inserted.title}"** di project **${project?.title ?? "Project"}**`,
+            entitasId: parsedId,
+            eventKey: buildNotificationEventKey(
+              "project-task-assigned",
+              inserted.id,
+              inserted.updatedAt.toISOString(),
+            ),
+          },
+          tx,
+        );
+      }
+
+      return inserted;
+    });
 
     revalidatePath(`/projects/${parsedId}`);
+    revalidateNotificationPaths();
     return { ok: true as const, data: row };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -264,77 +289,134 @@ export async function updateProjectTask(id: string, data: unknown) {
       }
     }
 
-    const newStatus = parsed.status ?? existing.status;
-    const statusChanged = newStatus !== existing.status;
+    const txOutcome = await db.transaction(async (tx) => {
+      const [locked] = await tx
+        .select({
+          id: projectTasks.id,
+          projectId: projectTasks.projectId,
+          assigneeId: projectTasks.assigneeId,
+          status: projectTasks.status,
+          title: projectTasks.title,
+          createdBy: projectTasks.createdBy,
+        })
+        .from(projectTasks)
+        .where(eq(projectTasks.id, taskId))
+        .for("update");
 
-    const [row] = await db
-      .update(projectTasks)
-      .set({
-        title: parsed.title,
-        description: normalizeOptionalText(parsed.description),
-        assigneeId: parsed.assigneeId ?? null,
-        status: newStatus,
-        dueDate: parsed.dueDate ?? null,
-        milestoneId: parsed.milestoneId ?? null,
-        relatedEntityType: parsed.relatedEntityType ?? null,
-        relatedEntityId: parsed.relatedEntityId ?? null,
-        updatedAt: new Date(),
-      })
-      .where(eq(projectTasks.id, taskId))
-      .returning({ id: projectTasks.id, title: projectTasks.title, projectId: projectTasks.projectId });
+      if (!locked) return null;
 
-    if (!row) return { ok: false as const, error: "Task tidak ditemukan." };
+      const effectiveNewStatus = parsed.status ?? locked.status;
+      const effectiveStatusChanged = effectiveNewStatus !== locked.status;
+      const assigneeChanged =
+        Boolean(parsed.assigneeId) && parsed.assigneeId !== locked.assigneeId;
 
-    const action = statusChanged && newStatus === "done" ? "task_completed" : "task_updated";
-    const desc =
-      statusChanged && newStatus === "done"
-        ? `Task "${row.title}" diselesaikan.`
-        : `Task "${row.title}" diperbarui.`;
-    await logProjectActivity(row.projectId, session.user.id, action, desc);
+      const [updated] = await tx
+        .update(projectTasks)
+        .set({
+          title: parsed.title,
+          description: normalizeOptionalText(parsed.description),
+          assigneeId: parsed.assigneeId ?? null,
+          status: effectiveNewStatus,
+          dueDate: parsed.dueDate ?? null,
+          milestoneId: parsed.milestoneId ?? null,
+          relatedEntityType: parsed.relatedEntityType ?? null,
+          relatedEntityId: parsed.relatedEntityId ?? null,
+          updatedAt: new Date(),
+        })
+        .where(eq(projectTasks.id, taskId))
+        .returning({
+          id: projectTasks.id,
+          title: projectTasks.title,
+          projectId: projectTasks.projectId,
+          updatedAt: projectTasks.updatedAt,
+        });
 
-    if (statusChanged && newStatus === "done" && existing.createdBy !== session.user.id) {
-      const [project] = await db
-        .select({ title: projects.title })
-        .from(projects)
-        .where(eq(projects.id, row.projectId))
-        .limit(1);
-      const actorName =
-        (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
-        session.user.name ??
-        "User";
-      await notifyProjectUser({
-        userId: existing.createdBy,
-        type: "project_update",
-        title: "Task Selesai",
-        message: `**${actorName}** menyelesaikan **"${row.title}"** di project **${project?.title ?? "Project"}**`,
-        entitasId: row.projectId,
-      });
-    }
+      if (!updated) return null;
 
-    if (parsed.assigneeId && parsed.assigneeId !== existing.assigneeId && parsed.assigneeId !== session.user.id) {
-      const [project] = await db
-        .select({ title: projects.title })
-        .from(projects)
-        .where(eq(projects.id, row.projectId))
-        .limit(1);
-      const authorName =
-        (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
-        session.user.name ??
-        "User";
-      await notifyProjectUser({
-        userId: parsed.assigneeId,
-        type: "project_update",
-        title: "Task Di-assign",
-        message: `**${authorName}** menugaskan **"${row.title}"** di project **${project?.title ?? "Project"}**`,
-        entitasId: row.projectId,
-      });
-    }
+      const action =
+        effectiveStatusChanged && effectiveNewStatus === "done"
+          ? "task_completed"
+          : "task_updated";
+      const desc =
+        effectiveStatusChanged && effectiveNewStatus === "done"
+          ? `Task "${updated.title}" diselesaikan.`
+          : `Task "${updated.title}" diperbarui.`;
+      await logProjectActivity(updated.projectId, session.user.id, action, desc, tx);
+
+      if (
+        effectiveStatusChanged &&
+        effectiveNewStatus === "done" &&
+        locked.createdBy !== session.user.id
+      ) {
+        const [project] = await tx
+          .select({ title: projects.title })
+          .from(projects)
+          .where(eq(projects.id, updated.projectId))
+          .limit(1);
+        const actorName =
+          (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
+          session.user.name ??
+          "User";
+        await notifyProjectUser(
+          {
+            userId: locked.createdBy,
+            type: "project_update",
+            title: "Task Selesai",
+            message: `**${actorName}** menyelesaikan **"${updated.title}"** di project **${project?.title ?? "Project"}**`,
+            entitasId: updated.projectId,
+            eventKey: buildNotificationEventKey(
+              "project-task-completed",
+              updated.id,
+              updated.updatedAt.toISOString(),
+            ),
+          },
+          tx,
+        );
+      }
+
+      if (
+        assigneeChanged &&
+        parsed.assigneeId &&
+        parsed.assigneeId !== session.user.id
+      ) {
+        const [project] = await tx
+          .select({ title: projects.title })
+          .from(projects)
+          .where(eq(projects.id, updated.projectId))
+          .limit(1);
+        const authorName =
+          (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
+          session.user.name ??
+          "User";
+        await notifyProjectUser(
+          {
+            userId: parsed.assigneeId,
+            type: "project_update",
+            title: "Task Di-assign",
+            message: `**${authorName}** menugaskan **"${updated.title}"** di project **${project?.title ?? "Project"}**`,
+            entitasId: updated.projectId,
+            eventKey: buildNotificationEventKey(
+              "project-task-assigned",
+              updated.id,
+              updated.updatedAt.toISOString(),
+            ),
+          },
+          tx,
+        );
+      }
+
+      return { row: updated, statusChanged: effectiveStatusChanged };
+    });
+
+    if (!txOutcome) return { ok: false as const, error: "Task tidak ditemukan." };
+    const { row, statusChanged } = txOutcome;
 
     if (statusChanged) {
       await recalculateProjectProgress(row.projectId);
     }
 
     revalidatePath(`/projects/${row.projectId}`);
+    revalidateNotificationPaths();
     return { ok: true as const, data: row };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

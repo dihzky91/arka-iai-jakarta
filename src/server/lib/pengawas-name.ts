@@ -1,6 +1,8 @@
 import { eq, inArray, sql } from "drizzle-orm";
-import { db } from "@/server/db";
+import { db, type DB, type DBTransaction } from "@/server/db";
 import { pengawas, users } from "@/server/db/schema";
+
+export type PengawasExecutor = DB | DBTransaction;
 
 export type EffectivePengawasInfo = {
   nama: string;
@@ -14,11 +16,12 @@ export type EffectivePengawasInfo = {
  */
 export async function getEffectivePengawasInfoMap(
   pengawasIds: string[],
+  executor: PengawasExecutor = db,
 ): Promise<Map<string, EffectivePengawasInfo>> {
   const uniqueIds = [...new Set(pengawasIds.filter(Boolean))];
   if (uniqueIds.length === 0) return new Map();
 
-  const rows = await db
+  const rows = await executor
     .select({
       id: pengawas.id,
       nama: sql<string>`coalesce(${users.namaLengkap}, ${pengawas.nama})`.as("nama"),
@@ -35,8 +38,9 @@ export async function getEffectivePengawasInfoMap(
 
 export async function getEffectivePengawasInfo(
   pengawasId: string,
+  executor: PengawasExecutor = db,
 ): Promise<EffectivePengawasInfo | null> {
-  const map = await getEffectivePengawasInfoMap([pengawasId]);
+  const map = await getEffectivePengawasInfoMap([pengawasId], executor);
   return map.get(pengawasId) ?? null;
 }
 
@@ -47,14 +51,16 @@ export async function getEffectivePengawasInfo(
  */
 export async function getEffectivePengawasNameMap(
   pengawasIds: string[],
+  executor: PengawasExecutor = db,
 ): Promise<Map<string, string>> {
-  const infoMap = await getEffectivePengawasInfoMap(pengawasIds);
+  const infoMap = await getEffectivePengawasInfoMap(pengawasIds, executor);
   return new Map([...infoMap.entries()].map(([id, info]) => [id, info.nama]));
 }
 
 export async function getEffectivePengawasName(
   pengawasId: string,
+  executor: PengawasExecutor = db,
 ): Promise<string | null> {
-  const info = await getEffectivePengawasInfo(pengawasId);
+  const info = await getEffectivePengawasInfo(pengawasId, executor);
   return info?.nama ?? null;
 }

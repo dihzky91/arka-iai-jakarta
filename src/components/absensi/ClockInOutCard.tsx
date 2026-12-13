@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Briefcase,
   Building2,
   CheckCircle2,
@@ -20,11 +21,28 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   clockIn,
+  clockInPenugasan,
   clockOut,
+  clockOutPenugasan,
   getTodayClockStatus,
+  type PenugasanSessionStatus,
   type TodayClockStatus,
 } from "@/server/actions/absensi-clock";
 import { haversineDistanceMeters } from "@/lib/absensi-utils";
+import Link from "next/link";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+const JENIS_PENUGASAN_LABEL: Record<string, string> = {
+  pengawas_ujian: "Pengawas Ujian",
+  admin_jaga: "Admin Jaga",
+  lainnya: "Lainnya",
+};
 
 type ModeKerja = "wfo" | "wfh" | "dinas_luar";
 
@@ -77,6 +95,8 @@ export function ClockInOutCard({
   const nowText = now === null ? "" : formatNowWib(new Date(now));
   const [modeKerja, setModeKerja] = useState<ModeKerja>("wfo");
   const [catatan, setCatatan] = useState("");
+  const [catatanPenugasan, setCatatanPenugasan] = useState("");
+  const [penugasanId, setPenugasanId] = useState<string>("");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [locating, setLocating] = useState(false);
@@ -153,34 +173,164 @@ export function ClockInOutCard({
   }, []);
 
   const rec = status?.record;
+  const managed = status?.managed;
+  const isManaged = Boolean(managed?.isManaged);
+  const allowedModes = useMemo(
+    () =>
+      isManaged && managed?.allowedModes.length
+        ? managed.allowedModes
+        : (["wfo", "wfh", "dinas_luar"] as ModeKerja[]),
+    [isManaged, managed?.allowedModes],
+  );
+  const requireWfoGps = isManaged
+    ? Boolean(managed?.requireWfoGps)
+    : Boolean(status?.config.wajibGpsWfo);
   const hasClockedIn = Boolean(rec?.jamMasuk);
   const hasClockedOut = Boolean(rec?.jamPulang);
+
+  useEffect(() => {
+    if (!allowedModes.includes(modeKerja) && allowedModes[0]) {
+      setModeKerja(allowedModes[0]);
+    }
+  }, [allowedModes, modeKerja]);
+
+  const outsideSchedule = Boolean(managed?.outsideSchedule);
+  const penugasanOptions = useMemo(
+    () => managed?.penugasanOptions ?? [],
+    [managed?.penugasanOptions],
+  );
+  // Pilih otomatis bila hanya ada satu Penugasan; lebih dari satu harus dipilih eksplisit.
+  useEffect(() => {
+    if (penugasanOptions.length === 1) {
+      setPenugasanId(penugasanOptions[0]!.id);
+    } else if (!penugasanOptions.some((opt) => opt.id === penugasanId)) {
+      setPenugasanId("");
+    }
+  }, [penugasanOptions, penugasanId]);
 
   // Use the same active location candidates as server validation, without a request.
   const { matched, location } = useMemo(() => {
     if (!coords || !status) return { matched: undefined, location: undefined };
-    const locations = [
-      { namaLokasi: status.config.namaLokasi, lat: status.config.officeLat, lng: status.config.officeLng, radiusMeter: status.config.radiusMeter },
-      ...status.config.locations.filter((loc) => loc.isActive),
-    ];
-    const evaluated = locations.map((loc) => ({
-      ...loc, distance: haversineDistanceMeters(coords.lat, coords.lng, loc.lat, loc.lng),
-    })).sort((a, b) => a.distance - b.distance);
+    const locations =
+      isManaged && managed && managed.locations.length > 0
+        ? managed.locations.map((loc) => ({
+            namaLokasi: loc.label,
+            lat: loc.lat,
+            lng: loc.lng,
+            radiusMeter: loc.radiusMeter,
+          }))
+        : [
+            {
+              namaLokasi: status.config.namaLokasi,
+              lat: status.config.officeLat,
+              lng: status.config.officeLng,
+              radiusMeter: status.config.radiusMeter,
+            },
+            ...status.config.locations.filter((loc) => loc.isActive),
+          ];
+    const evaluated = locations
+      .map((loc) => ({
+        ...loc,
+        distance: haversineDistanceMeters(coords.lat, coords.lng, loc.lat, loc.lng),
+      }))
+      .sort((a, b) => a.distance - b.distance);
     const matched = evaluated.find((loc) => loc.distance <= loc.radiusMeter);
     return { matched, location: matched ?? evaluated[0] };
-  }, [coords, status]);
+  }, [coords, status, isManaged, managed]);
 
   if (!status) return null;
   const effectiveMode = hasClockedIn ? rec?.modeKerja : modeKerja;
   const start = rec?.jamMasuk ? Date.parse(rec.jamMasuk) : NaN;
   const end = rec?.jamPulang ? Date.parse(rec.jamPulang) : now;
-  const elapsed = end !== null && Number.isFinite(start) && Number.isFinite(end) && end >= start ? end - start : null;
-  const shiftStart = Date.parse(status.tanggal + "T" + status.shift.jamMasuk.slice(0, 5) + ":00+07:00");
-  const shiftEnd = Date.parse(status.tanggal + "T" + status.shift.jamPulang.slice(0, 5) + ":00+07:00");
-  const target = shiftEnd - shiftStart;
-  const progress = elapsed !== null && target > 0 ? Math.min(100, Math.floor(elapsed / target * 100)) : null;
+  const elapsed =
+    end !== null && Number.isFinite(start) && Number.isFinite(end) && end >= start
+      ? end - start
+      : null;
+  const hasValidShiftTimes =
+    /^\d{2}:\d{2}/.test(status.shift.jamMasuk) &&
+    /^\d{2}:\d{2}/.test(status.shift.jamPulang);
+  const shiftStart = hasValidShiftTimes
+    ? Date.parse(status.tanggal + "T" + status.shift.jamMasuk.slice(0, 5) + ":00+07:00")
+    : NaN;
+  const shiftEndRaw = hasValidShiftTimes
+    ? Date.parse(status.tanggal + "T" + status.shift.jamPulang.slice(0, 5) + ":00+07:00")
+    : NaN;
+  const shiftEnd =
+    Number.isFinite(shiftEndRaw) && managed?.endDayOffset === 1
+      ? shiftEndRaw + 24 * 60 * 60 * 1000
+      : shiftEndRaw;
+  const target =
+    Number.isFinite(shiftStart) && Number.isFinite(shiftEnd)
+      ? shiftEnd - shiftStart
+      : 0;
+  const progress =
+    elapsed !== null && target > 0
+      ? Math.min(100, Math.floor((elapsed / target) * 100))
+      : null;
   const hour = Number(nowText.slice(0, 2));
-  const greeting = hasClockedOut ? "Terima kasih atas kerja keras hari ini." : hasClockedIn ? "Semangat bekerja!" : nowText ? (hour < 11 ? "Selamat pagi" : hour < 15 ? "Selamat siang" : hour < 18 ? "Selamat sore" : "Selamat malam") + ", siap memulai aktivitas?" : "";
+  const greeting = hasClockedOut
+    ? "Terima kasih atas kerja keras hari ini."
+    : hasClockedIn
+      ? "Semangat bekerja!"
+      : nowText
+        ? (hour < 11
+            ? "Selamat pagi"
+            : hour < 15
+              ? "Selamat siang"
+              : hour < 18
+                ? "Selamat sore"
+                : "Selamat malam") + ", siap memulai aktivitas?"
+        : "";
+  const canClockInAction =
+    (!isManaged || Boolean(managed?.canClockIn)) &&
+    (!outsideSchedule || hasClockedIn || Boolean(penugasanId));
+  const canClockOutAction = !isManaged || Boolean(managed?.canClockOut);
+  const visibleModeOptions = MODE_OPTIONS.filter((opt) =>
+    allowedModes.includes(opt.value),
+  );
+  const penugasanSessions = managed?.penugasanSessions ?? [];
+  const canStartPenugasan = penugasanSessions.some((session) => session.canClockIn);
+  const clockBusy = submitting || locating || success !== null;
+
+  const handlePenugasanClock = async (session: PenugasanSessionStatus) => {
+    const isClockOut = session.canClockOut;
+    if (submittingRef.current || clockBusy || (!isClockOut && !session.canClockIn)) return;
+    submittingRef.current = true;
+    setSubmitting(true);
+    const actionLabel = isClockOut ? "Clock Out Penugasan" : "Clock In Penugasan";
+    try {
+      let currentCoords = coords;
+      const sessionMode = isClockOut ? session.modeKerja : modeKerja;
+      if (!currentCoords && sessionMode === "wfo" && (requireWfoGps || isClockOut)) {
+        currentCoords = await requestLocation();
+      }
+      const input = {
+        penugasanId: session.penugasan.id,
+        latitude: currentCoords?.lat ?? null,
+        longitude: currentCoords?.lng ?? null,
+        catatan: catatanPenugasan.trim() || undefined,
+      };
+      const result = isClockOut
+        ? await clockOutPenugasan(input)
+        : await clockInPenugasan({ ...input, modeKerja });
+      if (!result.ok) {
+        toast.error(result.error);
+        await refreshStatus();
+        return;
+      }
+
+      showSuccess(isClockOut ? "out" : "in");
+      toast.success(`${actionLabel} berhasil.`);
+      setCatatanPenugasan("");
+      await refreshStatus();
+      onSuccess?.();
+    } catch {
+      toast.error(`Gagal melakukan ${actionLabel}.`);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
+    }
+  };
 
   const handleClockIn = async () => {
     if (submittingRef.current || locating || success) return;
@@ -188,7 +338,7 @@ export function ClockInOutCard({
     setSubmitting(true);
     try {
       let currentCoords = coords;
-      if (!currentCoords && (modeKerja === "wfo" || status.config.wajibGpsWfo)) {
+      if (!currentCoords && (modeKerja === "wfo" && requireWfoGps)) {
         currentCoords = await requestLocation();
       }
 
@@ -197,6 +347,7 @@ export function ClockInOutCard({
         latitude: currentCoords?.lat ?? null,
         longitude: currentCoords?.lng ?? null,
         catatan: catatan.trim() || undefined,
+        penugasanId: outsideSchedule && penugasanId ? penugasanId : undefined,
       });
 
       if (!res.ok) {
@@ -204,7 +355,7 @@ export function ClockInOutCard({
         return;
       }
 
-      setStatus((prev) => prev ? { ...prev, record: { id: res.data.id, jamMasuk: res.data.jamMasuk, jamPulang: null, status: res.data.status, modeKerja, keterlambatanMenit: res.data.keterlambatanMenit, jarakMasukMeter: res.data.jarakMeter, jarakPulangMeter: null, catatan: catatan.trim() || null } } : prev);
+      setStatus((prev) => prev ? { ...prev, record: { id: res.data.id, jamMasuk: res.data.jamMasuk, jamPulang: null, status: res.data.status, modeKerja, keterlambatanMenit: res.data.keterlambatanMenit } } : prev);
       showSuccess("in");
       toast.success(
         res.data.keterlambatanMenit > 0
@@ -228,7 +379,7 @@ export function ClockInOutCard({
     setSubmitting(true);
     try {
       let currentCoords = coords;
-      if (!currentCoords && rec?.modeKerja === "wfo" && status.config.wajibGpsWfo) {
+      if (!currentCoords && rec?.modeKerja === "wfo" && requireWfoGps) {
         currentCoords = await requestLocation();
       }
 
@@ -243,7 +394,7 @@ export function ClockInOutCard({
         return;
       }
 
-      setStatus((prev) => prev?.record ? { ...prev, record: { ...prev.record, jamPulang: res.data.jamPulang, jarakPulangMeter: res.data.jarakMeter } } : prev);
+      setStatus((prev) => prev?.record ? { ...prev, record: { ...prev.record, jamPulang: res.data.jamPulang } } : prev);
       showSuccess("out");
       toast.success("Clock Out berhasil! Terima kasih atas kerja keras hari ini.");
       setCatatan("");
@@ -265,12 +416,30 @@ export function ClockInOutCard({
             <Clock className="h-4 w-4 text-primary" />
             <CardTitle className="text-base">Absensi Harian</CardTitle>
           </div>
-          <Badge variant="outline" className="font-normal">Shift {status.shift.label}</Badge>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {isManaged && managed?.workDate !== managed?.calendarDate && (
+              <Badge variant="secondary" className="font-normal tabular-nums">
+                Work date {managed?.workDate}
+              </Badge>
+            )}
+            <Badge variant="outline" className="font-normal">
+              {isManaged && managed?.scheduleState !== "scheduled"
+                ? status.shift.label
+                : `Shift ${status.shift.label}`}
+            </Badge>
+          </div>
         </div>
         <div className="flex flex-col items-center gap-1 pt-2 text-center">
           <p className={`font-semibold tracking-tight tabular-nums ${compact ? "text-3xl" : "text-4xl sm:text-5xl"}`}>{nowText || "—"} <span className="text-xs font-normal text-muted-foreground">WIB</span></p>
           {greeting && <p className="text-sm text-muted-foreground">{greeting}</p>}
-          <p className="text-xs text-muted-foreground">Jam kerja {status.shift.jamMasuk}–{status.shift.jamPulang}</p>
+          <p className="text-xs text-muted-foreground">
+            {hasValidShiftTimes
+              ? `Jam kerja ${status.shift.jamMasuk}–${status.shift.jamPulang} WIB${managed?.endDayOffset === 1 ? " (+1 hari)" : ""}`
+              : managed?.holidayLabel
+                ? `Libur: ${managed.holidayLabel}`
+                : status.shift.label}
+            {isManaged && managed?.groupName ? ` · ${managed.groupName}` : ""}
+          </p>
         </div>
       </CardHeader>
 
@@ -297,9 +466,38 @@ export function ClockInOutCard({
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             <Badge variant="secondary">{hasClockedOut ? "Absensi Selesai" : hasClockedIn ? "Sedang Bekerja" : "Belum Clock In"}</Badge>
             {rec && <Badge variant="outline" className="uppercase">{rec.modeKerja.replace("_", " ")}</Badge>}
+            {managed?.checkInSource && (
+              <Badge variant="outline" className="text-[10px]">
+                Masuk: {managed.checkInSource === "arka" ? "ARKA" : "Manual"}
+              </Badge>
+            )}
+            {managed?.checkOutSource && (
+              <Badge variant="outline" className="text-[10px]">
+                Pulang: {managed.checkOutSource === "arka" ? "ARKA" : "Manual"}
+              </Badge>
+            )}
             {rec && rec.keterlambatanMenit > 0 && <span className="text-xs text-amber-600">Terlambat {rec.keterlambatanMenit} mnt</span>}
-            {rec?.jarakPulangMeter != null && <span className="text-xs text-muted-foreground">{rec.jarakPulangMeter} m dari lokasi absensi saat pulang</span>}
+            {outsideSchedule && rec?.jamMasuk && (
+              <Badge variant="outline" className="border-violet-500/50 text-violet-700 dark:text-violet-300">
+                Hadir di Luar Jadwal
+              </Badge>
+            )}
           </div>
+          {managed?.linkedPenugasan && (
+            <p className="mt-2 text-center text-xs text-muted-foreground">
+              Penugasan{" "}
+              <Link href="/lembur" className="font-medium text-primary underline-offset-4 hover:underline">
+                {managed.linkedPenugasan.kode}
+              </Link>{" "}
+              · {managed.linkedPenugasan.judulKegiatan} ({managed.linkedPenugasan.jamMulai}–{managed.linkedPenugasan.jamSelesai} WIB)
+            </p>
+          )}
+          {managed?.conflictReason && (
+            <p className="mt-2 flex items-center justify-center gap-1 text-xs text-amber-600">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+              Terdeteksi konflik pencatatan ({managed.conflictReason}). Hubungi pengelola absensi.
+            </p>
+          )}
         </div>
 
         {hasClockedIn && !hasClockedOut && elapsed !== null && (
@@ -321,9 +519,53 @@ export function ClockInOutCard({
         {/* Form aksi jika belum selesai */}
         {!hasClockedOut && (
           <div className="space-y-3">
+            {managed?.blockReason && (
+              <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-300">
+                <p>{managed.blockReason}</p>
+                {outsideSchedule && !hasClockedIn && penugasanOptions.length === 0 && (
+                  <Button asChild size="sm" variant="outline" className="min-h-11 sm:min-h-8">
+                    <Link href="/lembur">Buka Penugasan</Link>
+                  </Button>
+                )}
+              </div>
+            )}
+            {outsideSchedule && !hasClockedIn && penugasanOptions.length > 0 && (
+              <div className="space-y-1.5">
+                <label htmlFor="clock-penugasan" className="text-xs font-medium">
+                  Penugasan di luar jadwal
+                </label>
+                <Select
+                  value={penugasanId}
+                  onValueChange={setPenugasanId}
+                  disabled={submitting || success !== null}
+                >
+                  <SelectTrigger id="clock-penugasan" className="w-full min-h-11">
+                    <SelectValue placeholder="Pilih penugasan" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {penugasanOptions.map((opt) => (
+                      <SelectItem key={opt.id} value={opt.id}>
+                        {opt.jamMulai}–{opt.jamSelesai} · {opt.judulKegiatan} ({JENIS_PENUGASAN_LABEL[opt.jenis] ?? opt.jenis})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Absensi dicatat sebagai Hadir di Luar Jadwal dan terhubung ke penugasan yang dipilih.
+                </p>
+              </div>
+            )}
             {!hasClockedIn && (
-              <div className="grid grid-cols-3 gap-2">
-                {MODE_OPTIONS.map((opt) => {
+              <div
+                className={`grid gap-2 ${
+                  visibleModeOptions.length === 1
+                    ? "grid-cols-1"
+                    : visibleModeOptions.length === 2
+                      ? "grid-cols-2"
+                      : "grid-cols-3"
+                }`}
+              >
+                {visibleModeOptions.map((opt) => {
                   const Icon = opt.icon;
                   const active = modeKerja === opt.value;
                   return (
@@ -353,7 +595,7 @@ export function ClockInOutCard({
                 <div className="min-w-0 space-y-1">
                   <p className="font-medium">{locating ? "Mencari lokasi..." : gpsError ? "Lokasi belum terverifikasi" : matched ? "Dalam jangkauan lokasi" : location ? "Di luar jangkauan lokasi" : "Verifikasi lokasi"}</p>
                   <p className="break-words text-muted-foreground">{gpsError ?? (location ? `${location.distance} m dari ${location.namaLokasi} · Radius ${location.radiusMeter} m` : "Lokasi belum diperiksa")}</p>
-                  <p className="text-muted-foreground">{effectiveMode === "wfo" && status.config.wajibGpsWfo ? "GPS wajib untuk WFO; validasi akhir oleh server." : "Informasi lokasi; bukan penentu keberhasilan absensi."}</p>
+                  <p className="text-muted-foreground">{effectiveMode === "wfo" && requireWfoGps ? "GPS wajib untuk WFO; validasi akhir oleh server." : "Informasi lokasi; bukan penentu keberhasilan absensi."}</p>
                 </div>
               </div>
               <Button
@@ -389,7 +631,7 @@ export function ClockInOutCard({
                 <Button
                   type="button"
                   onClick={handleClockIn}
-                  disabled={submitting || locating || success !== null}
+                  disabled={submitting || locating || success !== null || !canClockInAction}
                   className="h-14 w-full rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98] bg-emerald-600 text-base font-semibold text-white hover:bg-emerald-700"
                 >
                   {submitting ? (
@@ -403,7 +645,7 @@ export function ClockInOutCard({
                 <Button
                   type="button"
                   onClick={handleClockOut}
-                  disabled={submitting || locating || success !== null}
+                  disabled={submitting || locating || success !== null || !canClockOutAction}
                   className="h-14 w-full rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98] bg-blue-600 text-base font-semibold text-white hover:bg-blue-700"
                 >
                   {submitting ? (
@@ -426,6 +668,83 @@ export function ClockInOutCard({
             </div>
             <p className="text-center text-xs text-muted-foreground">Durasi tercatat termasuk waktu istirahat.</p>
           </div>
+        )}
+        {penugasanSessions.length > 0 && (
+          <section aria-label="Sesi Penugasan" className="space-y-3 rounded-xl border p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Sesi Penugasan</h3>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="min-h-11"
+                disabled={clockBusy}
+                onClick={() => void refreshStatus()}
+              >
+                <RefreshCw className="size-4" />
+                Perbarui status
+              </Button>
+            </div>
+            {canStartPenugasan && (
+              <Select value={modeKerja} onValueChange={(value: ModeKerja) => setModeKerja(value)} disabled={clockBusy}>
+                <SelectTrigger aria-label="Mode kerja Penugasan" className="min-h-11 w-full">
+                  <SelectValue placeholder="Mode kerja Penugasan" />
+                </SelectTrigger>
+                <SelectContent>
+                  {visibleModeOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {(canStartPenugasan || penugasanSessions.some((session) => session.canClockOut)) && (
+              <Input
+                aria-label="Catatan Penugasan"
+                placeholder={canStartPenugasan && modeKerja !== "wfo"
+                  ? `Catatan wajib (${modeKerja === "wfh" ? "aktivitas WFH" : "lokasi dinas luar"})...`
+                  : "Catatan Penugasan (opsional)"}
+                value={catatanPenugasan}
+                onChange={(event) => setCatatanPenugasan(event.target.value)}
+                maxLength={300}
+                disabled={clockBusy}
+              />
+            )}
+            {gpsError && hasClockedOut && <p role="status" className="text-xs text-destructive">{gpsError}</p>}
+            {penugasanSessions.map((session) => {
+              const { penugasan } = session;
+              const actionLabel = session.canClockOut ? "Clock Out Penugasan" : "Clock In Penugasan";
+              return (
+                <div key={penugasan.id} className="space-y-2 rounded-lg bg-muted/20 p-3">
+                  <div>
+                    <p className="break-words text-sm font-medium">{penugasan.judulKegiatan}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {penugasan.tanggal} · {penugasan.jamMulai}–{penugasan.jamSelesai} WIB
+                    </p>
+                  </div>
+                  {session.jamMasuk && (
+                    <p className="text-xs tabular-nums">
+                      Masuk {formatJakartaTime(session.jamMasuk)} WIB
+                      {session.jamPulang && ` · Pulang ${formatJakartaTime(session.jamPulang)} WIB`}
+                    </p>
+                  )}
+                  {session.canClockIn || session.canClockOut ? (
+                    <Button
+                      type="button"
+                      variant={session.canClockOut ? "default" : "outline"}
+                      className="min-h-11 w-full"
+                      disabled={clockBusy}
+                      onClick={() => void handlePenugasanClock(session)}
+                      aria-label={`${actionLabel} ${penugasan.judulKegiatan}`}
+                    >
+                      {actionLabel}
+                    </Button>
+                  ) : !session.jamPulang && session.blockReason && (
+                    <p className="text-xs text-muted-foreground">{session.blockReason}</p>
+                  )}
+                </div>
+              );
+            })}
+          </section>
         )}
       </CardContent>
       {success && (

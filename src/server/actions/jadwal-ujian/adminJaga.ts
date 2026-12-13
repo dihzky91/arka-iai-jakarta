@@ -12,7 +12,11 @@ import {
   syncAdminJagaEvent,
   removeAdminJagaEvent,
 } from "@/server/actions/calendar";
-import { notifyPenugasanPengawas } from "@/server/lib/notifications";
+import {
+  buildNotificationEventKey,
+  emitPenugasanPengawasInTx,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import {
   adminJagaAssignSchema,
   type AdminJagaAssignInput,
@@ -146,30 +150,6 @@ export async function assignAdminJaga(
     return data.jamMulai < e.jamSelesai && data.jamSelesai > e.jamMulai;
   });
 
-  const id = nanoid();
-  await db
-    .insert(adminJaga)
-    .values({
-      id,
-      ujianId: parsed.ujianId,
-      pengawasId: parsed.pengawasId,
-      catatan: parsed.catatan || null,
-      konflik,
-    })
-    .onConflictDoUpdate({
-      target: [adminJaga.ujianId, adminJaga.pengawasId],
-      set: { catatan: parsed.catatan || null, konflik },
-    });
-
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "ASSIGN_ADMIN_JAGA",
-    entitasType: "admin_jaga",
-    entitasId: parsed.ujianId,
-    detail: { pengawasId: parsed.pengawasId, konflik },
-  });
-
-  // Sync to calendar & notify linked user
   const [ajUjian] = await db
     .select({
       mataPelajaran: jadwalUjian.mataPelajaran,
@@ -179,6 +159,59 @@ export async function assignAdminJaga(
     .leftJoin(kelasUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
     .where(eq(jadwalUjian.id, parsed.ujianId));
   const ajInfo = await getEffectivePengawasInfo(parsed.pengawasId);
+
+  const id = nanoid();
+  let postCommitEmail: (() => Promise<void>) | null = null;
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(adminJaga)
+      .values({
+        id,
+        ujianId: parsed.ujianId,
+        pengawasId: parsed.pengawasId,
+        catatan: parsed.catatan || null,
+        konflik,
+      })
+      .onConflictDoUpdate({
+        target: [adminJaga.ujianId, adminJaga.pengawasId],
+        set: { catatan: parsed.catatan || null, konflik },
+      });
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "ASSIGN_ADMIN_JAGA",
+        entitasType: "admin_jaga",
+        entitasId: parsed.ujianId,
+        detail: { pengawasId: parsed.pengawasId, konflik },
+      },
+      tx,
+    );
+
+    if (ajUjian && ajInfo?.userId) {
+      postCommitEmail = await emitPenugasanPengawasInTx(
+        {
+          userId: ajInfo.userId,
+          action: "assigned",
+          role: "admin_jaga",
+          mataPelajaran: ajUjian.mataPelajaran,
+          namaKelas: ajUjian.namaKelas ?? "",
+          tanggal: data.tanggalUjian,
+          jamMulai: data.jamMulai,
+          jamSelesai: data.jamSelesai,
+          entitasType: "jadwal_ujian",
+          entitasId: parsed.ujianId,
+          eventKey: buildNotificationEventKey(
+            "admin-jaga-assignment",
+            id,
+            "assigned",
+          ),
+        },
+        tx,
+      );
+    }
+  });
+
   if (ajUjian && ajInfo) {
     await syncAdminJagaEvent(
       id,
@@ -190,25 +223,13 @@ export async function assignAdminJaga(
       data.jamSelesai,
       ajInfo.userId,
     );
-    if (ajInfo.userId) {
-      await notifyPenugasanPengawas({
-        userId: ajInfo.userId,
-        action: "assigned",
-        role: "admin_jaga",
-        mataPelajaran: ajUjian.mataPelajaran,
-        namaKelas: ajUjian.namaKelas ?? "",
-        tanggal: data.tanggalUjian,
-        jamMulai: data.jamMulai,
-        jamSelesai: data.jamSelesai,
-        entitasType: "jadwal_ujian",
-        entitasId: parsed.ujianId,
-      });
-    }
   }
+  if (postCommitEmail) await (postCommitEmail as () => Promise<void>)();
 
   revalidatePath("/jadwal-ujian");
   revalidatePath(`/jadwal-ujian/${parsed.ujianId}`);
   revalidatePath("/jadwal-ujian/admin-jaga");
+  revalidateNotificationPaths();
   revalidatePath("/kalender");
   return { ok: true as const, konflik };
 }
@@ -234,31 +255,56 @@ export async function unassignAdminJaga(id: string) {
 
   const ajInfo = await getEffectivePengawasInfo(rows[0].pengawasId);
 
-  await removeAdminJagaEvent(id);
-  await db.delete(adminJaga).where(eq(adminJaga.id, id));
+  let postCommitUnassignEmail: (() => Promise<void>) | null = null;
+  const deletedRow = await db.transaction(async (tx) => {
+    const [deleted] = await tx
+      .delete(adminJaga)
+      .where(eq(adminJaga.id, id))
+      .returning({ id: adminJaga.id });
+    if (!deleted) return null;
 
-  if (ajInfo?.userId && rows[0].tanggalUjian) {
-    await notifyPenugasanPengawas({
-      userId: ajInfo.userId,
-      action: "unassigned",
-      role: "admin_jaga",
-      mataPelajaran: rows[0].mataPelajaran ?? [],
-      namaKelas: rows[0].namaKelas ?? "",
-      tanggal: rows[0].tanggalUjian,
-      jamMulai: rows[0].jamMulai,
-      jamSelesai: rows[0].jamSelesai,
-      entitasType: "jadwal_ujian",
-      entitasId: rows[0].ujianId,
-    });
-  }
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "UNASSIGN_ADMIN_JAGA",
+        entitasType: "admin_jaga",
+        entitasId: rows[0]!.ujianId,
+        detail: { pengawasId: rows[0]!.pengawasId },
+      },
+      tx,
+    );
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "UNASSIGN_ADMIN_JAGA",
-    entitasType: "admin_jaga",
-    entitasId: rows[0].ujianId,
-    detail: { pengawasId: rows[0].pengawasId },
+    if (ajInfo?.userId && rows[0]!.tanggalUjian) {
+      postCommitUnassignEmail = await emitPenugasanPengawasInTx(
+        {
+          userId: ajInfo.userId,
+          action: "unassigned",
+          role: "admin_jaga",
+          mataPelajaran: rows[0]!.mataPelajaran ?? [],
+          namaKelas: rows[0]!.namaKelas ?? "",
+          tanggal: rows[0]!.tanggalUjian,
+          jamMulai: rows[0]!.jamMulai,
+          jamSelesai: rows[0]!.jamSelesai,
+          entitasType: "jadwal_ujian",
+          entitasId: rows[0]!.ujianId,
+          eventKey: buildNotificationEventKey(
+            "admin-jaga-assignment",
+            id,
+            "unassigned",
+          ),
+        },
+        tx,
+      );
+    }
+    return deleted;
   });
+
+  if (!deletedRow) return { ok: false as const, error: "Admin jaga tidak ditemukan." };
+  await removeAdminJagaEvent(id);
+  if (postCommitUnassignEmail) {
+    await (postCommitUnassignEmail as () => Promise<void>)();
+  }
+  revalidateNotificationPaths();
 
   revalidatePath("/jadwal-ujian");
   revalidatePath(`/jadwal-ujian/${rows[0].ujianId}`);

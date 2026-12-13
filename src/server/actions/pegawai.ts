@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { revalidatePath, updateTag } from "next/cache";
 import { RBAC_CACHE_TAG } from "@/lib/rbac/capabilities";
 import { db } from "@/server/db";
@@ -23,6 +23,15 @@ import {
   suratKeluar,
   suratMasuk,
   disposisi,
+  notifications,
+  notificationEvents,
+  notificationPushSubscriptions,
+  notificationPushDeliveries,
+  attendanceNotificationRollouts,
+  absensiKaryawan,
+  attendanceDaySnapshots,
+  attendanceGroupMemberships,
+  attendanceRosterDays,
 } from "@/server/db/schema";
 import { auth, type AuthSession } from "@/server/auth";
 import { env } from "@/lib/env";
@@ -602,6 +611,25 @@ export async function deletePegawai(data: unknown) {
     .where(and(eq(suratKeluar.dibuatOleh, parsed.id), eq(suratKeluar.jenisSurat, "mou")));
   const suratMouCount = suratMouRows[0]?.count ?? 0;
 
+  // 6. F2-REV-05: Cek riwayat snapshot absensi (retensi immutable sesuai persetujuan pemilik)
+  const attendanceSnapshotRows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(attendanceDaySnapshots)
+    .where(eq(attendanceDaySnapshots.userId, parsed.id));
+  const attendanceSnapshotCount = attendanceSnapshotRows[0]?.count ?? 0;
+
+  const linkedSnapshotAttendanceRows = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(absensiKaryawan)
+    .where(
+      and(
+        eq(absensiKaryawan.userId, parsed.id),
+        isNotNull(absensiKaryawan.attendanceSnapshotId),
+      ),
+    );
+  const linkedSnapshotAttendanceCount =
+    linkedSnapshotAttendanceRows[0]?.count ?? 0;
+
   if (activePejabat) {
     return {
       ok: false as const,
@@ -626,10 +654,53 @@ export async function deletePegawai(data: unknown) {
     };
   }
 
+  const totalSnapshots =
+    Number(attendanceSnapshotCount) + Number(linkedSnapshotAttendanceCount);
+  if (totalSnapshots > 0) {
+    return {
+      ok: false as const,
+      error: `Pegawai memiliki riwayat snapshot absensi (${Math.max(Number(attendanceSnapshotCount), Number(linkedSnapshotAttendanceCount))} catatan). Hapus permanen diblokir. Gunakan Nonaktifkan Pegawai.`,
+    };
+  }
+
   // ── Jika aman, lanjut hard delete ──
 
   // Semua DELETE dalam satu transaction — atomic: semua atau tidak sama sekali.
-  await db.transaction(async (tx) => {
+  const txResult = await db.transaction(async (tx) => {
+    // Re-verifikasi snapshot di dalam transaksi setelah lock user (mencegah race pembentukan snapshot)
+    const userLockQuery = tx
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, parsed.id));
+    if (typeof (userLockQuery as { for?: unknown }).for === "function") {
+      await (userLockQuery as unknown as { for: (mode: "update") => Promise<unknown> }).for("update");
+    } else {
+      await userLockQuery;
+    }
+
+    const [txSnap] = await tx
+      .select({ id: attendanceDaySnapshots.id })
+      .from(attendanceDaySnapshots)
+      .where(eq(attendanceDaySnapshots.userId, parsed.id))
+      .limit(1);
+    const [txLinkedAbsensi] = await tx
+      .select({ id: absensiKaryawan.id })
+      .from(absensiKaryawan)
+      .where(
+        and(
+          eq(absensiKaryawan.userId, parsed.id),
+          isNotNull(absensiKaryawan.attendanceSnapshotId),
+        ),
+      )
+      .limit(1);
+    if (txSnap || txLinkedAbsensi) {
+      return {
+        ok: false as const,
+        error:
+          "Pegawai memiliki riwayat snapshot absensi. Hapus permanen diblokir. Gunakan Nonaktifkan Pegawai.",
+      };
+    }
+
     // Hapus sub-entitas pegawai
     await tx.delete(pegawaiKeluarga).where(eq(pegawaiKeluarga.userId, parsed.id));
     await tx.delete(pegawaiPendidikan).where(eq(pegawaiPendidikan.userId, parsed.id));
@@ -643,12 +714,60 @@ export async function deletePegawai(data: unknown) {
       .delete(pegawaiPernyataanIntegritas)
       .where(eq(pegawaiPernyataanIntegritas.userId, parsed.id));
 
+    // Bersihkan keanggotaan & roster absensi untuk akun tanpa snapshot
+    await tx
+      .delete(attendanceRosterDays)
+      .where(eq(attendanceRosterDays.userId, parsed.id));
+    await tx
+      .delete(attendanceGroupMemberships)
+      .where(eq(attendanceGroupMemberships.userId, parsed.id));
+
+    // Bersihkan artefak notifikasi & push binding milik akun yang memenuhi syarat hard delete
+    const userEventRows = await tx
+      .select({ id: notificationEvents.id })
+      .from(notificationEvents)
+      .where(eq(notificationEvents.userId, parsed.id));
+    const userSubRows = await tx
+      .select({ id: notificationPushSubscriptions.id })
+      .from(notificationPushSubscriptions)
+      .where(eq(notificationPushSubscriptions.userId, parsed.id));
+
+    const userEventIds = userEventRows.map((row) => row.id);
+    const userSubIds = userSubRows.map((row) => row.id);
+
+    if (userEventIds.length > 0) {
+      await tx
+        .delete(notificationPushDeliveries)
+        .where(inArray(notificationPushDeliveries.eventId, userEventIds));
+    }
+    if (userSubIds.length > 0) {
+      await tx
+        .delete(notificationPushDeliveries)
+        .where(inArray(notificationPushDeliveries.subscriptionId, userSubIds));
+    }
+    await tx.delete(notifications).where(eq(notifications.userId, parsed.id));
+    await tx
+      .delete(notificationPushSubscriptions)
+      .where(eq(notificationPushSubscriptions.userId, parsed.id));
+    await tx
+      .delete(notificationEvents)
+      .where(eq(notificationEvents.userId, parsed.id));
+    await tx
+      .update(attendanceNotificationRollouts)
+      .set({ updatedBy: null })
+      .where(eq(attendanceNotificationRollouts.updatedBy, parsed.id));
+
     // Hapus auth account & invitation records sebelum hapus user
     await tx.delete(account).where(eq(account.userId, parsed.id));
     await tx.delete(userInvitations).where(eq(userInvitations.email, target.email));
 
     await tx.delete(users).where(eq(users.id, parsed.id));
+    return { ok: true as const };
   });
+
+  if (!txResult.ok) {
+    return txResult;
+  }
 
   // Side effects di luar transaction
   await writeAuditLog({

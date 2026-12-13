@@ -41,6 +41,16 @@ import {
   STATUS_PENUGASAN_LABELS,
 } from "./penugasan-export";
 
+function formatWibTime(value: Date | string | null): string {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: APP_TIME_ZONE,
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(value));
+}
+
 const AKSI_LABELS: Record<string, string> = {
   diajukan: "Mengajukan penugasan",
   dikoreksi_ulang: "Mengoreksi & mengajukan ulang",
@@ -243,6 +253,24 @@ export function PenugasanDetailModal({
                   : "Penyesuaian / tukar jadwal"}
               </div>
             )}
+
+            <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-xs">
+              <p className="font-medium text-muted-foreground">Absensi terhubung:</p>
+              {row.absensi ? (
+                <p className="mt-0.5 tabular-nums text-foreground">
+                  Masuk {formatWibTime(row.absensi.jamMasuk)} · Pulang{" "}
+                  {formatWibTime(row.absensi.jamPulang)} ·{" "}
+                  {row.absensi.modeKerja.replace("_", " ").toUpperCase()} ·{" "}
+                  {row.absensi.sumber === "sesi_penugasan"
+                    ? "Sesi Penugasan"
+                    : "Hadir di Luar Jadwal"}
+                </p>
+              ) : (
+                <p className="mt-0.5 text-muted-foreground">
+                  Belum ada Clock In yang memakai penugasan ini.
+                </p>
+              )}
+            </div>
 
             {row.keterangan && (
               <div className="rounded-lg border border-border/60 bg-muted/20 px-3 py-2 text-xs">

@@ -56,8 +56,11 @@ import {
   validasiSaldoCuti,
   SaldoCutiTidakCukup,
 } from "@/server/lib/saldo-cuti";
-import { createNotification } from "@/server/lib/notifications";
-import { checkNotificationPreference } from "@/server/lib/notification-preferences";
+import {
+  buildNotificationEventKey,
+  emitNotification,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import { writeAuditLog } from "@/server/lib/audit";
 import { revalidateDashboardTag } from "@/server/actions/statistics";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
@@ -158,27 +161,29 @@ export type CutiSummaryCounts = {
 
 // ─── INTERNAL HELPERS ─────────────────────────────────────────────────────────
 
-async function sendCutiInAppNotification(params: {
-  userId: string;
-  type: "cuti_approval" | "cuti_status";
-  title: string;
-  message: string;
-  cutiId: string;
-}) {
-  try {
-    const pref = await checkNotificationPreference(params.userId, params.type);
-    if (!pref.inApp) return;
-    await createNotification({
+async function emitCutiNotificationInTx(
+  params: {
+    userId: string;
+    type: "cuti_approval" | "cuti_status";
+    title: string;
+    message: string;
+    cutiId: string;
+    eventKey: string;
+  },
+  tx: DBTransaction,
+) {
+  await emitNotification(
+    {
       userId: params.userId,
       type: params.type,
       title: params.title,
       message: params.message,
       entitasType: "pengajuan_cuti",
       entitasId: params.cutiId,
-    });
-  } catch (err) {
-    console.warn("[cuti] Gagal membuat notifikasi:", err);
-  }
+      eventKey: params.eventKey,
+    },
+    tx,
+  );
 }
 
 async function generateApprovalCode(tx: DBTransaction, tahun: number): Promise<string> {
@@ -629,56 +634,64 @@ export async function createPengajuanCuti(input: unknown) {
         delegasiUserId,
       },
     }, tx);
-    return { ok: true as const };
-  });
-  if (!saved.ok) return saved;
 
-  const jenisLabel = JENIS_CUTI_LABEL[data.jenisCuti] ?? data.jenisCuti;
-  const rentangLabel =
-    data.tanggalMulai === data.tanggalSelesai
-      ? formatIsoDateShortId(data.tanggalMulai)
-      : `${formatIsoDateShortId(data.tanggalMulai)} – ${formatIsoDateShortId(data.tanggalSelesai)}`;
+    const jenisLabel = JENIS_CUTI_LABEL[data.jenisCuti] ?? data.jenisCuti;
+    const rentangLabel =
+      data.tanggalMulai === data.tanggalSelesai
+        ? formatIsoDateShortId(data.tanggalMulai)
+        : `${formatIsoDateShortId(data.tanggalMulai)} – ${formatIsoDateShortId(data.tanggalSelesai)}`;
 
-  // Notifikasi ke Approver Tahap 1
-  await sendCutiInAppNotification({
-    userId: approver1.id,
-    type: "cuti_approval",
-    title: "Pengajuan Cuti Menunggu Persetujuan",
-    message: `**${requester.namaLengkap}** mengajukan **${jenisLabel}** (${calc.workingDays} hari kerja, ${rentangLabel}) dan menunggu persetujuan Anda (${rule.effectiveLabelTahap1}).`,
-    cutiId,
-  });
+    // Notifikasi ke Approver Tahap 1 dalam transaksi yang sama
+    await emitCutiNotificationInTx(
+      {
+        userId: approver1.id,
+        type: "cuti_approval",
+        title: "Pengajuan Cuti Menunggu Persetujuan",
+        message: `**${requester.namaLengkap}** mengajukan **${jenisLabel}** (${calc.workingDays} hari kerja, ${rentangLabel}) dan menunggu persetujuan Anda (${rule.effectiveLabelTahap1}).`,
+        cutiId,
+        eventKey: buildNotificationEventKey("cuti", cutiId, "step-1", "created-approver"),
+      },
+      tx,
+    );
 
-  // Notifikasi info ke PIC / Delegasi jika dipilih
-  if (delegasiUserId) {
-    await sendCutiInAppNotification({
-      userId: delegasiUserId,
-      type: "cuti_status",
-      title: "Penunjukan PIC Pengganti Cuti",
-      message: `**${requester.namaLengkap}** menunjuk Anda sebagai PIC pengganti selama cuti (${rentangLabel}).`,
-      cutiId,
-    });
-  }
+    if (delegasiUserId) {
+      await emitCutiNotificationInTx(
+        {
+          userId: delegasiUserId,
+          type: "cuti_status",
+          title: "Penunjukan PIC Pengganti Cuti",
+          message: `**${requester.namaLengkap}** menunjuk Anda sebagai PIC pengganti selama cuti (${rentangLabel}).`,
+          cutiId,
+          eventKey: buildNotificationEventKey("cuti", cutiId, "step-0", "created-delegasi"),
+        },
+        tx,
+      );
+    }
 
-  // Notifikasi info ke penerima CC (tim divisi / rekan yang dipilih)
-  const ccTargets = ccUserIds.filter(
-    (uid) => uid !== approver1.id && uid !== approver2?.id && uid !== delegasiUserId,
-  );
-  if (ccTargets.length > 0) {
-    await Promise.all(
-      ccTargets.map((ccUid) =>
-        sendCutiInAppNotification({
+    const ccTargets = ccUserIds.filter(
+      (uid) => uid !== approver1.id && uid !== approver2?.id && uid !== delegasiUserId,
+    );
+    for (const ccUid of ccTargets) {
+      await emitCutiNotificationInTx(
+        {
           userId: ccUid,
           type: "cuti_status",
           title: "CC: Pengajuan Cuti Rekan Kerja",
           message: `**${requester.namaLengkap}** mengajukan **${jenisLabel}** (${calc.workingDays} hari kerja, ${rentangLabel}). Anda di-CC sebagai informasi.`,
           cutiId,
-        }),
-      ),
-    );
-  }
+          eventKey: buildNotificationEventKey("cuti", cutiId, "step-0", "created-cc"),
+        },
+        tx,
+      );
+    }
+
+    return { ok: true as const };
+  });
+  if (!saved.ok) return saved;
 
   revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
   revalidatePath("/cuti");
+  revalidateNotificationPaths();
 
   return {
     ok: true as const,
@@ -1029,9 +1042,9 @@ export async function processCutiApproval(input: unknown) {
 
   const { id, action, catatan, expectedStep } = parsed.data;
 
-  const notifications: Parameters<typeof sendCutiInAppNotification>[0][] = [];
   try {
     const result = await db.transaction(async (tx) => {
+      const notificationsToEmit: Parameters<typeof emitCutiNotificationInTx>[0][] = [];
       const [cuti] = await tx
         .select({
           id: pengajuanCuti.id,
@@ -1156,12 +1169,18 @@ export async function processCutiApproval(input: unknown) {
           })
           .where(eq(pengajuanCuti.id, id));
 
-        notifications.push({
+        notificationsToEmit.push({
           userId: cuti.userId,
           type: "cuti_status",
           title: "Pengajuan Cuti Ditolak",
           message: `Pengajuan **${jenisLabel}** (${rentangLabel}) Anda ditolak oleh **${actorName}**. Alasan: ${catatan}`,
           cutiId: id,
+          eventKey: buildNotificationEventKey(
+            "cuti",
+            id,
+            `step-${activeStep?.stepOrder ?? 1}`,
+            "rejected-requester",
+          ),
         });
 
         await writeAuditLog({
@@ -1174,6 +1193,10 @@ export async function processCutiApproval(input: unknown) {
             rejectedReason: catatan,
           },
         }, tx);
+
+        for (const notif of notificationsToEmit) {
+          await emitCutiNotificationInTx(notif, tx);
+        }
 
         return { ok: true as const, final: true };
       }
@@ -1213,20 +1236,32 @@ export async function processCutiApproval(input: unknown) {
           .where(eq(users.id, nextStep.approverId))
           .limit(1);
 
-        notifications.push({
+        notificationsToEmit.push({
           userId: nextStep.approverId,
           type: "cuti_approval",
           title: "Pengajuan Cuti Menunggu Persetujuan Tahap 2",
           message: `**${cuti.namaPemohon ?? "Karyawan"}** mengajukan **${jenisLabel}** (${cuti.jumlahHari} hari kerja, ${rentangLabel}). Tahap 1 telah disetujui **${actorName}**, menunggu persetujuan Anda (${nextStep.stepLabel}).`,
           cutiId: id,
+          eventKey: buildNotificationEventKey(
+            "cuti",
+            id,
+            `step-${nextStep.stepOrder}`,
+            "pending-approver",
+          ),
         });
 
-        notifications.push({
+        notificationsToEmit.push({
           userId: cuti.userId,
           type: "cuti_status",
           title: "Persetujuan Cuti Tahap 1 Disetujui",
           message: `Pengajuan **${jenisLabel}** (${rentangLabel}) Anda telah disetujui tahap 1 oleh **${actorName}** dan diteruskan ke **${nextApprover?.namaLengkap ?? "Approver Tahap 2"}**.`,
           cutiId: id,
+          eventKey: buildNotificationEventKey(
+            "cuti",
+            id,
+            `step-${activeStep?.stepOrder ?? 1}`,
+            "approved-requester",
+          ),
         });
 
         await writeAuditLog({
@@ -1241,6 +1276,10 @@ export async function processCutiApproval(input: unknown) {
             catatan: catatan || null,
           },
         }, tx);
+
+        for (const notif of notificationsToEmit) {
+          await emitCutiNotificationInTx(notif, tx);
+        }
 
         return { ok: true as const, final: false };
       }
@@ -1284,21 +1323,33 @@ export async function processCutiApproval(input: unknown) {
         approvalCode,
       });
 
-      notifications.push({
+      notificationsToEmit.push({
         userId: cuti.userId,
         type: "cuti_status",
         title: "Pengajuan Cuti Disetujui",
         message: `Pengajuan **${jenisLabel}** (${cuti.jumlahHari} hari kerja, ${rentangLabel}) Anda telah disetujui final oleh **${actorName}** (Kode: **${approvalCode}**).`,
         cutiId: id,
+        eventKey: buildNotificationEventKey(
+          "cuti",
+          id,
+          `step-${activeStep?.stepOrder ?? 1}`,
+          "final-approved-requester",
+        ),
       });
 
       if (cuti.delegasiUserId) {
-        notifications.push({
+        notificationsToEmit.push({
           userId: cuti.delegasiUserId,
           type: "cuti_status",
           title: "Cuti Rekan (PIC Pengganti) Disetujui",
           message: `Cuti **${cuti.namaPemohon ?? "Karyawan"}** pada **${rentangLabel}** telah disetujui. Anda tercatat sebagai PIC pengganti selama periode tersebut.`,
           cutiId: id,
+          eventKey: buildNotificationEventKey(
+            "cuti",
+            id,
+            `step-${activeStep?.stepOrder ?? 1}`,
+            "final-approved-delegasi",
+          ),
         });
       }
 
@@ -1313,12 +1364,17 @@ export async function processCutiApproval(input: unknown) {
           catatan: catatan || null,
         },
       }, tx);
+
+      for (const notif of notificationsToEmit) {
+        await emitCutiNotificationInTx(notif, tx);
+      }
+
       return { ok: true as const, final: true, approvalCode };
     });
     if (!result.ok) return result;
-    await Promise.all(notifications.map(sendCutiInAppNotification));
     revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
     revalidatePath("/cuti");
+    revalidateNotificationPaths();
     if (result.final && action === "disetujui") revalidatePath("/absensi");
     return result;
   } catch (error) {
@@ -1345,8 +1401,8 @@ export async function cancelPengajuanCuti(input: unknown) {
 
   const { id, reason } = parsed.data;
 
-  const notifications: Parameters<typeof sendCutiInAppNotification>[0][] = [];
   const result = await db.transaction(async (tx) => {
+    const notificationsToEmit: Parameters<typeof emitCutiNotificationInTx>[0][] = [];
     const [cuti] = await tx
       .select({
         id: pengajuanCuti.id,
@@ -1436,12 +1492,18 @@ export async function cancelPengajuanCuti(input: unknown) {
         : `${formatIsoDateShortId(cuti.tanggalMulai)} – ${formatIsoDateShortId(cuti.tanggalSelesai)}`;
 
     if (!isOwn) {
-      notifications.push({
+      notificationsToEmit.push({
         userId: cuti.userId,
         type: "cuti_status",
         title: "Pengajuan Cuti Dibatalkan",
         message: `Pengajuan **${jenisLabel}** (${rentangLabel}) Anda telah dibatalkan${reason ? `: ${reason}` : ""}.`,
         cutiId: id,
+        eventKey: buildNotificationEventKey(
+          "cuti",
+          id,
+          `step-${cuti.currentStep ?? 1}`,
+          "cancelled-requester",
+        ),
       });
     }
 
@@ -1455,12 +1517,17 @@ export async function cancelPengajuanCuti(input: unknown) {
         reason: reason || null,
       },
     }, tx);
+
+    for (const notif of notificationsToEmit) {
+      await emitCutiNotificationInTx(notif, tx);
+    }
+
     return { ok: true as const };
   });
   if (!result.ok) return result;
-  await Promise.all(notifications.map(sendCutiInAppNotification));
   revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
   revalidatePath("/cuti");
   revalidatePath("/absensi");
+  revalidateNotificationPaths();
   return result;
 }

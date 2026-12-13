@@ -12,8 +12,11 @@ const PUBLIC_PREFIXES = [
 ];
 
 export function proxy(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-  let forwardedHeaders: Headers | null = null;
+  const { pathname, search } = request.nextUrl;
+  const fullPath = search ? `${pathname}${search}` : pathname;
+  const forwardedHeaders = new Headers(request.headers);
+  forwardedHeaders.set("x-pathname", pathname);
+  forwardedHeaders.set("x-return-path", fullPath);
 
   if (process.env.NODE_ENV !== "production") {
     const origin = request.headers.get("origin");
@@ -22,7 +25,6 @@ export function proxy(request: NextRequest) {
         const originHost = new URL(origin).host;
         const forwardedHost = request.headers.get("x-forwarded-host");
         if (originHost && originHost !== forwardedHost) {
-          forwardedHeaders = new Headers(request.headers);
           forwardedHeaders.set("x-forwarded-host", originHost);
         }
       } catch {
@@ -48,13 +50,11 @@ export function proxy(request: NextRequest) {
   if (!isPublic && !isLoggedIn) {
     const loginUrl = new URL("/login", request.url);
     // Simpan tujuan asal agar bisa di-redirect balik setelah login
-    loginUrl.searchParams.set("redirect", pathname);
+    loginUrl.searchParams.set("redirect", fullPath);
     return NextResponse.redirect(loginUrl);
   }
 
-  return forwardedHeaders
-    ? NextResponse.next({ request: { headers: forwardedHeaders } })
-    : NextResponse.next();
+  return NextResponse.next({ request: { headers: forwardedHeaders } });
 }
 
 // Terapkan proxy ke semua route kecuali asset statis, file PWA, & API auth

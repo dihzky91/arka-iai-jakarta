@@ -19,7 +19,12 @@ import {
   requirePermission,
   requireSession,
 } from "@/server/actions/auth";
-import { createNotification } from "@/server/lib/notifications";
+import {
+  buildNotificationEventKey,
+  emitNotification,
+  emitNotificationBulk,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import { writeAuditLog } from "@/server/lib/audit";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 
@@ -254,71 +259,100 @@ export async function createTukarJadwalRequest(
     new Set([...mandatoryCcIds, ...(data.ccUserIds ?? [])]),
   );
 
-  const [created] = await db
-    .insert(tukarJadwalRequests)
-    .values({
-      tipe: data.tipe,
-      jadwalAsalId: data.jadwalAsalId,
-      jadwalAsalLabel: data.jadwalAsalLabel,
-      jadwalTujuanId: data.jadwalTujuanId || null,
-      jadwalTujuanLabel: data.jadwalTujuanLabel || null,
-      pemohonUserId: session.user.id,
-      targetUserId: data.targetUserId,
-      alasan: data.alasan || null,
-      ccUserIds: mergedCcIds,
-      status: "menunggu_konfirmasi",
-    })
-    .returning();
+  const created = await db.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(tukarJadwalRequests)
+      .values({
+        tipe: data.tipe,
+        jadwalAsalId: data.jadwalAsalId,
+        jadwalAsalLabel: data.jadwalAsalLabel,
+        jadwalTujuanId: data.jadwalTujuanId || null,
+        jadwalTujuanLabel: data.jadwalTujuanLabel || null,
+        pemohonUserId: session.user.id,
+        targetUserId: data.targetUserId,
+        alasan: data.alasan || null,
+        ccUserIds: mergedCcIds,
+        status: "menunggu_konfirmasi",
+      })
+      .returning();
+
+    if (!inserted) return null;
+
+    const [pemohonRow] = await tx
+      .select({ namaLengkap: users.namaLengkap })
+      .from(users)
+      .where(eq(users.id, session.user.id))
+      .limit(1);
+    const pemohonNama = pemohonRow?.namaLengkap ?? "Rekan kerja";
+    const tipeLabel =
+      data.tipe === "admin_jaga" ? "Admin Jaga" : "Pengawas Ujian";
+
+    await emitNotification(
+      {
+        userId: data.targetUserId,
+        type: "system",
+        title: `Permintaan Tukar Jadwal ${tipeLabel}`,
+        message: `**${pemohonNama}** mengajak tukar jadwal **${tipeLabel}** (${data.jadwalAsalLabel}). Klik Setuju jika Anda sepakat agar jadwal otomatis berubah.`,
+        entitasType: "tukar_jadwal",
+        entitasId: inserted.id,
+        eventKey: buildNotificationEventKey(
+          "tukar-jadwal",
+          inserted.id,
+          "created-target",
+        ),
+        legacyAlwaysInApp: true,
+      },
+      tx,
+    );
+
+    const ccTargets = mergedCcIds.filter(
+      (uid) => uid !== session.user.id && uid !== data.targetUserId,
+    );
+    if (ccTargets.length > 0) {
+      const ccEventKey = buildNotificationEventKey(
+        "tukar-jadwal",
+        inserted.id,
+        "created-cc",
+      );
+      await emitNotificationBulk(
+        ccTargets.map((uid) => ({
+          userId: uid,
+          type: "system" as const,
+          title: `CC: Pengajuan Tukar Jadwal ${tipeLabel}`,
+          message: `**${pemohonNama}** mengajukan tukar jadwal **${tipeLabel}** (${data.jadwalAsalLabel}) — menunggu konfirmasi rekan pengganti.`,
+          entitasType: "tukar_jadwal",
+          entitasId: inserted.id,
+          eventKey: ccEventKey,
+          legacyAlwaysInApp: true,
+        })),
+        tx,
+      );
+    }
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "TUKAR_JADWAL_CREATED",
+        entitasType: "tukar_jadwal",
+        entitasId: inserted.id,
+        detail: {
+          tipe: data.tipe,
+          targetUserId: data.targetUserId,
+          ccUserIds: mergedCcIds,
+        },
+      },
+      tx,
+    );
+
+    return inserted;
+  });
 
   if (!created) {
     return { ok: false as const, error: "Gagal membuat pengajuan tukar jadwal." };
   }
 
-  const [pemohonRow] = await db
-    .select({ namaLengkap: users.namaLengkap })
-    .from(users)
-    .where(eq(users.id, session.user.id))
-    .limit(1);
-  const pemohonNama = pemohonRow?.namaLengkap ?? "Rekan kerja";
-  const tipeLabel =
-    data.tipe === "admin_jaga" ? "Admin Jaga" : "Pengawas Ujian";
-
-  // Notifikasi ke rekan target untuk konfirmasi 2 arah
-  await createNotification({
-    userId: data.targetUserId,
-    type: "system",
-    title: `Permintaan Tukar Jadwal ${tipeLabel}`,
-    message: `**${pemohonNama}** mengajak tukar jadwal **${tipeLabel}** (${data.jadwalAsalLabel}). Klik Setuju jika Anda sepakat agar jadwal otomatis berubah.`,
-    entitasType: "tukar_jadwal",
-    entitasId: created.id,
-  });
-
-  // Notifikasi ke semua CC (termasuk Lydia & Stevani)
-  const ccTargets = mergedCcIds.filter(
-    (uid) => uid !== session.user.id && uid !== data.targetUserId,
-  );
-  await Promise.all(
-    ccTargets.map((uid) =>
-      createNotification({
-        userId: uid,
-        type: "system",
-        title: `CC: Pengajuan Tukar Jadwal ${tipeLabel}`,
-        message: `**${pemohonNama}** mengajukan tukar jadwal **${tipeLabel}** (${data.jadwalAsalLabel}) — menunggu konfirmasi rekan pengganti.`,
-        entitasType: "tukar_jadwal",
-        entitasId: created.id,
-      }),
-    ),
-  );
-
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "TUKAR_JADWAL_CREATED",
-    entitasType: "tukar_jadwal",
-    entitasId: created.id,
-    detail: { tipe: data.tipe, targetUserId: data.targetUserId, ccUserIds: mergedCcIds },
-  });
-
   revalidatePath("/jadwal-ujian/tukar-jadwal");
+  revalidateNotificationPaths();
   return { ok: true as const, id: created.id };
 }
 
@@ -328,51 +362,61 @@ export async function respondTukarJadwalRequest(input: {
   catatan?: string;
 }) {
   const session = await requireSession();
-  const [req] = await db
-    .select()
-    .from(tukarJadwalRequests)
-    .where(eq(tukarJadwalRequests.id, input.id))
-    .limit(1);
+  const txResult = await db.transaction(async (tx) => {
+    const [req] = await tx
+      .select()
+      .from(tukarJadwalRequests)
+      .where(eq(tukarJadwalRequests.id, input.id))
+      .for("update");
 
-  if (!req) {
-    return { ok: false as const, error: "Pengajuan tukar jadwal tidak ditemukan." };
-  }
-  if (req.status !== "menunggu_konfirmasi") {
-    return { ok: false as const, error: "Pengajuan ini sudah diproses sebelumnya." };
-  }
-  if (req.targetUserId !== session.user.id) {
-    return {
-      ok: false as const,
-      error: "Hanya rekan pengganti yang dituju yang dapat menyetujui atau menolak.",
-    };
-  }
-
-  const now = new Date();
-  const nextStatus: TukarJadwalStatus =
-    input.action === "approve" ? "disetujui" : "ditolak";
-
-  if (input.action === "approve") {
-    // Cari pengawas.id untuk pemohon & target
-    const pengawasRows = await db
-      .select({ id: pengawas.id, userId: pengawas.userId })
-      .from(pengawas)
-      .where(
-        or(
-          eq(pengawas.userId, req.pemohonUserId),
-          eq(pengawas.userId, req.targetUserId),
-        ),
-      );
-    const pemohonPengawas = pengawasRows.find((p) => p.userId === req.pemohonUserId);
-    const targetPengawas = pengawasRows.find((p) => p.userId === req.targetUserId);
-
-    if (!targetPengawas) {
+    if (!req) {
       return {
         ok: false as const,
-        error: "Akun Anda belum tertaut ke data Pengawas / Admin Jaga.",
+        error: "Pengajuan tukar jadwal tidak ditemukan.",
+      };
+    }
+    if (req.status !== "menunggu_konfirmasi") {
+      return {
+        ok: false as const,
+        error: "Pengajuan ini sudah diproses sebelumnya.",
+      };
+    }
+    if (req.targetUserId !== session.user.id) {
+      return {
+        ok: false as const,
+        error:
+          "Hanya rekan pengganti yang dituju yang dapat menyetujui atau menolak.",
       };
     }
 
-    await db.transaction(async (tx) => {
+    const now = new Date();
+    const nextStatus: TukarJadwalStatus =
+      input.action === "approve" ? "disetujui" : "ditolak";
+
+    if (input.action === "approve") {
+      const pengawasRows = await tx
+        .select({ id: pengawas.id, userId: pengawas.userId })
+        .from(pengawas)
+        .where(
+          or(
+            eq(pengawas.userId, req.pemohonUserId),
+            eq(pengawas.userId, req.targetUserId),
+          ),
+        );
+      const pemohonPengawas = pengawasRows.find(
+        (p) => p.userId === req.pemohonUserId,
+      );
+      const targetPengawas = pengawasRows.find(
+        (p) => p.userId === req.targetUserId,
+      );
+
+      if (!targetPengawas) {
+        return {
+          ok: false as const,
+          error: "Akun Anda belum tertaut ke data Pengawas / Admin Jaga.",
+        };
+      }
+
       if (req.tipe === "admin_jaga") {
         await tx
           .update(jadwalAdminJaga)
@@ -398,19 +442,9 @@ export async function respondTukarJadwalRequest(input: {
             .where(eq(penugasanPengawas.id, req.jadwalTujuanId));
         }
       }
+    }
 
-      await tx
-        .update(tukarJadwalRequests)
-        .set({
-          status: nextStatus,
-          responCatatan: input.catatan?.trim() || null,
-          respondedAt: now,
-          updatedAt: now,
-        })
-        .where(eq(tukarJadwalRequests.id, req.id));
-    });
-  } else {
-    await db
+    const [updatedReq] = await tx
       .update(tukarJadwalRequests)
       .set({
         status: nextStatus,
@@ -418,54 +452,88 @@ export async function respondTukarJadwalRequest(input: {
         respondedAt: now,
         updatedAt: now,
       })
-      .where(eq(tukarJadwalRequests.id, req.id));
-  }
+      .where(
+        and(
+          eq(tukarJadwalRequests.id, req.id),
+          eq(tukarJadwalRequests.status, "menunggu_konfirmasi"),
+        ),
+      )
+      .returning({ id: tukarJadwalRequests.id });
 
-  const [targetRow] = await db
-    .select({ namaLengkap: users.namaLengkap })
-    .from(users)
-    .where(eq(users.id, session.user.id))
-    .limit(1);
-  const targetNama = targetRow?.namaLengkap ?? "Rekan pengganti";
-  const tipeLabel = req.tipe === "admin_jaga" ? "Admin Jaga" : "Pengawas Ujian";
+    if (!updatedReq) {
+      return {
+        ok: false as const,
+        error: "Pengajuan ini sudah diproses sebelumnya.",
+      };
+    }
 
-  const notifyIds = Array.from(
-    new Set([req.pemohonUserId, ...(req.ccUserIds ?? [])]),
-  ).filter((uid) => uid !== session.user.id);
+    const [targetRow] = await tx
+      .select({ namaLengkap: users.namaLengkap })
+      .from(users)
+      .where(eq(users.id, session.user.id))
+      .limit(1);
+    const targetNama = targetRow?.namaLengkap ?? "Rekan pengganti";
+    const tipeLabel =
+      req.tipe === "admin_jaga" ? "Admin Jaga" : "Pengawas Ujian";
 
-  await Promise.all(
-    notifyIds.map((uid) =>
-      createNotification({
-        userId: uid,
-        type: "system",
-        title:
+    const notifyIds = Array.from(
+      new Set([req.pemohonUserId, ...(req.ccUserIds ?? [])]),
+    ).filter((uid) => uid !== session.user.id);
+
+    if (notifyIds.length > 0) {
+      const respondedKey = buildNotificationEventKey(
+        "tukar-jadwal",
+        req.id,
+        `responded-${input.action}`,
+      );
+      await emitNotificationBulk(
+        notifyIds.map((uid) => ({
+          userId: uid,
+          type: "system" as const,
+          title:
+            input.action === "approve"
+              ? `Tukar Jadwal ${tipeLabel} Disetujui`
+              : `Tukar Jadwal ${tipeLabel} Ditolak`,
+          message:
+            input.action === "approve"
+              ? `**${targetNama}** menyetujui tukar jadwal **${tipeLabel}** (${req.jadwalAsalLabel}). Jadwal di sistem sudah otomatis diperbarui.`
+              : `**${targetNama}** menolak permintaan tukar jadwal **${tipeLabel}** (${req.jadwalAsalLabel}).`,
+          entitasType: "tukar_jadwal",
+          entitasId: req.id,
+          eventKey: respondedKey,
+          legacyAlwaysInApp: true,
+        })),
+        tx,
+      );
+    }
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi:
           input.action === "approve"
-            ? `Tukar Jadwal ${tipeLabel} Disetujui`
-            : `Tukar Jadwal ${tipeLabel} Ditolak`,
-        message:
-          input.action === "approve"
-            ? `**${targetNama}** menyetujui tukar jadwal **${tipeLabel}** (${req.jadwalAsalLabel}). Jadwal di sistem sudah otomatis diperbarui.`
-            : `**${targetNama}** menolak permintaan tukar jadwal **${tipeLabel}** (${req.jadwalAsalLabel}).`,
+            ? "TUKAR_JADWAL_APPROVED"
+            : "TUKAR_JADWAL_REJECTED",
         entitasType: "tukar_jadwal",
         entitasId: req.id,
-      }),
-    ),
-  );
+        detail: {
+          tipe: req.tipe,
+          jadwalAsalId: req.jadwalAsalId,
+          jadwalTujuanId: req.jadwalTujuanId,
+        },
+      },
+      tx,
+    );
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi:
-      input.action === "approve"
-        ? "TUKAR_JADWAL_APPROVED"
-        : "TUKAR_JADWAL_REJECTED",
-    entitasType: "tukar_jadwal",
-    entitasId: req.id,
-    detail: { tipe: req.tipe, jadwalAsalId: req.jadwalAsalId, jadwalTujuanId: req.jadwalTujuanId },
+    return { ok: true as const };
   });
+
+  if (!txResult.ok) return txResult;
 
   revalidatePath("/jadwal-ujian/tukar-jadwal");
   revalidatePath("/jadwal-ujian");
   revalidatePath("/kalender");
+  revalidateNotificationPaths();
   return { ok: true as const };
 }
 

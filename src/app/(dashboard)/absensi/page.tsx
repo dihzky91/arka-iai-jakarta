@@ -1,25 +1,38 @@
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { AbsensiManager } from "@/components/absensi/AbsensiManager";
-import { getCurrentUserAccess, requireSession } from "@/server/actions/auth";
+import { getAttendanceAccess, requireSession } from "@/server/actions/auth";
 import { getTodayClockStatus } from "@/server/actions/absensi-clock";
+import { userHasExplicitCapability } from "@/server/lib/user-capabilities";
 
 export const metadata: Metadata = {
   title: "Absensi Karyawan | ARKA",
 };
 
-export default async function Page() {
-  const [session, access, clockStatus] = await Promise.all([
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ date?: string }>;
+}) {
+  const [session, access, clockStatus, params] = await Promise.all([
     requireSession(),
-    getCurrentUserAccess(),
+    getAttendanceAccess(),
     getTodayClockStatus(),
+    searchParams,
   ]);
 
-  const canManageConfig = Boolean(
-    access?.isSuperAdmin ||
-      access?.capabilities.includes("absensi:manage") ||
-      access?.capabilities.includes("absensi:sync"),
-  );
+  const [canRequestCorrection, canApproveCorrection, canManageCorrection] =
+    await Promise.all([
+      userHasExplicitCapability(
+        session.user.id,
+        "absensi:correction_request",
+      ),
+      userHasExplicitCapability(
+        session.user.id,
+        "absensi:correction_approve",
+      ),
+      userHasExplicitCapability(session.user.id, "absensi:manage"),
+    ]);
 
   return (
     <PageWrapper
@@ -27,9 +40,17 @@ export default async function Page() {
       description="Clock In/Out harian dan rekap kehadiran karyawan."
     >
       <AbsensiManager
+        key={`${session.user.id}:${access?.canViewAllAttendanceReport}:${access?.canViewOtherAttendanceLocation}`}
         currentUserId={session.user.id}
         initialClockStatus={clockStatus}
-        canManageConfig={canManageConfig}
+        initialWorkDate={params.date ?? null}
+        canManageConfig={Boolean(access?.canManageLegacyAbsensiConfig)}
+        canManageAttendanceGroups={Boolean(access?.canManageAttendanceGroups)}
+        canViewAllReport={Boolean(access?.canViewAllAttendanceReport)}
+        canViewOtherLocation={Boolean(access?.canViewOtherAttendanceLocation)}
+        canRequestCorrection={canRequestCorrection}
+        canApproveCorrection={canApproveCorrection}
+        canManageCorrection={canManageCorrection}
       />
     </PageWrapper>
   );

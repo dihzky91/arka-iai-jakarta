@@ -1,13 +1,13 @@
 "use server";
 
-import { desc, eq, and, sql } from "drizzle-orm";
+import { desc, eq, and, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { revalidateDashboardTag } from "@/server/actions/statistics";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { PDFDocument } from "pdf-lib";
 import { z } from "zod";
 import { db } from "@/server/db";
-import { writeAuditLog } from "@/server/lib/audit";
+import { writeAuditLog, writeAuditLogReturningId } from "@/server/lib/audit";
 import {
   suratKeluar,
   auditLog,
@@ -38,9 +38,10 @@ import {
 } from "@/lib/validators/suratKeluar.schema";
 import { requirePermission, requireSession } from "./auth";
 import {
-  notifySuratKeluarApproval,
-  notifySuratKeluarRevisi,
-  notifySuratKeluarSelesai,
+  emitSuratKeluarApprovalInTx,
+  emitSuratKeluarRevisiInTx,
+  emitSuratKeluarSelesaiInTx,
+  revalidateNotificationPaths,
 } from "@/server/lib/notifications";
 import { uploadFileSchema, uuidIdSchema } from "@/lib/validators/common";
 import { parseIsoDateInJakarta } from "@/lib/utils";
@@ -655,71 +656,102 @@ export async function ajukanPersetujuan(data: { id: string }) {
   const { id } = idSchema.parse(data);
   const session = await requirePermission("suratKeluar", "update");
 
-  const [existing] = await db
-    .select({
-      status: suratKeluar.status,
-      perihal: suratKeluar.perihal,
-      tujuan: suratKeluar.tujuan,
-      dibuatOleh: suratKeluar.dibuatOleh,
-      pejabatId: suratKeluar.pejabatId,
-      prosesViaSimpeg: suratKeluar.prosesViaSimpeg,
-    })
-    .from(suratKeluar)
-    .where(eq(suratKeluar.id, id));
+  const txResult = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        status: suratKeluar.status,
+        perihal: suratKeluar.perihal,
+        tujuan: suratKeluar.tujuan,
+        dibuatOleh: suratKeluar.dibuatOleh,
+        pejabatId: suratKeluar.pejabatId,
+        prosesViaSimpeg: suratKeluar.prosesViaSimpeg,
+      })
+      .from(suratKeluar)
+      .where(eq(suratKeluar.id, id))
+      .for("update");
 
-  if (!existing) return { ok: false as const, error: "Surat tidak ditemukan." };
-  if (existing.status !== "draft") {
-    return {
-      ok: false as const,
-      error: "Surat harus berstatus Draft untuk diajukan.",
-    };
-  }
+    if (!existing) {
+      return { ok: false as const, error: "Surat tidak ditemukan." };
+    }
+    if (existing.status !== "draft") {
+      return {
+        ok: false as const,
+        error: "Surat harus berstatus Draft untuk diajukan.",
+      };
+    }
 
-  if (existing.prosesViaSimpeg) {
-    return {
-      ok: false as const,
-      error: "Surat yang diproses di SIMPEG IAI tidak perlu diajukan untuk persetujuan di Arka.",
-    };
-  }
+    if (existing.prosesViaSimpeg) {
+      return {
+        ok: false as const,
+        error:
+          "Surat yang diproses di SIMPEG IAI tidak perlu diajukan untuk persetujuan di Arka.",
+      };
+    }
 
-  await db
-    .update(suratKeluar)
-    .set({ status: "permohonan_persetujuan", updatedAt: new Date() })
-    .where(eq(suratKeluar.id, id));
+    const transitionAt = new Date();
+    const [updated] = await tx
+      .update(suratKeluar)
+      .set({ status: "permohonan_persetujuan", updatedAt: transitionAt })
+      .where(and(eq(suratKeluar.id, id), eq(suratKeluar.status, "draft")))
+      .returning({ id: suratKeluar.id });
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "AJUKAN_PERSETUJUAN_SURAT_KELUAR",
-    entitasType: "surat_keluar",
-    entitasId: id,
-    detail: null,
+    if (!updated) {
+      return {
+        ok: false as const,
+        error: "Surat harus berstatus Draft untuk diajukan.",
+      };
+    }
+
+    const auditId = await writeAuditLogReturningId(
+      {
+        userId: session.user.id,
+        aksi: "AJUKAN_PERSETUJUAN_SURAT_KELUAR",
+        entitasType: "surat_keluar",
+        entitasId: id,
+        detail: null,
+      },
+      tx,
+    );
+
+    let postCommitEmail: (() => Promise<void>) | null = null;
+    if (existing.pejabatId) {
+      const [pejabatUser] = await tx
+        .select({ userId: pejabatPenandatangan.userId })
+        .from(pejabatPenandatangan)
+        .where(eq(pejabatPenandatangan.id, existing.pejabatId))
+        .limit(1);
+
+      if (pejabatUser?.userId) {
+        const pengirimNama =
+          (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
+          session.user.name ??
+          "Pengirim";
+        postCommitEmail = await emitSuratKeluarApprovalInTx(
+          {
+            pejabatUserId: pejabatUser.userId,
+            pengirimNama,
+            perihal: existing.perihal,
+            suratId: id,
+            prosesViaSimpeg: existing.prosesViaSimpeg,
+            tujuan: existing.tujuan,
+            transitionId: String(auditId),
+          },
+          tx,
+        );
+      }
+    }
+
+    return { ok: true as const, postCommitEmail };
   });
 
-  // Notify pejabat that approval is needed
-  if (existing.pejabatId) {
-    const [pejabatUser] = await db
-      .select({ userId: pejabatPenandatangan.userId })
-      .from(pejabatPenandatangan)
-      .where(eq(pejabatPenandatangan.id, existing.pejabatId))
-      .limit(1);
-
-    if (pejabatUser?.userId) {
-      const pengirimNama = (session.user as { namaLengkap?: string; name?: string }).namaLengkap
-        ?? session.user.name
-        ?? "Pengirim";
-      void notifySuratKeluarApproval(
-        pejabatUser.userId,
-        pengirimNama,
-        existing.perihal,
-        id,
-        existing.prosesViaSimpeg,
-        existing.tujuan,
-      );
-    }
-  }
+  if (!txResult.ok) return txResult;
 
   revalidatePath("/surat-keluar");
   revalidateDashboardTag(DASHBOARD_TAGS.persuratan);
+  revalidateNotificationPaths();
+  if (txResult.postCommitEmail) {
+    await txResult.postCommitEmail();
+  }
   return { ok: true as const };
 }
 
@@ -894,51 +926,95 @@ export async function tolakSurat(data: { id: string; catatanReviu: string }) {
     .parse(data);
   const session = await requirePermission("suratKeluar", "approve");
 
-  const guard = await ensureSuratStatus(parsed.id, [
-    "permohonan_persetujuan",
-    "reviu",
-  ]);
-  if (!guard.ok) return guard;
+  const txResult = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        status: suratKeluar.status,
+        perihal: suratKeluar.perihal,
+        dibuatOleh: suratKeluar.dibuatOleh,
+      })
+      .from(suratKeluar)
+      .where(eq(suratKeluar.id, parsed.id))
+      .for("update");
 
-  const [existing] = await db
-    .select({ perihal: suratKeluar.perihal, dibuatOleh: suratKeluar.dibuatOleh })
-    .from(suratKeluar)
-    .where(eq(suratKeluar.id, parsed.id));
+    if (!existing) {
+      return { ok: false as const, error: "Surat tidak ditemukan." };
+    }
+    if (
+      existing.status !== "permohonan_persetujuan" &&
+      existing.status !== "reviu"
+    ) {
+      return {
+        ok: false as const,
+        error: `Status surat saat ini "${existing.status}" tidak valid untuk aksi ini.`,
+      };
+    }
 
-  await db
-    .update(suratKeluar)
-    .set({
-      status: "draft",
-      catatanReviu: parsed.catatanReviu,
-      catatanReviuAt: new Date(),
-      updatedAt: new Date(),
-    })
-    .where(eq(suratKeluar.id, parsed.id));
+    const revisiAt = new Date();
+    const [updated] = await tx
+      .update(suratKeluar)
+      .set({
+        status: "draft",
+        catatanReviu: parsed.catatanReviu,
+        catatanReviuAt: revisiAt,
+        updatedAt: revisiAt,
+      })
+      .where(
+        and(
+          eq(suratKeluar.id, parsed.id),
+          inArray(suratKeluar.status, ["permohonan_persetujuan", "reviu"]),
+        ),
+      )
+      .returning({ id: suratKeluar.id });
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "TOLAK_SURAT_KELUAR",
-    entitasType: "surat_keluar",
-    entitasId: parsed.id,
-    detail: { catatanReviu: parsed.catatanReviu },
+    if (!updated) {
+      return {
+        ok: false as const,
+        error: "Status surat sudah berubah.",
+      };
+    }
+
+    const auditId = await writeAuditLogReturningId(
+      {
+        userId: session.user.id,
+        aksi: "TOLAK_SURAT_KELUAR",
+        entitasType: "surat_keluar",
+        entitasId: parsed.id,
+        detail: { catatanReviu: parsed.catatanReviu },
+      },
+      tx,
+    );
+
+    let postCommitEmail: (() => Promise<void>) | null = null;
+    if (existing.dibuatOleh) {
+      const pejabatNama =
+        (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
+        session.user.name ??
+        "Pejabat";
+      postCommitEmail = await emitSuratKeluarRevisiInTx(
+        {
+          creatorUserId: existing.dibuatOleh,
+          pejabatNama,
+          perihal: existing.perihal,
+          catatan: parsed.catatanReviu,
+          suratId: parsed.id,
+          transitionId: String(auditId),
+        },
+        tx,
+      );
+    }
+
+    return { ok: true as const, postCommitEmail };
   });
 
-  // Notify creator about revision request
-  if (existing?.dibuatOleh) {
-    const pejabatNama = (session.user as { namaLengkap?: string; name?: string }).namaLengkap
-      ?? session.user.name
-      ?? "Pejabat";
-    void notifySuratKeluarRevisi(
-      existing.dibuatOleh,
-      pejabatNama,
-      existing.perihal,
-      parsed.catatanReviu,
-      parsed.id
-    );
-  }
+  if (!txResult.ok) return txResult;
 
   revalidatePath("/surat-keluar");
   revalidateDashboardTag(DASHBOARD_TAGS.persuratan);
+  revalidateNotificationPaths();
+  if (txResult.postCommitEmail) {
+    await txResult.postCommitEmail();
+  }
   return { ok: true as const };
 }
 
@@ -946,66 +1022,98 @@ export async function selesaikanSurat(data: { id: string }) {
   const { id } = idSchema.parse(data);
   const session = await requirePermission("suratKeluar", "approve");
 
-  const guard = await ensureSuratStatus(id, ["pengarsipan"]);
-  if (!guard.ok) return guard;
+  const txResult = await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        status: suratKeluar.status,
+        nomorSurat: suratKeluar.nomorSurat,
+        qrCodeUrl: suratKeluar.qrCodeUrl,
+        fileFinalUrl: suratKeluar.fileFinalUrl,
+        perihal: suratKeluar.perihal,
+        dibuatOleh: suratKeluar.dibuatOleh,
+      })
+      .from(suratKeluar)
+      .where(eq(suratKeluar.id, id))
+      .for("update");
 
-  const [existing] = await db
-    .select({
-      nomorSurat: suratKeluar.nomorSurat,
-      qrCodeUrl: suratKeluar.qrCodeUrl,
-      fileFinalUrl: suratKeluar.fileFinalUrl,
-      perihal: suratKeluar.perihal,
-      dibuatOleh: suratKeluar.dibuatOleh,
-    })
-    .from(suratKeluar)
-    .where(eq(suratKeluar.id, id));
+    if (!existing) {
+      return { ok: false as const, error: "Surat tidak ditemukan." };
+    }
+    if (existing.status !== "pengarsipan") {
+      return {
+        ok: false as const,
+        error: `Status surat saat ini "${existing.status}" tidak valid untuk aksi ini.`,
+      };
+    }
 
-  if (!existing?.nomorSurat) {
-    return {
-      ok: false as const,
-      error: "Nomor surat harus digenerate sebelum pengarsipan diselesaikan.",
-    };
-  }
+    if (!existing.nomorSurat) {
+      return {
+        ok: false as const,
+        error: "Nomor surat harus digenerate sebelum pengarsipan diselesaikan.",
+      };
+    }
 
-  if (!existing.qrCodeUrl) {
-    return {
-      ok: false as const,
-      error: "QR verifikasi harus digenerate sebelum pengarsipan diselesaikan.",
-    };
-  }
+    if (!existing.qrCodeUrl) {
+      return {
+        ok: false as const,
+        error: "QR verifikasi harus digenerate sebelum pengarsipan diselesaikan.",
+      };
+    }
 
-  if (!existing.fileFinalUrl) {
-    return {
-      ok: false as const,
-      error: "File final harus diunggah sebelum pengarsipan diselesaikan.",
-    };
-  }
+    if (!existing.fileFinalUrl) {
+      return {
+        ok: false as const,
+        error: "File final harus diunggah sebelum pengarsipan diselesaikan.",
+      };
+    }
 
-  await db
-    .update(suratKeluar)
-    .set({ status: "selesai", updatedAt: new Date() })
-    .where(eq(suratKeluar.id, id));
+    const selesaiAt = new Date();
+    const [updated] = await tx
+      .update(suratKeluar)
+      .set({ status: "selesai", updatedAt: selesaiAt })
+      .where(and(eq(suratKeluar.id, id), eq(suratKeluar.status, "pengarsipan")))
+      .returning({ id: suratKeluar.id });
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "SELESAIKAN_SURAT_KELUAR",
-    entitasType: "surat_keluar",
-    entitasId: id,
-    detail: null,
+    if (!updated) {
+      return { ok: false as const, error: "Status surat sudah berubah." };
+    }
+
+    const auditId = await writeAuditLogReturningId(
+      {
+        userId: session.user.id,
+        aksi: "SELESAIKAN_SURAT_KELUAR",
+        entitasType: "surat_keluar",
+        entitasId: id,
+        detail: null,
+      },
+      tx,
+    );
+
+    let postCommitEmail: (() => Promise<void>) | null = null;
+    if (existing.dibuatOleh) {
+      postCommitEmail = await emitSuratKeluarSelesaiInTx(
+        {
+          creatorUserId: existing.dibuatOleh,
+          perihal: existing.perihal,
+          nomorSurat: existing.nomorSurat,
+          suratId: id,
+          transitionId: String(auditId),
+        },
+        tx,
+      );
+    }
+
+    return { ok: true as const, postCommitEmail };
   });
 
-  // Notify creator that surat is complete
-  if (existing.dibuatOleh) {
-    void notifySuratKeluarSelesai(
-      existing.dibuatOleh,
-      existing.perihal,
-      existing.nomorSurat,
-      id
-    );
-  }
+  if (!txResult.ok) return txResult;
 
   revalidatePath("/surat-keluar");
   revalidateDashboardTag(DASHBOARD_TAGS.persuratan);
+  revalidateNotificationPaths();
+  if (txResult.postCommitEmail) {
+    await txResult.postCommitEmail();
+  }
   return { ok: true as const };
 }
 

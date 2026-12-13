@@ -20,9 +20,11 @@ import { getStorageProvider } from "@/lib/storage";
 import { env } from "@/lib/env";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
 import { PROJECT_FILE_CATEGORIES } from "@/lib/project-constants";
+import { revalidateNotificationPaths } from "@/server/lib/notifications";
 import {
   uuidSchema,
   logProjectActivity,
+  buildNotificationEventKey,
   notifyProjectUser,
   requireProjectMember,
   getProjectRole,
@@ -208,38 +210,6 @@ export async function createComment(projectId: string, data: unknown) {
     const { session, role } = await requireProjectMember(parsedId);
     if (role === "viewer") return { ok: false as const, error: "Viewer tidak bisa berkomentar." };
 
-    const [comment] = await db
-      .insert(projectComments)
-      .values({
-        projectId: parsedId,
-        userId: session.user.id,
-        parentId: parsed.parentId ?? null,
-        content: parsed.content,
-        isInternal: parsed.isInternal,
-      })
-      .returning({ id: projectComments.id, content: projectComments.content });
-
-    if (!comment) return { ok: false as const, error: "Gagal menyimpan komentar." };
-
-    if (parsed.fileIds.length > 0) {
-      await db
-        .update(projectFiles)
-        .set({ commentId: comment.id })
-        .where(
-          and(
-            inArray(projectFiles.id, parsed.fileIds),
-            eq(projectFiles.projectId, parsedId),
-            eq(projectFiles.userId, session.user.id),
-          ),
-        );
-    }
-
-    const [project] = await db
-      .select({ title: projects.title })
-      .from(projects)
-      .where(eq(projects.id, parsedId))
-      .limit(1);
-
     const members = await getProjectMembers(parsedId);
     const loweredContent = parsed.content.toLowerCase();
     const mentioned = members.filter(
@@ -249,29 +219,80 @@ export async function createComment(projectId: string, data: unknown) {
         loweredContent.includes(`@${member.namaLengkap.toLowerCase()}`),
     );
 
-    if (mentioned.length) {
-      await db.insert(projectCommentMentions).values(
-        mentioned.map((member) => ({ commentId: comment.id, userId: member.userId })),
-      );
-      const authorName =
-        (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
-        session.user.name ??
-        "User";
-      await Promise.all(
-        mentioned.map((member) =>
-          notifyProjectUser({
-            userId: member.userId,
-            type: "mention",
-            title: "Mention Project",
-            message: `**${authorName}** me-mention Anda di project **${project?.title ?? "Project"}**`,
-            entitasId: parsedId,
-          }),
-        ),
-      );
-    }
+    const comment = await db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(projectComments)
+        .values({
+          projectId: parsedId,
+          userId: session.user.id,
+          parentId: parsed.parentId ?? null,
+          content: parsed.content,
+          isInternal: parsed.isInternal,
+        })
+        .returning({ id: projectComments.id, content: projectComments.content });
 
-    await logProjectActivity(parsedId, session.user.id, "comment_added", "Komentar baru ditambahkan.");
+      if (!inserted) return null;
+
+      if (parsed.fileIds.length > 0) {
+        await tx
+          .update(projectFiles)
+          .set({ commentId: inserted.id })
+          .where(
+            and(
+              inArray(projectFiles.id, parsed.fileIds),
+              eq(projectFiles.projectId, parsedId),
+              eq(projectFiles.userId, session.user.id),
+            ),
+          );
+      }
+
+      if (mentioned.length) {
+        const [project] = await tx
+          .select({ title: projects.title })
+          .from(projects)
+          .where(eq(projects.id, parsedId))
+          .limit(1);
+
+        await tx.insert(projectCommentMentions).values(
+          mentioned.map((member) => ({
+            commentId: inserted.id,
+            userId: member.userId,
+          })),
+        );
+        const authorName =
+          (session.user as { namaLengkap?: string; name?: string }).namaLengkap ??
+          session.user.name ??
+          "User";
+        for (const member of mentioned) {
+          await notifyProjectUser(
+            {
+              userId: member.userId,
+              type: "mention",
+              title: "Mention Project",
+              message: `**${authorName}** me-mention Anda di project **${project?.title ?? "Project"}**`,
+              entitasId: parsedId,
+              eventKey: buildNotificationEventKey("project-mention", inserted.id),
+            },
+            tx,
+          );
+        }
+      }
+
+      await logProjectActivity(
+        parsedId,
+        session.user.id,
+        "comment_added",
+        "Komentar baru ditambahkan.",
+        tx,
+      );
+
+      return inserted;
+    });
+
+    if (!comment) return { ok: false as const, error: "Gagal menyimpan komentar." };
+
     revalidatePath(`/projects/${parsedId}`);
+    revalidateNotificationPaths();
     return { ok: true as const, data: comment };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

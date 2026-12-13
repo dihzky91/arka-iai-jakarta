@@ -12,7 +12,11 @@ import {
   syncPenugasanPengawasEvent,
   removePenugasanPengawasEvent,
 } from "@/server/actions/calendar";
-import { notifyPenugasanPengawas } from "@/server/lib/notifications";
+import {
+  buildNotificationEventKey,
+  emitPenugasanPengawasInTx,
+  revalidateNotificationPaths,
+} from "@/server/lib/notifications";
 import {
   assignPengawasSchema,
   type AssignPengawasInput,
@@ -266,40 +270,71 @@ export async function assignPengawas(data: AssignPengawasInput) {
   }
 
   try {
-    const id = nanoid();
-    const rows = await db
-      .insert(penugasanPengawas)
-      .values({
-        id,
-        ujianId: parsed.ujianId,
-        pengawasId: parsed.pengawasId,
-        konflik,
-      })
-      .returning();
-    const row = rows[0];
-    if (!row) throw new Error("Gagal menyimpan penugasan");
-
-    await writeAuditLog({
-      userId: session.user.id,
-      aksi: "ASSIGN_PENGAWAS",
-      entitasType: "penugasan_pengawas",
-      entitasId: id,
-      detail: {
-        ujianId: parsed.ujianId,
-        pengawasId: parsed.pengawasId,
-        mataPelajaran: ujian.mataPelajaran,
-        konflik,
-        forceAssign: parsed.forceAssign ?? false,
-      },
-    });
-
-    // Sync to calendar & notify linked user
     const [ppKelas] = await db
       .select({ namaKelas: kelasUjian.namaKelas })
       .from(kelasUjian)
       .innerJoin(jadwalUjian, eq(jadwalUjian.kelasId, kelasUjian.id))
       .where(eq(jadwalUjian.id, parsed.ujianId));
     const ppInfo = await getEffectivePengawasInfo(parsed.pengawasId);
+
+    const id = nanoid();
+    let assignEmail: (() => Promise<void>) | null = null;
+    const row = await db.transaction(async (tx) => {
+      const rows = await tx
+        .insert(penugasanPengawas)
+        .values({
+          id,
+          ujianId: parsed.ujianId,
+          pengawasId: parsed.pengawasId,
+          konflik,
+        })
+        .returning();
+      const inserted = rows[0];
+      if (!inserted) throw new Error("Gagal menyimpan penugasan");
+
+      await writeAuditLog(
+        {
+          userId: session.user.id,
+          aksi: "ASSIGN_PENGAWAS",
+          entitasType: "penugasan_pengawas",
+          entitasId: id,
+          detail: {
+            ujianId: parsed.ujianId,
+            pengawasId: parsed.pengawasId,
+            mataPelajaran: ujian.mataPelajaran,
+            konflik,
+            forceAssign: parsed.forceAssign ?? false,
+          },
+        },
+        tx,
+      );
+
+      if (ppKelas && ppInfo?.userId) {
+        assignEmail = await emitPenugasanPengawasInTx(
+          {
+            userId: ppInfo.userId,
+            action: "assigned",
+            role: "pengawas",
+            mataPelajaran: ujian.mataPelajaran,
+            namaKelas: ppKelas.namaKelas,
+            tanggal: ujian.tanggalUjian,
+            jamMulai: ujian.jamMulai,
+            jamSelesai: ujian.jamSelesai,
+            entitasType: "jadwal_ujian",
+            entitasId: parsed.ujianId,
+            eventKey: buildNotificationEventKey(
+              "pengawas-assignment",
+              id,
+              "assigned",
+            ),
+          },
+          tx,
+        );
+      }
+
+      return inserted;
+    });
+
     if (ppKelas && ppInfo) {
       await syncPenugasanPengawasEvent(
         id,
@@ -311,26 +346,14 @@ export async function assignPengawas(data: AssignPengawasInput) {
         ujian.jamSelesai,
         ppInfo.userId,
       );
-      if (ppInfo.userId) {
-        await notifyPenugasanPengawas({
-          userId: ppInfo.userId,
-          action: "assigned",
-          role: "pengawas",
-          mataPelajaran: ujian.mataPelajaran,
-          namaKelas: ppKelas.namaKelas,
-          tanggal: ujian.tanggalUjian,
-          jamMulai: ujian.jamMulai,
-          jamSelesai: ujian.jamSelesai,
-          entitasType: "jadwal_ujian",
-          entitasId: parsed.ujianId,
-        });
-      }
     }
+    if (assignEmail) await (assignEmail as () => Promise<void>)();
 
     revalidatePath("/jadwal-ujian");
     revalidatePath(`/jadwal-ujian/${parsed.ujianId}`);
     revalidatePath("/jadwal-ujian/penugasan");
     revalidatePath("/kalender");
+    revalidateNotificationPaths();
 
     return { ok: true as const, data: row, konflik };
   } catch (err) {
@@ -363,31 +386,57 @@ export async function unassignPengawas(penugasanId: string) {
 
   const ppInfo = await getEffectivePengawasInfo(existing[0].pengawasId);
 
-  await removePenugasanPengawasEvent(penugasanId);
-  await db.delete(penugasanPengawas).where(eq(penugasanPengawas.id, penugasanId));
+  let unassignEmail: (() => Promise<void>) | null = null;
+  const deleted = await db.transaction(async (tx) => {
+    const [removed] = await tx
+      .delete(penugasanPengawas)
+      .where(eq(penugasanPengawas.id, penugasanId))
+      .returning({ id: penugasanPengawas.id });
+    if (!removed) return null;
 
-  if (ppInfo?.userId && existing[0].tanggalUjian) {
-    await notifyPenugasanPengawas({
-      userId: ppInfo.userId,
-      action: "unassigned",
-      role: "pengawas",
-      mataPelajaran: existing[0].mataPelajaran ?? [],
-      namaKelas: existing[0].namaKelas ?? "",
-      tanggal: existing[0].tanggalUjian,
-      jamMulai: existing[0].jamMulai,
-      jamSelesai: existing[0].jamSelesai,
-      entitasType: "jadwal_ujian",
-      entitasId: existing[0].ujianId,
-    });
-  }
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "UNASSIGN_PENGAWAS",
+        entitasType: "penugasan_pengawas",
+        entitasId: penugasanId,
+        detail: {
+          ujianId: existing[0]!.ujianId,
+          pengawasId: existing[0]!.pengawasId,
+        },
+      },
+      tx,
+    );
 
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "UNASSIGN_PENGAWAS",
-    entitasType: "penugasan_pengawas",
-    entitasId: penugasanId,
-    detail: { ujianId: existing[0].ujianId, pengawasId: existing[0].pengawasId },
+    if (ppInfo?.userId && existing[0]!.tanggalUjian) {
+      unassignEmail = await emitPenugasanPengawasInTx(
+        {
+          userId: ppInfo.userId,
+          action: "unassigned",
+          role: "pengawas",
+          mataPelajaran: existing[0]!.mataPelajaran ?? [],
+          namaKelas: existing[0]!.namaKelas ?? "",
+          tanggal: existing[0]!.tanggalUjian,
+          jamMulai: existing[0]!.jamMulai,
+          jamSelesai: existing[0]!.jamSelesai,
+          entitasType: "jadwal_ujian",
+          entitasId: existing[0]!.ujianId,
+          eventKey: buildNotificationEventKey(
+            "pengawas-assignment",
+            penugasanId,
+            "unassigned",
+          ),
+        },
+        tx,
+      );
+    }
+    return removed;
   });
+
+  if (!deleted) return { ok: false as const, error: "Penugasan tidak ditemukan." };
+  await removePenugasanPengawasEvent(penugasanId);
+  if (unassignEmail) await (unassignEmail as () => Promise<void>)();
+  revalidateNotificationPaths();
 
   revalidatePath("/jadwal-ujian");
   revalidatePath(`/jadwal-ujian/${existing[0].ujianId}`);

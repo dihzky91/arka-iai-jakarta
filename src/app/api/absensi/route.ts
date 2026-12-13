@@ -1,17 +1,10 @@
-import { NextResponse } from "next/server";
 import { listAbsensiKaryawan } from "@/server/actions/absensi";
+import { attendanceError, attendanceJson } from "./response";
 
 function readPositiveInt(value: string | null): number | undefined {
   if (!value) return undefined;
   const parsed = Number.parseInt(value, 10);
   return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
-}
-
-function errorStatus(error: unknown): number {
-  const message = error instanceof Error ? error.message : String(error);
-  if (message === "Unauthorized") return 401;
-  if (message === "Forbidden") return 403;
-  return 500;
 }
 
 export async function GET(request: Request) {
@@ -26,14 +19,8 @@ export async function GET(request: Request) {
       pageSize: readPositiveInt(searchParams.get("pageSize")),
     });
 
-    return NextResponse.json({ ok: true, data: result });
+    return attendanceJson(result);
   } catch (error) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error: error instanceof Error ? error.message : "Gagal mengambil absensi.",
-      },
-      { status: errorStatus(error) },
-    );
+    return attendanceError(error, "Gagal mengambil absensi.");
   }
 }

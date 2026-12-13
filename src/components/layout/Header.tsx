@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -31,6 +31,10 @@ import { ArkaModuleIcon, moduleIconPaths } from "@/components/layout/ArkaModuleI
 import { getNavigationBreadcrumb } from "@/components/layout/navigation";
 import { COLOR_THEME_PRESETS, type ColorThemeId } from "@/lib/color-themes";
 import { setUserColorTheme } from "@/server/actions/color-theme";
+import {
+  cleanupPushOnLogout,
+  reconcileActiveSessionPushBinding,
+} from "@/lib/pwa-push";
 
 const NotificationBell = dynamic(
   () => import("@/components/notifications/NotificationBell").then((mod) => mod.NotificationBell),
@@ -98,7 +102,18 @@ export function Header({
     });
   }
 
+  useEffect(() => {
+    if (!userId) return;
+    void reconcileActiveSessionPushBinding(userId);
+    const handleFocus = () => {
+      void reconcileActiveSessionPushBinding(userId);
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [userId]);
+
   async function handleLogout() {
+    await cleanupPushOnLogout().catch(() => undefined);
     await fetch("/api/auth/sign-out", {
       method: "POST",
       headers: { "Content-Type": "application/json" },

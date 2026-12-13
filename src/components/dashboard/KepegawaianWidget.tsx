@@ -34,7 +34,7 @@ export function KepegawaianWidget({
         <MetricCard
           label="Hadir Hari Ini"
           value={String(metrics.absensiHadirHariIni)}
-          hint="Karyawan hadir"
+          hint={metrics.attendanceScope === "all" ? "Karyawan hadir" : "Absensi sendiri"}
           href="/absensi"
           icon={UserCheck}
           tone="emerald"
@@ -42,7 +42,7 @@ export function KepegawaianWidget({
         <MetricCard
           label="Terlambat Hari Ini"
           value={String(metrics.absensiTerlambatHariIni)}
-          hint="Perlu tindak lanjut"
+          hint={metrics.attendanceScope === "all" ? "Perlu tindak lanjut" : "Absensi sendiri"}
           href="/absensi"
           icon={Clock}
           tone="amber"
@@ -50,7 +50,7 @@ export function KepegawaianWidget({
         <MetricCard
           label="Alpha Hari Ini"
           value={String(metrics.absensiAlphaHariIni)}
-          hint="Tidak hadir tanpa keterangan"
+          hint={metrics.attendanceScope === "all" ? "Tidak hadir tanpa keterangan" : "Absensi sendiri"}
           href="/absensi"
           icon={AlertTriangle}
           tone="red"

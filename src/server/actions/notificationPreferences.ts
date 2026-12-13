@@ -27,6 +27,9 @@ const DEFAULTS = {
   inAppHonorariumStatus: true,
   inAppCutiApproval: true,
   inAppCutiStatus: true,
+  inAppAbsensiCorrectionRequested: true,
+  inAppAbsensiCorrectionStatus: true,
+  inAppAbsensiReminder: true,
   inAppSystem: true,
   emailDisposisiBaru: true,
   emailDisposisiDeadline: true,
@@ -78,6 +81,9 @@ const updateSchema = z.object({
   inAppHonorariumStatus: z.boolean(),
   inAppCutiApproval: z.boolean().optional().default(true),
   inAppCutiStatus: z.boolean().optional().default(true),
+  inAppAbsensiCorrectionRequested: z.boolean().optional().default(true),
+  inAppAbsensiCorrectionStatus: z.boolean().optional().default(true),
+  inAppAbsensiReminder: z.boolean().optional().default(true),
   inAppSystem: z.boolean(),
   emailDisposisiBaru: z.boolean(),
   emailDisposisiDeadline: z.boolean(),
@@ -107,23 +113,16 @@ export async function updateMyNotificationPreferences(input: unknown) {
     };
   }
 
-  const [existing] = await db
-    .select({ id: notificationPreferences.id })
-    .from(notificationPreferences)
-    .where(eq(notificationPreferences.userId, userId))
-    .limit(1);
-
-  if (existing) {
-    await db
-      .update(notificationPreferences)
-      .set({ ...parsed.data, updatedAt: new Date() })
-      .where(eq(notificationPreferences.userId, userId));
-  } else {
-    await db
-      .insert(notificationPreferences)
-      .values({ userId, ...parsed.data });
-  }
+  const now = new Date();
+  await db
+    .insert(notificationPreferences)
+    .values({ userId, ...parsed.data, updatedAt: now })
+    .onConflictDoUpdate({
+      target: notificationPreferences.userId,
+      set: { ...parsed.data, updatedAt: now },
+    });
 
   revalidatePath("/pengaturan");
+  revalidatePath("/profil");
   return { ok: true as const };
 }

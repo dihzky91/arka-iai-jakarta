@@ -4,6 +4,8 @@
 
 ---
 
+Untuk pekerjaan notifikasi dan absensi, lihat [audit Fase 0 dan rencana teknis](docs/planned/attendance-notifications/README.md). Modul tersebut diaudit terhadap source aktif, termasuk RBAC dinamis, PWA, dan riwayat migrasi yang lebih baru dari blueprint ini.
+
 ## 1. Ringkasan Proyek
 
 | Atribut | Detail |
