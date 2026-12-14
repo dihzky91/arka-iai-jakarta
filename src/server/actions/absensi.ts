@@ -14,6 +14,7 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { gpsTable } from "@/server/lib/attendance-gps";
 import { z } from "zod";
 import { buildTable, legend } from "@/lib/attendance-report";
 import { writeAuditLog } from "@/server/lib/audit";
@@ -729,7 +730,7 @@ async function loadEffectiveList(input: unknown, fullReport: boolean): Promise<E
 
 const reportInput = z.object({
   scope: z.enum(["mine","all"]),
-  view: z.enum(["detail","matrix","anomaly"]),
+  view: z.enum(["detail","matrix","anomaly","gps"]),
   from: z.string().trim(), to: z.string().trim(), download: z.boolean(),
 }).strict();
 
@@ -737,19 +738,24 @@ export async function attendanceReport(input: unknown) {
   const {scope,view,from,to,download} = reportInput.parse(input);
   const access = await requireAttendanceReadAccess();
   resolveReportUserId(access,scope);
-  if ((view === "matrix" && !access.view_matrix) ||
+  if ((view === "gps" && ((scope === "all" && !access.canViewOtherAttendanceLocation) ||
+      (download && !access.export_location))) ||
+      (view === "matrix" && !access.view_matrix) ||
       (view === "anomaly" && !access.view_anomaly) ||
       (download && !(scope === "mine" ? access.export_self : access.export_all))) {
     throw new Error("Forbidden");
   }
-  const result = await loadEffectiveList({scope,from,to,includeStats:true}, true);
+  listEffectiveAttendanceSchema.parse({scope,from,to});
+  if (parseIsoDateInJakarta(to).getTime()-parseIsoDateInJakarta(from).getTime()>30*86400000)
+    throw new Error("Maksimal 31 hari.");
   const dates: string[] = [];
   for (let i=0; i<31; i++) {
     const d = addDaysToIsoDate(from,i);
     dates.push(d);
     if (d === to) break;
   }
-  const table = buildTable(result.rows,dates,view,Date.now());
+  const table = view==="gps" ? await gpsTable(from,to,scope==="mine"?access.userId:undefined)
+    : buildTable((await loadEffectiveList({scope,from,to,includeStats:true}, true)).rows,dates,view,Date.now());
   if (!download) return {table, file:null};
   const XLSX = await import("xlsx");
   const book = XLSX.utils.book_new();
@@ -758,7 +764,15 @@ export async function attendanceReport(input: unknown) {
   const sheet = XLSX.utils.aoa_to_sheet(cells);
   sheet["!cols"] = table.columns.map((label,i)=>({wch:i===0 ? 32 : label==="Perlu ditinjau" ? 54 : view==="matrix"?14:21}));
   sheet["!autofilter"] = {ref:sheet["!ref"]!};
-  const title = view==="matrix"?"Matriks":view==="anomaly"?"Anomali":"Detail";
+  if (view==="gps") {
+    table.rows.forEach((row,i)=>{
+      const url = row[6];
+      if (typeof url==="string" && url.startsWith("https://www.google.com/maps/")) {
+        sheet["G"+(i+2)] = {t:"s",v:"Lihat lokasi",l:{Target:url}};
+      }
+    });
+  }
+  const title = view==="gps"?"Lokasi GPS":view==="matrix"?"Matriks":view==="anomaly"?"Anomali":"Detail";
   XLSX.utils.book_append_sheet(book,sheet,title);
   XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([
     ["ARKA","Laporan absensi"],["Periode",from+" s.d. "+to],

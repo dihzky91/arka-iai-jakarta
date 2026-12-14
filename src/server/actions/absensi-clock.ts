@@ -1,5 +1,6 @@
 "use server";
 
+import { gpsEvents, tripState } from "@/server/lib/attendance-gps";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -120,6 +121,7 @@ const updateConfigSchema = z.object({
 
 const clockInSchema = z.object({
   modeKerja: z.enum(["wfo", "wfh", "dinas_luar"]).default("wfo"),
+  accuracy: z.number().finite().nonnegative().optional(),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   catatan: z.string().trim().max(300).optional(),
@@ -130,6 +132,7 @@ const clockInSchema = z.object({
 const penugasanClockInSchema = z.object({
   penugasanId: z.string().trim().min(1).max(64),
   modeKerja: z.enum(["wfo", "wfh", "dinas_luar"]).default("wfo"),
+  accuracy: z.number().finite().nonnegative().optional(),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   catatan: z.string().trim().max(300).optional(),
@@ -137,12 +140,15 @@ const penugasanClockInSchema = z.object({
 
 const penugasanClockOutSchema = z.object({
   penugasanId: z.string().trim().min(1).max(64),
+  accuracy: z.number().finite().nonnegative().optional(),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   catatan: z.string().trim().max(300).optional(),
 });
 
 const clockOutSchema = z.object({
+  tripId: z.number().int().positive().optional(),
+  accuracy: z.number().finite().nonnegative().optional(),
   latitude: z.number().min(-90).max(90).nullable().optional(),
   longitude: z.number().min(-180).max(180).nullable().optional(),
   catatan: z.string().trim().max(300).optional(),
@@ -381,6 +387,7 @@ export type PenugasanSessionStatus = {
 };
 
 export type TodayClockStatus = {
+  trip?: {id:number; action:string} | null;
   tanggal: string;
   shift: {
     isWeekend: boolean;
@@ -1041,6 +1048,8 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
   }
 
   return {
+    trip: record?.jamMasuk && !record.jamPulang && record.modeKerja === "wfo"
+      ? await tripState(db,access.userId,workDate) : null,
     tanggal: workDate,
     shift,
     config: access.canManageLegacyAbsensiConfig
@@ -1108,6 +1117,9 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
   const { modeKerja, latitude, longitude, catatan, penugasanId } = parsed.data;
   const now = new Date();
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
+  const accuracy = parsed.data.accuracy;
+  if (latitude == null || longitude == null || accuracy == null) return {ok:false as const,error:"GPS wajib. Coba lagi atau ajukan koreksi absensi."};
+  const point = {latitude,longitude,accuracy};
 
   const txResult = await withAttendanceRetry(
     () =>
@@ -1342,6 +1354,11 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
         });
       }
 
+      await tx.insert(gpsEvents).values({
+        ...point, userId:session.user.id, workDate:targetWorkDate,
+        recordId:id, action:"in", mode:modeKerja,
+        note:catatan ?? null,
+      });
       await writeAuditLog(
         {
           userId: session.user.id,
@@ -1467,6 +1484,11 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
       });
     }
 
+    await tx.insert(gpsEvents).values({
+      ...point, userId:session.user.id, workDate:targetWorkDate,
+      recordId:id, action:"in", mode:modeKerja,
+      note:catatan ?? null,
+    });
     await writeAuditLog(
       {
         userId: session.user.id,
@@ -1523,6 +1545,9 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
   const { latitude, longitude, catatan } = parsed.data;
   const now = new Date();
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
+  const accuracy = parsed.data.accuracy;
+  if (latitude == null || longitude == null || accuracy == null) return {ok:false as const,error:"GPS wajib. Coba lagi atau ajukan koreksi absensi."};
+  const point = {latitude,longitude,accuracy};
 
   const txResult = await withAttendanceRetry(
     () =>
@@ -1564,6 +1589,11 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
           targetWorkDate,
           { now, executor: tx },
         );
+
+    const trip = await tripState(tx,session.user.id,targetWorkDate);
+    if (trip?.id !== parsed.data.tripId || (trip && trip.recordId !== (ctx.effective?.arkaRecordId ?? ctx.legacyArkaRow?.id))) {
+      return {ok:false as const,error:"Status dinas berubah. Muat ulang sebelum Clock Out."};
+    }
 
     // ── Cabang MANAGED COHORT (bukan penutupan row legacy cutover) ─────────
     if (schedule.state !== "legacy" && !ctx.isClosingOpenLegacyCutover) {
@@ -1623,7 +1653,7 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
         ? (locationEval.matched?.distance ?? locationEval.nearest?.distance ?? null)
         : null;
 
-      if (effectiveMode === "wfo" && schedule.requireWfoGps) {
+      if (!trip && effectiveMode === "wfo" && schedule.requireWfoGps) {
         if (!hasCoords || !locationEval || !locationEval.nearest) {
           return {
             ok: false as const,
@@ -1721,6 +1751,11 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
           ),
         );
 
+      await tx.insert(gpsEvents).values({
+        ...point, userId:session.user.id, workDate:targetWorkDate,
+        recordId:recordId, action:"out", mode:trip ? "dinas_luar" : effectiveMode,
+        note:catatan ?? null,
+      });
       await writeAuditLog(
         {
           userId: session.user.id,
@@ -1784,7 +1819,7 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
       ? (locationEval.matched?.distance ?? locationEval.nearest?.distance ?? null)
       : null;
 
-    if (effectiveMode === "wfo" && config.wajibGpsWfo) {
+    if (!trip && effectiveMode === "wfo" && config.wajibGpsWfo) {
       if (!hasCoords || !locationEval || !locationEval.nearest) {
         return {
           ok: false as const,
@@ -1817,6 +1852,11 @@ export async function clockOut(input: z.infer<typeof clockOutSchema>) {
       .where(eq(absensiKaryawan.id, existingArka.id));
     const recordId = existingArka.id;
 
+    await tx.insert(gpsEvents).values({
+      ...point, userId:session.user.id, workDate:targetWorkDate,
+      recordId:recordId, action:"out", mode:trip ? "dinas_luar" : effectiveMode,
+      note:catatan ?? null,
+    });
     await writeAuditLog(
       {
         userId: session.user.id,
@@ -1884,6 +1924,9 @@ export async function clockInPenugasan(
   }
   const now = new Date();
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
+  const accuracy = parsed.data.accuracy;
+  if (latitude == null || longitude == null || accuracy == null) return {ok:false as const,error:"GPS wajib. Coba lagi atau ajukan koreksi absensi."};
+  const point = {latitude,longitude,accuracy};
   const userId = session.user.id;
 
   const txResult = await withAttendanceRetry(
@@ -1979,6 +2022,11 @@ export async function clockInPenugasan(
           createdAt: now,
           updatedAt: now,
         });
+        await tx.insert(gpsEvents).values({
+          ...point, userId:session.user.id, workDate:penugasan.tanggal,
+          recordId:id, action:"task_in", mode:modeKerja,
+          note:catatan ?? null,
+        });
         await writeAuditLog(
           {
             userId,
@@ -2025,12 +2073,17 @@ export async function clockOutPenugasan(
   const { penugasanId, latitude, longitude, catatan } = parsed.data;
   const now = new Date();
   const hasCoords = typeof latitude === "number" && typeof longitude === "number";
+  const accuracy = parsed.data.accuracy;
+  if (latitude == null || longitude == null || accuracy == null) return {ok:false as const,error:"GPS wajib. Coba lagi atau ajukan koreksi absensi."};
+  const point = {latitude,longitude,accuracy};
   const userId = session.user.id;
 
   const txResult = await withAttendanceRetry(
     () =>
       db.transaction(async (tx) => {
         await lockAttendanceUserRows(tx, [userId]);
+        const [actor] = await tx.select({active:users.isActive}).from(users).where(eq(users.id,userId));
+        if (!actor?.active) return {ok:false as const,error:"Akun tidak aktif."};
         const [open] = await tx
           .select()
           .from(attendancePenugasanSessions)
@@ -2086,6 +2139,11 @@ export async function clockOutPenugasan(
             updatedAt: now,
           })
           .where(eq(attendancePenugasanSessions.id, open.id));
+        await tx.insert(gpsEvents).values({
+          ...point, userId:session.user.id, workDate:open.workDate,
+          recordId:open.id, action:"task_out", mode:open.modeKerja,
+          note:catatan ?? null,
+        });
         await writeAuditLog(
           {
             userId,
@@ -2114,3 +2172,43 @@ export async function clockOutPenugasan(
   return txResult;
 }
 
+
+
+const tripInput = z.object({
+  action:z.enum(["depart","arrive","finish"]),
+  recordId:z.string().min(1).max(128),
+  tripId:z.number().int().positive().optional(),
+  note:z.string().trim().max(300),
+  latitude:z.number().min(-90).max(90),
+  longitude:z.number().min(-180).max(180),
+  accuracy:z.number().finite().nonnegative(),
+}).strict();
+
+export async function recordTrip(input: unknown) {
+  const {user} = await requireSession();
+  const {action,recordId,tripId,note,...point} = tripInput.parse(input);
+  if (action==="depart" && note.length<3) throw new Error("Tujuan wajib diisi.");
+  await db.transaction(async tx=>{
+    await lockAttendanceUserRows(tx,[user.id]);
+    const [account] = await tx.select({active:users.isActive}).from(users).where(eq(users.id,user.id));
+    if (!account?.active) throw new Error("Forbidden");
+    const now = new Date();
+    const {workDate} = await resolveActiveClockContext(user.id,now,tx);
+    await acquireAttendanceDayLock(tx,user.id,workDate);
+    const ctx = await resolveActiveClockContext(user.id,now,tx);
+    const row = await getLegacyArkaRow(user.id,workDate,tx);
+    if (ctx.workDate!==workDate || !row?.jamMasuk || row.jamPulang || row.id!==recordId ||
+      row.modeKerja!=="wfo" || ctx.effective?.checkOut.at || !hasOpenRegularSession(ctx))
+      throw new Error("Sesi WFO tidak aktif.");
+    if (action==="depart" && ctx.schedule.state!=="legacy" && !ctx.schedule.allowedModes.includes("dinas_luar"))
+      throw new Error("Mode dinas tidak tersedia.");
+    const last = await tripState(tx,user.id,workDate);
+    if (last?.id!==tripId || (last && last.recordId!==recordId) ||
+        (action==="depart" ? !!last : !last || (action==="arrive" && last.action!=="depart")))
+      throw new Error("Status dinas berubah.");
+    await tx.insert(gpsEvents).values({...point,userId:user.id,workDate,recordId,action,mode:"dinas_luar",note:note||null});
+    await writeAuditLog({userId:user.id,aksi:"ABSENSI_DINAS_"+action.toUpperCase(),
+      entitasType:"absensi_karyawan",entitasId:recordId,detail:{workDate}},tx);
+  });
+  revalidatePath("/absensi");
+}

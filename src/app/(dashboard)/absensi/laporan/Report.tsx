@@ -8,13 +8,14 @@ import { attendanceReport } from "@/server/actions/absensi";
 import { legend, type ReportTable, type ReportView } from "@/lib/attendance-report";
 
 type Props = {
+  locationAll:boolean; exportLocation:boolean;
   mine:boolean; all:boolean; matrix:boolean; anomaly:boolean;
   exportMine:boolean; exportAll:boolean; period:{start:string;end:string};
 };
 const field = "mt-1 block min-h-11 w-full min-w-0 rounded-lg border bg-background px-2 text-sm";
 export default function Report(p:Props) {
   const [scope,setScope] = useState(p.mine?"mine":"all");
-  const [view,setView] = useState<ReportView>("detail");
+  const [view,setView] = useState<ReportView | "gps">("detail");
   const [from,setFrom] = useState(p.period.start);
   const [to,setTo] = useState(p.period.end);
   const [table,setTable] = useState<ReportTable|null>(null);
@@ -23,7 +24,7 @@ export default function Report(p:Props) {
   const [page,setPage] = useState(0);
   const size = 31;
   const valid = !!from && !!to && to>=from && Date.parse(to)-Date.parse(from)<=30*86400000;
-  const allowed = scope==="mine"?p.exportMine:p.exportAll;
+  const allowed = (scope==="mine"?p.exportMine:p.exportAll) && (view!=="gps" || p.exportLocation);
   async function run(download:boolean) {
     if (!valid || busy) return;
     setBusy(download?"Menyiapkan Excel…":"Memuat laporan…");
@@ -54,14 +55,15 @@ export default function Report(p:Props) {
     <form className="space-y-3 rounded-2xl border bg-card p-4" onChange={()=>{setTable(null);setError("");}} onSubmit={e=>{e.preventDefault();void run(false);}}>
       <fieldset disabled={!!busy} className="grid min-w-0 grid-cols-2 gap-3 text-sm font-medium xl:grid-cols-4">
         <label className="col-span-2 xl:col-span-1">Cakupan
-          <select className={field} value={scope} onChange={e=>setScope(e.target.value)}>
+          <select className={field} value={scope} onChange={e=>{setScope(e.target.value);if(view==="gps" && e.target.value==="all" && !p.locationAll)setView("detail");}}>
             {p.mine && <option value="mine">Absensi saya</option>}
             {p.all && <option value="all">Semua pegawai</option>}
           </select>
         </label>
         <label className="col-span-2 xl:col-span-1">Jenis laporan
-          <select className={field} value={view} onChange={e=>setView(e.target.value as ReportView)}>
+          <select className={field} value={view} onChange={e=>setView(e.target.value as ReportView | "gps")}>
             <option value="detail">Detail harian</option>
+            {(scope==="mine" || p.locationAll) && <option value="gps">Lokasi & aktivitas GPS</option>}
             {p.matrix && <option value="matrix">Matriks kehadiran</option>}
             {p.anomaly && <option value="anomaly">Anomali</option>}
           </select>
@@ -76,6 +78,7 @@ export default function Report(p:Props) {
       </div>
     </form>
     <div role="status" className="text-sm">{busy || error || (table ? table.rows.length+" baris" : "")}</div>
+    {view==="gps" && <p className="text-xs text-muted-foreground">Lokasi dicatat saat tindakan dilakukan. Riwayat tersedia sejak fitur aktif, maksimal 12 bulan. Membuka peta membagikan koordinat ke Google Maps.</p>}
     {view==="matrix" && <p className="text-xs leading-5 text-muted-foreground">{legend}</p>}
     {view==="anomaly" && <p className="text-sm text-muted-foreground">Tanda untuk ditinjau. Status kehadiran tidak berubah.</p>}
     {table && (table.rows.length===0 ? <p>Tidak ada data yang cocok untuk periode ini.</p> : <>
@@ -83,7 +86,7 @@ export default function Report(p:Props) {
         <table className="w-full whitespace-nowrap text-left text-sm">
           <thead className="sticky top-0 z-20 bg-muted"><tr>{table.columns.map((c,i)=><th key={c} scope="col" className={i?"p-3":"sticky left-0 bg-muted p-3"}>{c}</th>)}</tr></thead>
           <tbody>{table.rows.slice(page*size,(page+1)*size).map((row,i)=><tr key={i} className="border-t">
-            {row.map((v,j)=>j===0?<th key={j} scope="row" className="sticky left-0 max-w-36 whitespace-normal break-words bg-card p-3 font-medium">{v}</th>:<td key={j} className="p-3">{v===""?"—":v}</td>)}
+            {row.map((v,j)=>j===0?<th key={j} scope="row" className="sticky left-0 max-w-36 whitespace-normal break-words bg-card p-3 font-medium">{v}</th>:<td key={j} className="p-3">{view==="gps" && j===6 && typeof v==="string" && v.startsWith("https://www.google.com/maps/") ? <a href={v} target="_blank" rel="noopener noreferrer" className="text-primary underline">Lihat lokasi</a> : v===""?"—":v}</td>)}
           </tr>)}</tbody>
         </table>
       </div>

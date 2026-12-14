@@ -508,6 +508,7 @@ export async function getAttendanceAccess(): Promise<{
   canManageLegacyAbsensiConfig: boolean;
   canViewOtherAttendanceLocation: boolean;
   export_self: boolean;
+  export_location: boolean;
   export_all: boolean;
   view_matrix: boolean;
   view_anomaly: boolean;
@@ -527,6 +528,7 @@ export async function getAttendanceAccess(): Promise<{
       canManageLegacyAbsensiConfig: false,
       canViewOtherAttendanceLocation: false,
       export_self: false,
+      export_location: false,
       export_all: false,
       view_matrix: false,
       view_anomaly: false,
@@ -544,6 +546,7 @@ export async function getAttendanceAccess(): Promise<{
       canManageLegacyAbsensiConfig: true,
       canViewOtherAttendanceLocation: true,
       export_self: true,
+      export_location: true,
       export_all: true,
       view_matrix: true,
       view_anomaly: true,
@@ -564,6 +567,7 @@ export async function getAttendanceAccess(): Promise<{
     canManageLegacyAbsensiConfig: canManage,
     canViewOtherAttendanceLocation: canReportAll && explicit.has("absensi:location_detail"),
     export_self: explicit.has("absensi:export_self"),
+    export_location: explicit.has("absensi:export_location"),
     export_all: explicit.has("absensi:export_all"),
     view_matrix: explicit.has("absensi:view_matrix"),
     view_anomaly: explicit.has("absensi:view_anomaly"),

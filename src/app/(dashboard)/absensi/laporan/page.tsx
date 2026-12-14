@@ -10,6 +10,7 @@ export default async function Page() {
   return (
     <PageWrapper title="Laporan Absensi" description="Rekap efektif berdasarkan tanggal kerja WIB.">
       <Report mine={a.canViewAbsensi} all={a.canViewAllAttendanceReport}
+        locationAll={a.canViewOtherAttendanceLocation} exportLocation={a.export_location}
         matrix={a.view_matrix} anomaly={a.view_anomaly}
         exportMine={a.export_self} exportAll={a.export_all} period={getMonthRangeInJakarta()} />
     </PageWrapper>

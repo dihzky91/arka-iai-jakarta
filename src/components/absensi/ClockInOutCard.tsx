@@ -20,6 +20,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
+  recordTrip,
   clockIn,
   clockInPenugasan,
   clockOut,
@@ -138,6 +139,7 @@ export function ClockInOutCard({
   const requestLocation = useCallback((): Promise<{
     lat: number;
     lng: number;
+    accuracy: number;
   } | null> => {
     return new Promise((resolve) => {
       if (typeof navigator === "undefined" || !navigator.geolocation) {
@@ -153,6 +155,7 @@ export function ClockInOutCard({
           const next = {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
           };
           setCoords(next);
           setLocating(false);
@@ -167,7 +170,7 @@ export function ClockInOutCard({
           }
           resolve(null);
         },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
       );
     });
   }, []);
@@ -299,15 +302,16 @@ export function ClockInOutCard({
     setSubmitting(true);
     const actionLabel = isClockOut ? "Clock Out Penugasan" : "Clock In Penugasan";
     try {
-      let currentCoords = coords;
-      const sessionMode = isClockOut ? session.modeKerja : modeKerja;
-      if (!currentCoords && sessionMode === "wfo" && (requireWfoGps || isClockOut)) {
-        currentCoords = await requestLocation();
+      const currentCoords = await requestLocation();
+      if (!currentCoords) {
+        toast.error("GPS belum tersedia. Coba lagi atau ajukan koreksi.");
+        return;
       }
       const input = {
         penugasanId: session.penugasan.id,
-        latitude: currentCoords?.lat ?? null,
-        longitude: currentCoords?.lng ?? null,
+        accuracy: currentCoords.accuracy,
+        latitude: currentCoords.lat,
+        longitude: currentCoords.lng,
         catatan: catatanPenugasan.trim() || undefined,
       };
       const result = isClockOut
@@ -332,20 +336,47 @@ export function ClockInOutCard({
     }
   };
 
+  const activeTrip = status.trip;
+  const handleTrip = async (action:"depart"|"arrive"|"finish") => {
+    if (!rec || submittingRef.current || clockBusy) return;
+    if (action==="depart" && catatan.trim().length<3) {
+      toast.error("Isi tujuan atau kegiatan dinas terlebih dahulu.");
+      return;
+    }
+    submittingRef.current=true;
+    setSubmitting(true);
+    try {
+      const location = await requestLocation();
+      if (!location) return;
+      await recordTrip({action,recordId:rec.id,tripId:activeTrip?.id,note:catatan.trim(),
+        latitude:location.lat,longitude:location.lng,accuracy:location.accuracy});
+      setCatatan("");
+      toast.success(action==="depart"?"Dinas dimulai":action==="arrive"?"Lokasi tujuan tercatat":"Dinas selesai. Sesi WFO dilanjutkan.");
+      onSuccess?.();
+    } catch { toast.error("Aktivitas belum terkonfirmasi. Periksa kembali status dinas."); }
+    finally {
+      await refreshStatus();
+      submittingRef.current=false;
+      setSubmitting(false);
+    }
+  };
+
   const handleClockIn = async () => {
     if (submittingRef.current || locating || success) return;
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      let currentCoords = coords;
-      if (!currentCoords && (modeKerja === "wfo" && requireWfoGps)) {
-        currentCoords = await requestLocation();
+      const currentCoords = await requestLocation();
+      if (!currentCoords) {
+        toast.error("GPS belum tersedia. Coba lagi atau ajukan koreksi.");
+        return;
       }
 
       const res = await clockIn({
         modeKerja,
-        latitude: currentCoords?.lat ?? null,
-        longitude: currentCoords?.lng ?? null,
+        accuracy: currentCoords.accuracy,
+        latitude: currentCoords.lat,
+        longitude: currentCoords.lng,
         catatan: catatan.trim() || undefined,
         penugasanId: outsideSchedule && penugasanId ? penugasanId : undefined,
       });
@@ -378,14 +409,17 @@ export function ClockInOutCard({
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      let currentCoords = coords;
-      if (!currentCoords && rec?.modeKerja === "wfo" && requireWfoGps) {
-        currentCoords = await requestLocation();
+      const currentCoords = await requestLocation();
+      if (!currentCoords) {
+        toast.error("GPS belum tersedia. Coba lagi atau ajukan koreksi.");
+        return;
       }
 
       const res = await clockOut({
-        latitude: currentCoords?.lat ?? null,
-        longitude: currentCoords?.lng ?? null,
+        tripId: status?.trip?.id,
+        accuracy: currentCoords.accuracy,
+        latitude: currentCoords.lat,
+        longitude: currentCoords.lng,
         catatan: catatan.trim() || undefined,
       });
 
@@ -595,7 +629,9 @@ export function ClockInOutCard({
                 <div className="min-w-0 space-y-1">
                   <p className="font-medium">{locating ? "Mencari lokasi..." : gpsError ? "Lokasi belum terverifikasi" : matched ? "Dalam jangkauan lokasi" : location ? "Di luar jangkauan lokasi" : "Verifikasi lokasi"}</p>
                   <p className="break-words text-muted-foreground">{gpsError ?? (location ? `${location.distance} m dari ${location.namaLokasi} · Radius ${location.radiusMeter} m` : "Lokasi belum diperiksa")}</p>
-                  <p className="text-muted-foreground">{effectiveMode === "wfo" && requireWfoGps ? "GPS wajib untuk WFO; validasi akhir oleh server." : "Informasi lokasi; bukan penentu keberhasilan absensi."}</p>
+                  <p className="text-muted-foreground">GPS dan akurasi dicatat saat tindakan absensi atau dinas. Tidak ada pelacakan latar belakang.
+                  {effectiveMode === "wfo" && requireWfoGps && !activeTrip && " Radius kantor berlaku untuk WFO."}
+                  {gpsError && <a className="ml-1 underline" href="/absensi/koreksi/baru">Ajukan koreksi</a>}</p>
                 </div>
               </div>
               <Button
@@ -623,10 +659,23 @@ export function ClockInOutCard({
                 placeholder={
                   !hasClockedIn && (modeKerja === "wfh" || modeKerja === "dinas_luar")
                     ? `Catatan wajib (${modeKerja === "wfh" ? "aktivitas WFH" : "lokasi dinas luar"})...`
-                    : "Catatan (opsional)..."
+                    : hasClockedIn && rec?.modeKerja==="wfo" && !activeTrip ? "Tujuan dinas atau catatan pulang" : "Catatan (opsional)..."
                 }
                 className="flex-1"
               />
+              {hasClockedIn && rec?.modeKerja==="wfo" && (activeTrip || allowedModes.includes("dinas_luar")) && (
+                <div className="space-y-2 rounded-xl border bg-background p-3">
+                  <p className="text-sm font-medium">{activeTrip ? "Dinas Luar aktif" : "Tugas di luar kantor"}</p>
+                  <p className="text-xs text-muted-foreground">{activeTrip
+                    ? "Pilih Selesai Dinas jika kembali ke kantor, atau Clock Out langsung dari lokasi tugas."
+                    : "Isi tujuan di kolom catatan sebelum memulai dinas."}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {!activeTrip && <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={clockBusy} onClick={()=>void handleTrip("depart")}>Mulai Dinas Luar</Button>}
+                    {activeTrip?.action==="depart" && <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={clockBusy} onClick={()=>void handleTrip("arrive")}>Tiba di Tujuan</Button>}
+                    {activeTrip && <Button type="button" variant="outline" className="min-h-11 flex-1" disabled={clockBusy} onClick={()=>void handleTrip("finish")}>Selesai Dinas</Button>}
+                  </div>
+                </div>
+              )}
               {!hasClockedIn ? (
                 <Button
                   type="button"
@@ -653,7 +702,7 @@ export function ClockInOutCard({
                   ) : (
                     <LogOut className="mr-2 h-4 w-4" />
                   )}
-                  Clock Out
+                  {activeTrip ? "Clock Out dari Dinas" : "Clock Out"}
                 </Button>
               )}
             </div>
