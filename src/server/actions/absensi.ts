@@ -549,13 +549,19 @@ export async function listEffectiveAttendance(
   }
 
   const now = new Date();
-  const targetUsers = await loadEffectiveTargetUsers({
-    scope,
-    selfUserId: access.userId,
-    filterUserId: userId,
-    from,
-    to,
-  });
+  // Self scope is authorized above. Read the name and month concurrently.
+  const [targetUsers, personalDays] = await Promise.all([
+    loadEffectiveTargetUsers({
+      scope,
+      selfUserId: access.userId,
+      filterUserId: userId,
+      from,
+      to,
+    }),
+    scope === "mine" && includeStats
+      ? resolveEffectiveAttendanceBatch({ userIds: [access.userId], from, to, now })
+      : null,
+  ]);
 
   const nameById = new Map(targetUsers.map((u) => [u.id, u.namaLengkap]));
   const userOrderRank = new Map(targetUsers.map((u, idx) => [u.id, idx]));
@@ -595,7 +601,7 @@ export async function listEffectiveAttendance(
     const dateBatchSize =
       targetUsers.length <= 1
         ? datesDesc.length
-        : Math.max(1, Math.min(datesDesc.length, Math.floor(EFFECTIVE_USER_CHUNK_SIZE / targetUsers.length)));
+        : Math.max(1, Math.min(datesDesc.length, Math.floor(Math.max(EFFECTIVE_USER_CHUNK_SIZE, Math.min(needed, 124)) / targetUsers.length)));
 
     for (let dIdx = 0; dIdx < datesDesc.length; dIdx += dateBatchSize) {
       const dateSlice = datesDesc.slice(dIdx, dIdx + dateBatchSize);
@@ -675,7 +681,7 @@ export async function listEffectiveAttendance(
 
   for (let i = 0; i < targetUsers.length; i += EFFECTIVE_USER_CHUNK_SIZE) {
     const chunk = targetUsers.slice(i, i + EFFECTIVE_USER_CHUNK_SIZE);
-    const days = await resolveEffectiveAttendanceBatch({
+    const days = personalDays ?? await resolveEffectiveAttendanceBatch({
       userIds: chunk.map((u) => u.id),
       from,
       to,
@@ -711,3 +717,4 @@ export async function listEffectiveAttendance(
     rows: paged.map((d) => mapEffectiveDayToDto(d, nameById)),
   };
 }
+

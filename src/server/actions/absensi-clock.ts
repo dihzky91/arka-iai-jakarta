@@ -36,6 +36,7 @@ import {
   acquireAttendanceDaysLock,
   ensureAttendanceDaySnapshot,
   resolveAttendanceSchedule,
+  resolveAttendanceScheduleBatch,
   type ResolvedAttendanceSchedule,
 } from "@/server/lib/attendance-schedule";
 import {
@@ -451,12 +452,19 @@ async function resolveActiveClockContext(
   const yesterdayWib = addDaysToIsoDate(todayWib, -1);
   const tomorrowWib = addDaysToIsoDate(todayWib, 1);
 
-  const [yesterdaySchedule, todaySchedule, tomorrowSchedule] =
-    await Promise.all([
-      resolveAttendanceSchedule(userId, yesterdayWib, { now, executor }),
-      resolveAttendanceSchedule(userId, todayWib, { now, executor }),
-      resolveAttendanceSchedule(userId, tomorrowWib, { now, executor }),
-    ]);
+  // One read per context. The post-lock check must use a fresh batch.
+  const schedules = await resolveAttendanceScheduleBatch({
+    userIds: [userId],
+    dates: [yesterdayWib, todayWib, tomorrowWib],
+    now,
+    executor,
+  });
+  const yesterdaySchedule = schedules.get(`${userId}:${yesterdayWib}`);
+  const todaySchedule = schedules.get(`${userId}:${todayWib}`);
+  const tomorrowSchedule = schedules.get(`${userId}:${tomorrowWib}`);
+  if (!yesterdaySchedule || !todaySchedule || !tomorrowSchedule) {
+    throw new Error("Jadwal absensi tidak lengkap. Silakan coba lagi.");
+  }
 
   // 1. Shift malam managed kemarin yang masih terbuka dalam window +8 jam
   const previousCheckoutWindow = getManagedCheckoutWindowEnd(yesterdaySchedule);
@@ -852,7 +860,9 @@ async function buildPenugasanSessionStatuses(params: {
   effective: EffectiveAttendanceDay | null;
   now: Date;
   executor: DB | DBTransaction;
+  openSession: PenugasanSessionRow | null;
 }): Promise<PenugasanSessionStatus[]> {
+  const { openSession } = params;
   const { userId, workDate, schedule, effective, now, executor } = params;
   // Di luar jadwal, Penugasan pertama dipakai sesi harian (alur off/libur).
   // Sesi terpisah tersedia pada hari terjadwal, atau setelah sesi harian di
@@ -861,12 +871,9 @@ async function buildPenugasanSessionStatuses(params: {
     schedule.state === "scheduled" ||
     (isOutsideScheduleState(schedule.state) && Boolean(effective?.checkIn.at));
 
-  const [options, openSession] = await Promise.all([
-    showSeparate
-      ? listClockPenugasanOptions(userId, workDate, executor)
-      : Promise.resolve([] as ClockPenugasanOption[]),
-    findOpenPenugasanSession(executor, userId),
-  ]);
+  const options: ClockPenugasanOption[] = showSeparate
+    ? await listClockPenugasanOptions(userId, workDate, executor)
+    : [];
   const candidates = options.filter((opt) => opt.id !== effective?.penugasanId);
   if (
     openSession?.penugasanId &&
@@ -987,6 +994,7 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
   const penugasanSessions =
     isManaged && !isClosingOpenLegacyCutover
       ? await buildPenugasanSessionStatuses({
+          openSession: openPenugasanSession,
           userId: access.userId,
           workDate,
           schedule,
@@ -2105,3 +2113,4 @@ export async function clockOutPenugasan(
   revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
   return txResult;
 }
+
