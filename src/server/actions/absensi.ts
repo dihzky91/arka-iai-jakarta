@@ -14,12 +14,16 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { gpsTable } from "@/server/lib/attendance-gps";
+import { locationData } from "@/server/lib/attendance-gps";
 import { z } from "zod";
-import { buildTable, legend } from "@/lib/attendance-report";
+import { userHasExplicitCapability } from "@/server/lib/user-capabilities";
+import { buildTable, legend, type ReportTable } from "@/lib/attendance-report";
 import { writeAuditLog } from "@/server/lib/audit";
 import { db } from "@/server/db";
 import {
+  attendanceCorrectionRequests as correction,
+  attendancePenugasanSessions as assignment,
+  pengajuanPenugasan as task,
   absensiKaryawan,
   attendanceDaySnapshots,
   attendanceGroupMemberships,
@@ -730,7 +734,7 @@ async function loadEffectiveList(input: unknown, fullReport: boolean): Promise<E
 
 const reportInput = z.object({
   scope: z.enum(["mine","all"]),
-  view: z.enum(["detail","matrix","anomaly","gps"]),
+  view: z.enum(["full","detail","matrix","anomaly","gps"]),
   from: z.string().trim(), to: z.string().trim(), download: z.boolean(),
 }).strict();
 
@@ -754,33 +758,89 @@ export async function attendanceReport(input: unknown) {
     dates.push(d);
     if (d === to) break;
   }
-  const table = view==="gps" ? await gpsTable(from,to,scope==="mine"?access.userId:undefined)
-    : buildTable((await loadEffectiveList({scope,from,to,includeStats:true}, true)).rows,dates,view,Date.now());
-  if (!download) return {table, file:null};
-  const XLSX = await import("xlsx");
-  const book = XLSX.utils.book_new();
-  const cells = [table.columns,...table.rows].map(row => row.map(v =>
-    typeof v === "string" && /^[\s\u0000-\u001f]*[=+@-]/.test(v) ? "'"+v : v));
-  const sheet = XLSX.utils.aoa_to_sheet(cells);
-  sheet["!cols"] = table.columns.map((label,i)=>({wch:i===0 ? 32 : label==="Perlu ditinjau" ? 54 : view==="matrix"?14:21}));
-  sheet["!autofilter"] = {ref:sheet["!ref"]!};
-  if (view==="gps") {
-    table.rows.forEach((row,i)=>{
-      const url = row[6];
-      if (typeof url==="string" && url.startsWith("https://www.google.com/maps/")) {
-        sheet["G"+(i+2)] = {t:"s",v:"Lihat lokasi",l:{Target:url}};
+  const full=view==="full";
+  const mine=scope==="mine";
+  const gpsAllowed=(mine || access.canViewOtherAttendanceLocation) && (!download || access.export_location);
+  const correctionsAllowed=full && (mine
+    ? await userHasExplicitCapability(access.userId,"absensi:correction_request")
+    : access.isSuperAdmin || await userHasExplicitCapability(access.userId,"absensi:correction_approve"));
+  const [result,gps,corrections,sessions]=await Promise.all([
+    view==="gps"?null:loadEffectiveList({scope,from,to,includeStats:true},true),
+    (full || view==="gps") && gpsAllowed?locationData(from,to,mine?access.userId:undefined):null,
+    correctionsAllowed?db.select({name:users.namaLengkap,date:correction.workDate,state:correction.state,
+      created:correction.createdAt,decided:correction.decidedAt,start:correction.proposedInAt,end:correction.proposedOutAt})
+      .from(correction).innerJoin(users,eq(users.id,correction.userId))
+      .where(and(gte(correction.workDate,from),lte(correction.workDate,to),eq(users.isActive,true),
+        mine?eq(correction.userId,access.userId):access.isSuperAdmin?undefined:eq(correction.assignedApproverId,access.userId)))
+      .orderBy(desc(correction.workDate),asc(users.namaLengkap)):[],
+    full?db.select({name:users.namaLengkap,date:assignment.workDate,mode:assignment.modeKerja,
+      start:assignment.jamMasuk,end:assignment.jamPulang,code:task.kode})
+      .from(assignment).innerJoin(users,eq(users.id,assignment.userId))
+      .leftJoin(task,eq(task.id,assignment.penugasanId))
+      .where(and(gte(assignment.workDate,from),lte(assignment.workDate,to),eq(users.isActive,true),
+        mine?eq(assignment.userId,access.userId):undefined))
+      .orderBy(desc(assignment.workDate),asc(users.namaLengkap)):[],
+  ]);
+  const records=result?.rows??[];
+  const tables:Record<string,ReportTable>={};
+  const now=Date.now();
+  const stamp=(d:Date|null)=>d?new Date(d.getTime()+25200000).toISOString().slice(0,16).replace("T"," "):"";
+  if(full || view==="detail"){
+    const detail=buildTable(records,dates,"detail",now);
+    const totals=new Map<string,(string|number)[]>();
+    const late:ReportTable={columns:["Pegawai","Tanggal kerja","Masuk WIB","Terlambat (menit)"],rows:[]};
+    const duty:ReportTable={columns:["Pegawai","Tanggal kerja","Aktivitas","Mode","Mulai WIB","Selesai WIB","Kode"],rows:[]};
+    detail.columns.push("Jadwal WIB","Durasi (menit)");
+    if(full && gps) detail.columns.push("Wilayah masuk","Akurasi masuk (m)","Peta masuk","Wilayah pulang","Akurasi pulang (m)","Peta pulang","Perjalanan dinas");
+    records.forEach((r,i)=>{
+      const line=detail.rows[i]!;
+      const a=r.checkIn.at,b=r.checkOut.at;
+      const minutes=a&&b&&Date.parse(b)>=Date.parse(a)?Math.floor((Date.parse(b)-Date.parse(a))/60000):null;
+      const plan=r.schedule;
+      line.push(plan.startTime && plan.endTime ? plan.startTime+" – "+plan.endTime+(plan.endDayOffset?" (+1)":"") : plan.holidayLabel??"—",minutes??"");
+      if(full && gps){
+        const day=gps.days.get(r.userId+":"+r.workDate);
+        line.push(day?.start??"",day?.startAccuracy??"",day?.startMap??"",day?.end??"",day?.endAccuracy??"",day?.endMap??"",day?.trips.join(" • ")??"");
+        if(day?.trips.length) line[5]="WFO → Dinas Luar";
       }
+      const t=totals.get(r.userId)??[r.namaUser,0,0,0,0,0,0,0,0,0,0];
+      const counts=[!!a,a&&r.modeKerja==="wfh",a&&r.modeKerja==="dinas_luar",r.lateMinutes>0,r.lateMinutes,
+        r.status==="cuti",r.status==="sakit",r.status==="izin",r.status==="alpha",minutes];
+      counts.forEach((v,j)=>{t[j+1]=Number(t[j+1])+Number(v||0);});
+      totals.set(r.userId,t);
+      if(r.lateMinutes>0)late.rows.push([r.namaUser,r.workDate,line[2]!,r.lateMinutes]);
+      if(r.modeKerja==="dinas_luar" && (a||b))duty.rows.push([r.namaUser,r.workDate,"Dinas harian","DINAS LUAR",line[2]!,line[3]!,""]);
     });
-  }
-  const title = view==="gps"?"Lokasi GPS":view==="matrix"?"Matriks":view==="anomaly"?"Anomali":"Detail";
-  XLSX.utils.book_append_sheet(book,sheet,title);
-  XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([
-    ["ARKA","Laporan absensi"],["Periode",from+" s.d. "+to],
-    ["Cakupan",scope==="mine"?"Pribadi":"Semua pegawai"],["Zona waktu","WIB"],
-    ...(view==="matrix"?legend.split(" · ").map(item=>[item]):[]),
-  ]),"Keterangan");
-  const file = XLSX.write(book,{type:"base64",bookType:"xlsx",compression:true}) as string;
+    if(full)tables["Ringkasan"]={columns:["Pegawai","Hari masuk","WFH","Dinas harian","Hari terlambat","Terlambat (menit)","Cuti","Sakit","Izin","Alpa tercatat","Durasi (menit)"],rows:Array.from(totals.values())};
+    tables["Detail Harian"]=detail;
+    if(full){
+      if(access.view_matrix)tables["Matriks"]=buildTable(records,dates,"matrix",now);
+      if(gps)tables["Lokasi GPS"]=gps.table;
+      tables["Keterlambatan"]=late;
+      for(const r of sessions)duty.rows.push([r.name,r.date,"Penugasan",r.mode.replace("_"," ").toUpperCase(),stamp(r.start),stamp(r.end),r.code??""]);
+      for(const r of gps?.table.rows??[])if(["Mulai dinas","Tiba di tujuan","Selesai dinas"].includes(String(r[3])))
+        duty.rows.push([r[0]!,r[1]!,r[3]!,r[4]!,r[2]!,"",""]);
+      tables["Dinas dan Penugasan"]=duty;
+      if(correctionsAllowed)tables["Koreksi"]={columns:["Pegawai","Tanggal kerja","Diajukan WIB","Usulan masuk","Usulan pulang","Status","Diputuskan WIB"],
+        rows:corrections.map(c=>[c.name,c.date,stamp(c.created),stamp(c.start),stamp(c.end),c.state,stamp(c.decided)])};
+      if(access.view_anomaly)tables["Anomali"]=buildTable(records,dates,"anomaly",now);
+    }
+  }else if(view==="gps" && gps)tables["Lokasi GPS"]=gps.table;
+  else if(view==="matrix" || view==="anomaly")tables[view==="matrix"?"Matriks":"Anomali"]=buildTable(records,dates,view,now);
+  const period=from+" s.d. "+to+" • "+(mine?"Pribadi":"Semua pegawai");
+  if(full || download)tables["Keterangan"]={columns:["Informasi","Penjelasan"],rows:[
+    ["Periode",period],["Zona waktu","WIB"],["Cakupan","Bagian laporan mengikuti izin lihat dan ekspor."],
+    ["Durasi","Selisih masuk dan pulang harian termasuk istirahat. Sesi terpisah tidak dihitung ganda."],
+    ["Dinas harian","Hari masuk dengan mode Dinas Luar. Perjalanan setelah WFO tercatat terpisah."],
+    ...(correctionsAllowed?[["Koreksi",mine?"Pengajuan sendiri":access.isSuperAdmin?"Seluruh pengajuan":"Pengajuan yang ditugaskan kepada Anda"]]:[]),
+    ...(tables["Lokasi GPS"]?[["GPS","Titik aktual saat tindakan, bukan waktu hasil koreksi. Maksimal 12 bulan."],
+      ["Wilayah","Perkiraan batas administratif • Cahya DSN, github.com/cahyadsn/wilayah_boundaries (MIT)"]]:[]),
+    ...(tables.Matriks?legend.split(" · ").map(x=>["Matriks",x]):[]),
+  ]};
+  if(!download)return {tables,file:null};
+  const {workbook}=await import("@/server/lib/attendance-workbook");
+  const file=await workbook(tables,period);
   await writeAuditLog({userId:access.userId,aksi:"EXPORT",entitasType:"absensi",
-    entitasId:from+"_"+to,detail:{scope,view,from,to,rows:table.rows.length}});
-  return {table:null,file};
+    entitasId:from+"_"+to,detail:{scope,view,from,to,sheets:Object.keys(tables)}});
+  return {tables:null,file};
 }
