@@ -42,6 +42,7 @@ export default async function Page({
       <AbsensiManager
         key={`${session.user.id}:${access?.canViewAllAttendanceReport}:${access?.canViewOtherAttendanceLocation}`}
         currentUserId={session.user.id}
+        canReadReports={Boolean(access?.isActive && (access.canViewAbsensi || access.canViewAllAttendanceReport))}
         initialClockStatus={clockStatus}
         initialWorkDate={params.date ?? null}
         canManageConfig={Boolean(access?.canManageLegacyAbsensiConfig)}

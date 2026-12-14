@@ -503,6 +503,7 @@ export function AbsensiManager({
   canManageConfig = false,
   canManageAttendanceGroups = false,
   canViewAllReport = false,
+  canReadReports = false,
   canViewOtherLocation = false,
   canRequestCorrection = false,
   canApproveCorrection = false,
@@ -514,6 +515,7 @@ export function AbsensiManager({
   canManageConfig?: boolean;
   canManageAttendanceGroups?: boolean;
   canViewAllReport?: boolean;
+  canReadReports?: boolean;
   canViewOtherLocation?: boolean;
   canRequestCorrection?: boolean;
   canApproveCorrection?: boolean;
@@ -575,6 +577,10 @@ export function AbsensiManager({
           )}
         </div>
       )}
+
+      {canReadReports && <Button asChild variant="outline" className="min-h-11 w-full rounded-xl">
+        <Link href="/absensi/laporan"><BarChart3 className="size-4" />Laporan Absensi</Link>
+      </Button>}
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList aria-label="Tampilan absensi" className="grid w-full grid-cols-4 gap-1 !h-auto p-1">

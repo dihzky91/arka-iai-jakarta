@@ -14,6 +14,9 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import { z } from "zod";
+import { buildTable, legend } from "@/lib/attendance-report";
+import { writeAuditLog } from "@/server/lib/audit";
 import { db } from "@/server/db";
 import {
   absensiKaryawan,
@@ -534,6 +537,10 @@ export async function getEffectiveAttendanceStats(
 export async function listEffectiveAttendance(
   input: unknown,
 ): Promise<EffectiveAttendanceListResponse> {
+  return loadEffectiveList(input, false);
+}
+
+async function loadEffectiveList(input: unknown, fullReport: boolean): Promise<EffectiveAttendanceListResponse> {
   const access = await requireAttendanceReadAccess();
   const parsed = listEffectiveAttendanceSchema.parse(input);
   const { scope, from, to, page, pageSize, includeStats } = parsed;
@@ -702,7 +709,7 @@ export async function listEffectiveAttendance(
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(page, totalPages);
   const safeOffset = (safePage - 1) * pageSize;
-  const paged = visibleDays.slice(safeOffset, safeOffset + pageSize);
+  const paged = fullReport ? visibleDays : visibleDays.slice(safeOffset, safeOffset + pageSize);
 
   return {
     scope,
@@ -718,3 +725,48 @@ export async function listEffectiveAttendance(
   };
 }
 
+
+
+const reportInput = z.object({
+  scope: z.enum(["mine","all"]),
+  view: z.enum(["detail","matrix","anomaly"]),
+  from: z.string().trim(), to: z.string().trim(), download: z.boolean(),
+}).strict();
+
+export async function attendanceReport(input: unknown) {
+  const {scope,view,from,to,download} = reportInput.parse(input);
+  const access = await requireAttendanceReadAccess();
+  resolveReportUserId(access,scope);
+  if ((view === "matrix" && !access.view_matrix) ||
+      (view === "anomaly" && !access.view_anomaly) ||
+      (download && !(scope === "mine" ? access.export_self : access.export_all))) {
+    throw new Error("Forbidden");
+  }
+  const result = await loadEffectiveList({scope,from,to,includeStats:true}, true);
+  const dates: string[] = [];
+  for (let i=0; i<31; i++) {
+    const d = addDaysToIsoDate(from,i);
+    dates.push(d);
+    if (d === to) break;
+  }
+  const table = buildTable(result.rows,dates,view,Date.now());
+  if (!download) return {table, file:null};
+  const XLSX = await import("xlsx");
+  const book = XLSX.utils.book_new();
+  const cells = [table.columns,...table.rows].map(row => row.map(v =>
+    typeof v === "string" && /^[\s\u0000-\u001f]*[=+@-]/.test(v) ? "'"+v : v));
+  const sheet = XLSX.utils.aoa_to_sheet(cells);
+  sheet["!cols"] = table.columns.map((label,i)=>({wch:i===0 ? 32 : label==="Perlu ditinjau" ? 54 : view==="matrix"?14:21}));
+  sheet["!autofilter"] = {ref:sheet["!ref"]!};
+  const title = view==="matrix"?"Matriks":view==="anomaly"?"Anomali":"Detail";
+  XLSX.utils.book_append_sheet(book,sheet,title);
+  XLSX.utils.book_append_sheet(book,XLSX.utils.aoa_to_sheet([
+    ["ARKA","Laporan absensi"],["Periode",from+" s.d. "+to],
+    ["Cakupan",scope==="mine"?"Pribadi":"Semua pegawai"],["Zona waktu","WIB"],
+    ...(view==="matrix"?legend.split(" · ").map(item=>[item]):[]),
+  ]),"Keterangan");
+  const file = XLSX.write(book,{type:"base64",bookType:"xlsx",compression:true}) as string;
+  await writeAuditLog({userId:access.userId,aksi:"EXPORT",entitasType:"absensi",
+    entitasId:from+"_"+to,detail:{scope,view,from,to,rows:table.rows.length}});
+  return {table:null,file};
+}
