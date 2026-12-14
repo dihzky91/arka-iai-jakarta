@@ -10,6 +10,7 @@ import {
   Calendar,
   CalendarClock,
   CalendarDays,
+  ClipboardList,
   Clock,
   SlidersHorizontal,
   UserCheck,
@@ -176,10 +177,12 @@ function EffectiveAttendancePanel({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex w-full items-center justify-between gap-2 md:w-auto">
           <Button
             variant="outline"
             size="sm"
+            aria-label="Bulan sebelumnya"
+            className="size-11 p-0 text-lg"
             onClick={() => {
               setPage(1);
               setMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1));
@@ -193,6 +196,8 @@ function EffectiveAttendancePanel({
           <Button
             variant="outline"
             size="sm"
+            aria-label="Bulan berikutnya"
+            className="size-11 p-0 text-lg"
             onClick={() => {
               setPage(1);
               setMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1));
@@ -202,28 +207,30 @@ function EffectiveAttendancePanel({
           </Button>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex w-full gap-2 md:w-auto [&>button]:h-auto [&>button]:min-h-11 [&>button]:flex-1 [&>button]:whitespace-normal [&>button]:px-2 [&>button]:text-xs sm:[&>button]:text-sm">
           <Button
             size="sm"
+            aria-pressed={effectiveScope === "mine"}
             variant={effectiveScope === "mine" ? "default" : "outline"}
             onClick={() => {
               setScope("mine");
               setPage(1);
             }}
           >
-            <UserCheck className="mr-1.5 h-3.5 w-3.5" />
+            <UserCheck className="size-4" />
             Absensi Saya
           </Button>
           {canViewAllReport && (
             <Button
               size="sm"
+              aria-pressed={effectiveScope === "all"}
               variant={effectiveScope === "all" ? "default" : "outline"}
               onClick={() => {
                 setScope("all");
                 setPage(1);
               }}
             >
-              <Users className="mr-1.5 h-3.5 w-3.5" />
+              <Users className="size-4" />
               Semua Pegawai
             </Button>
           )}
@@ -339,11 +346,11 @@ function EffectiveAttendancePanel({
                     </p>
                   )}
                   {effectiveScope === "mine" && (
-                    <Button asChild size="sm" variant="outline" className="w-full">
+                    <Button asChild size="sm" variant="outline" className="min-h-11 w-full">
                       <Link
                         href={`/absensi/koreksi/baru?date=${row.workDate}`}
                       >
-                        <CalendarClock className="mr-1.5 h-3.5 w-3.5" />
+                        <CalendarClock className="size-4" />
                         Ajukan Koreksi
                       </Link>
                     </Button>
@@ -486,6 +493,9 @@ function EffectiveAttendancePanel({
   );
 }
 
+const actionClass = "h-auto min-h-11 gap-1.5 whitespace-normal rounded-xl px-2 py-2 text-center text-xs leading-4 has-[>svg]:px-2 sm:text-sm";
+const tabClass = "h-auto min-h-12 min-w-0 flex-col gap-1 whitespace-normal px-0 text-[11px] leading-4 sm:min-h-10 sm:flex-row sm:gap-2 sm:text-sm";
+
 export function AbsensiManager({
   currentUserId,
   initialClockStatus,
@@ -530,33 +540,29 @@ export function AbsensiManager({
         onSuccess={() => setRefreshKey((key) => key + 1)}
       />
 
-      {(canRequestCorrection ||
-        canApproveCorrection ||
-        canManageCorrection) && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
+      {(canRequestCorrection || canApproveCorrection || canManageCorrection ||
+        canManageAttendanceGroups || (canManageConfig && initialClockStatus)) && (
+        <div role="group" aria-label="Tindakan absensi" className="flex flex-wrap gap-2 [&>*]:min-w-0 [&>*]:flex-[1_1_46%] lg:[&>*]:flex-[1_1_0%]">
           {canRequestCorrection && (
-            <Button asChild size="sm" variant="outline" className="min-h-10 sm:min-h-9">
+            <Button asChild size="sm" variant="outline" className={actionClass}>
               <Link href="/absensi/koreksi/baru">
-                <CalendarClock className="mr-1.5 h-4 w-4" />
+                <CalendarClock className="size-4" />
                 Ajukan Koreksi
               </Link>
             </Button>
           )}
-          <Button asChild size="sm" variant="outline" className="min-h-10 sm:min-h-9">
-            <Link href="/absensi/koreksi">
-              <CalendarClock className="mr-1.5 h-4 w-4" />
-              Koreksi Absensi
-            </Link>
-          </Button>
-        </div>
-      )}
-
-      {(canManageAttendanceGroups || (canManageConfig && initialClockStatus)) && (
-        <div className="flex flex-wrap items-center justify-end gap-2">
+          {(canRequestCorrection || canApproveCorrection || canManageCorrection) && (
+            <Button asChild size="sm" variant="outline" className={actionClass}>
+              <Link href="/absensi/koreksi">
+                <ClipboardList className="size-4" />
+                Daftar Koreksi
+              </Link>
+            </Button>
+          )}
           {canManageAttendanceGroups && (
-            <Button asChild size="sm" variant="default" className="min-h-10 sm:min-h-9">
+            <Button asChild size="sm" variant="default" className={actionClass}>
               <Link href="/absensi/kelola">
-                <SlidersHorizontal className="mr-1.5 h-4 w-4" />
+                <SlidersHorizontal className="size-4" />
                 Kelola Absensi
               </Link>
             </Button>
@@ -571,21 +577,23 @@ export function AbsensiManager({
       )}
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="flex h-auto flex-wrap justify-start gap-1">
-          <TabsTrigger value="effective">
-            <UserCheck className="mr-2 h-4 w-4" />
-            Rekap Efektif
+        <TabsList aria-label="Tampilan absensi" className="grid w-full grid-cols-4 gap-1 !h-auto p-1">
+          <TabsTrigger value="effective" className={tabClass} aria-label="Rekap Efektif">
+            <UserCheck className="size-4" />
+            <span className="sm:hidden">Efektif</span>
+            <span className="hidden sm:inline">Rekap Efektif</span>
           </TabsTrigger>
-          <TabsTrigger value="table">
-            <Clock className="mr-2 h-4 w-4" />
-            Rekap Raw
+          <TabsTrigger value="table" className={tabClass} aria-label="Rekap Raw">
+            <Clock className="size-4" />
+            <span className="sm:hidden">Raw</span>
+            <span className="hidden sm:inline">Rekap Raw</span>
           </TabsTrigger>
-          <TabsTrigger value="calendar">
-            <Calendar className="mr-2 h-4 w-4" />
+          <TabsTrigger value="calendar" className={tabClass} aria-label="Kalender">
+            <Calendar className="size-4" />
             Kalender
           </TabsTrigger>
-          <TabsTrigger value="stats">
-            <BarChart3 className="mr-2 h-4 w-4" />
+          <TabsTrigger value="stats" className={tabClass} aria-label="Statistik">
+            <BarChart3 className="size-4" />
             Statistik
           </TabsTrigger>
         </TabsList>

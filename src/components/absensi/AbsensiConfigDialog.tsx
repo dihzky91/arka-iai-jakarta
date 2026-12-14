@@ -162,9 +162,9 @@ export function AbsensiConfigDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
-          <Settings2 className="mr-2 h-4 w-4" />
-          Pengaturan GPS & Shift
+        <Button variant="outline" size="sm" className="h-auto min-h-11 gap-1.5 whitespace-normal rounded-xl px-2 py-2 text-center text-xs leading-4 has-[>svg]:px-2 sm:text-sm" aria-label="Pengaturan GPS & Shift">
+          <Settings2 className="size-4" />
+          GPS & Shift
         </Button>
       </DialogTrigger>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
