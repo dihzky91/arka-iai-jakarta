@@ -32,9 +32,24 @@ function formatApproverOption(u: CutiApproverOption): string {
   return detail ? `${u.namaLengkap} (${detail})` : u.namaLengkap;
 }
 
-export function KonfigurasiCutiForm() {
+interface KonfigurasiCutiFormProps {
+  tahun?: number;
+  onYearChange?: (tahun: number) => void;
+  showYearInput?: boolean;
+}
+
+export function KonfigurasiCutiForm({
+  tahun: controlledTahun,
+  onYearChange,
+  showYearInput = true,
+}: KonfigurasiCutiFormProps) {
   const currentYear = new Date().getFullYear();
-  const [tahun, setTahun] = useState(currentYear);
+  const [internalTahun, setInternalTahun] = useState(currentYear);
+  const tahun = controlledTahun ?? internalTahun;
+  const setTahun = (next: number) => {
+    setInternalTahun(next);
+    onYearChange?.(next);
+  };
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [approvers, setApprovers] = useState<CutiApproverOption[]>([]);
@@ -95,26 +110,28 @@ export function KonfigurasiCutiForm() {
   };
 
   return (
-    <Card className="max-w-xl">
+    <Card className="h-full">
       <CardHeader>
         <CardTitle>Konfigurasi Cuti & Alur Persetujuan</CardTitle>
         <CardDescription>
-          Atur kuota default, batas pemotongan cuti bersama, serta jumlah tahap approval
-          (1 atau 2 tahap) untuk pengajuan cuti.
+          Atur kuota default, acuan pemotongan cuti bersama, serta jumlah tahap approval
+          (1 atau 2 tahap) untuk pengajuan cuti tahun {tahun}.
         </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-5">
-          <div className="space-y-2">
-            <Label>Tahun</Label>
-            <Input
-              type="number"
-              min={2020}
-              max={2100}
-              value={tahun}
-              onChange={(e) => setTahun(Number(e.target.value))}
-            />
-          </div>
+          {showYearInput && (
+            <div className="space-y-2">
+              <Label>Tahun</Label>
+              <Input
+                type="number"
+                min={2020}
+                max={2100}
+                value={tahun}
+                onChange={(e) => setTahun(Number(e.target.value))}
+              />
+            </div>
+          )}
 
           {loading ? (
             <p className="text-sm text-muted-foreground">Memuat konfigurasi...</p>

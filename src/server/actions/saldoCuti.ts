@@ -15,6 +15,7 @@ import {
   users,
   divisi,
 } from "@/server/db/schema";
+import { getTodayIsoInJakarta } from "@/lib/utils";
 import { parseIcsHolidays, type ImportedHolidayJenis } from "@/lib/ics-holiday-parser";
 import { getKonfigurasiCutiInternal } from "@/server/lib/saldo-cuti";
 import { getEligibleApproverUsers } from "@/server/lib/cuti-approvers";
@@ -37,6 +38,41 @@ import {
 export async function getKonfigurasiCuti(tahun: number) {
   await requirePermission("saldoCuti", "view");
   return getKonfigurasiCutiInternal(tahun);
+}
+
+export type SaldoStatusTahun = {
+  tahun: number;
+  totalKaryawanAktif: number;
+  totalSudahGenerate: number;
+  totalBelumGenerate: number;
+  sudahGenerateAwal: boolean;
+};
+
+export async function getSaldoStatusTahun(tahun: number): Promise<SaldoStatusTahun> {
+  await requirePermission("saldoCuti", "view");
+
+  const [[activeRow], [generatedRow]] = await Promise.all([
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(users)
+      .where(eq(users.isActive, true)),
+    db
+      .select({ total: sql<number>`count(*)::int` })
+      .from(saldoCutiTahunan)
+      .innerJoin(users, eq(saldoCutiTahunan.userId, users.id))
+      .where(and(eq(saldoCutiTahunan.tahun, tahun), eq(users.isActive, true))),
+  ]);
+
+  const totalKaryawanAktif = activeRow?.total ?? 0;
+  const totalSudahGenerate = generatedRow?.total ?? 0;
+
+  return {
+    tahun,
+    totalKaryawanAktif,
+    totalSudahGenerate,
+    totalBelumGenerate: Math.max(0, totalKaryawanAktif - totalSudahGenerate),
+    sudahGenerateAwal: totalSudahGenerate > 0,
+  };
 }
 
 export async function getEligibleApproversForConfig() {
@@ -142,6 +178,13 @@ export async function generateSaldoTahunan(input: unknown) {
   }
 
   const { tahun } = parsed.data;
+  const currentYear = Number(getTodayIsoInJakarta().slice(0, 4));
+  if (tahun < currentYear || tahun > currentYear + 1) {
+    return {
+      ok: false as const,
+      error: `Generate saldo hanya diperbolehkan untuk tahun berjalan (${currentYear}) atau tahun depan (${currentYear + 1}).`,
+    };
+  }
 
   // Cek apakah sudah ada saldo untuk tahun ini
   const [existingCount] = await db
@@ -219,6 +262,14 @@ export async function syncSaldoKaryawanBaru(input: unknown) {
   }
 
   const { tahun } = parsed.data;
+  const currentYear = Number(getTodayIsoInJakarta().slice(0, 4));
+  if (tahun < currentYear || tahun > currentYear + 1) {
+    return {
+      ok: false as const,
+      error: `Sync karyawan baru hanya diperbolehkan untuk tahun berjalan (${currentYear}) atau tahun depan (${currentYear + 1}).`,
+    };
+  }
+
   const config = await getKonfigurasiCutiInternal(tahun);
 
   const [activeUsers, existingTahunan, existingKompensasi, cutiBersamaPotongRow] =
@@ -240,6 +291,13 @@ export async function syncSaldoKaryawanBaru(input: unknown) {
         .from(cutiBersama)
         .where(and(eq(cutiBersama.tahun, tahun), eq(cutiBersama.memotongSaldo, true))),
     ]);
+
+  if (existingTahunan.length === 0) {
+    return {
+      ok: false as const,
+      error: `Saldo tahun ${tahun} belum di-generate. Gunakan "Generate Saldo Tahun ${tahun}" terlebih dahulu.`,
+    };
+  }
 
   const existingTahunanSet = new Set(existingTahunan.map((r) => r.userId));
   const existingKompensasiSet = new Set(existingKompensasi.map((r) => r.userId));
