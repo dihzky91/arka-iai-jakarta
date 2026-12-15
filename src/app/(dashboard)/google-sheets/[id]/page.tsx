@@ -2,11 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ExternalLink } from "lucide-react";
-import { PageWrapper } from "@/components/layout/PageWrapper";
 import { Button } from "@/components/ui/button";
 import { getCurrentUserAccess } from "@/server/actions/auth";
 import { getGoogleSheetById } from "@/server/actions/googleSheets";
-import { buildSpreadsheetEmbedUrl } from "@/server/lib/google-oauth";
+import { buildSpreadsheetDirectUrl } from "@/server/lib/google-oauth";
 
 export const metadata: Metadata = {
   title: "Editor Google Sheets | ARKA",
@@ -30,38 +29,39 @@ export default async function GoogleSheetDetailPage({
     notFound();
   }
 
-  const embedUrl = buildSpreadsheetEmbedUrl(sheet.spreadsheetId);
+  const editorUrl = buildSpreadsheetDirectUrl(sheet.spreadsheetId);
 
   return (
-    <PageWrapper
-      title={sheet.title}
-      description={sheet.description || "Google Spreadsheet terintegrasi"}
-    >
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <Button variant="outline" size="sm" asChild>
-            <Link href="/google-sheets">
-              <ArrowLeft className="mr-1.5 h-4 w-4" />
-              Kembali ke Daftar
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Button variant="outline" size="icon-sm" asChild>
+            <Link href="/google-sheets" aria-label="Kembali ke Daftar" title="Kembali ke Daftar">
+              <ArrowLeft />
             </Link>
           </Button>
-          <Button size="sm" asChild>
-            <a href={sheet.sheetUrl} target="_blank" rel="noreferrer">
-              <ExternalLink className="mr-1.5 h-4 w-4" />
-              Buka di Google Sheets
-            </a>
-          </Button>
+          <div className="min-w-0 break-words">
+            <h1 className="text-lg font-semibold">{sheet.title}</h1>
+            {sheet.description && (
+              <p className="text-xs text-muted-foreground">{sheet.description}</p>
+            )}
+          </div>
         </div>
-
-        <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
-          <iframe
-            src={embedUrl}
-            title={sheet.title}
-            className="h-[calc(100dvh-230px)] min-h-[520px] w-full border-0"
-            allowFullScreen
-          />
-        </div>
+        <Button size="sm" asChild>
+          <a href={sheet.sheetUrl} target="_blank" rel="noreferrer">
+            <ExternalLink className="mr-1.5 h-4 w-4" />
+            Buka di Google Sheets
+          </a>
+        </Button>
       </div>
-    </PageWrapper>
+      <div className="overflow-hidden rounded-xl border bg-background shadow-sm">
+        <iframe
+          src={editorUrl}
+          title={sheet.title}
+          className="block h-[calc(100dvh-200px)] min-h-96 w-full border-0 lg:h-[calc(100dvh-180px)]"
+          allowFullScreen
+        />
+      </div>
+    </section>
   );
 }

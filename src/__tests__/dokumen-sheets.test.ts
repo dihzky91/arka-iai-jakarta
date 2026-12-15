@@ -8,7 +8,7 @@ import {
   pickHighestPermission,
 } from "@/server/lib/dokumen-acl";
 import {
-  buildSpreadsheetEmbedUrl,
+  buildSpreadsheetDirectUrl,
   parseSpreadsheetId,
 } from "@/server/lib/google-oauth";
 
@@ -47,9 +47,9 @@ describe("google-oauth & token-cipher helpers", () => {
     expect(parseSpreadsheetId("invalid")).toBeNull();
   });
 
-  it("builds embed URL", () => {
-    expect(buildSpreadsheetEmbedUrl("abc1234567890123")).toBe(
-      "https://docs.google.com/spreadsheets/d/abc1234567890123/edit?rm=minimal",
+  it("builds the full editor URL", () => {
+    expect(buildSpreadsheetDirectUrl("abc1234567890123")).toBe(
+      "https://docs.google.com/spreadsheets/d/abc1234567890123/edit",
     );
   });
 

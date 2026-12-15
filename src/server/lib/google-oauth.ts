@@ -26,10 +26,6 @@ export function parseSpreadsheetId(input: string): string | null {
   return null;
 }
 
-export function buildSpreadsheetEmbedUrl(spreadsheetId: string): string {
-  return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit?rm=minimal`;
-}
-
 export function buildSpreadsheetDirectUrl(spreadsheetId: string): string {
   return `https://docs.google.com/spreadsheets/d/${spreadsheetId}/edit`;
 }
