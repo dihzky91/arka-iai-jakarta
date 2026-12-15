@@ -19,6 +19,7 @@ import { getGlobalAccess, getProjectRole } from "@/server/actions/_project-share
 import { db } from "@/server/db";
 import { pengajuanCuti } from "@/server/db/schema";
 import { cutiAttachmentFolder, cutiVisibleTo, getCutiAttachmentFolderIndex } from "@/server/lib/cuti-access";
+import { canReadDokumenStorageKey } from "@/server/lib/dokumen-acl";
 
 export const runtime = "nodejs";
 
@@ -176,6 +177,21 @@ async function authorizeFileAccess(
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
+  // Repository dokumen: izin mengikuti akses folder, bukan hanya capability.
+  // Dicek case-insensitive karena filesystem lokal (Windows) tidak membedakan huruf.
+  if (segments.slice(0, 2).some((s) => s.toLowerCase() === "dokumen-repo")) {
+    const access = await getCurrentUserAccess();
+    const isSuperAdmin = access?.isSuperAdmin === true;
+    const allowed =
+      (isSuperAdmin || access?.capabilities.includes("dokumen:view") === true) &&
+      (await canReadDokumenStorageKey({
+        userId: session.user.id,
+        manageAll: isSuperAdmin || access?.capabilities.includes("dokumen:manage_all") === true,
+        storageKey: [...(hosted ? ["hosted"] : []), ...segments].join("/"),
+      }));
+    return allowed ? null : NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   const requiredCapabilities = getRequiredFolderCapabilities(segments);
   const access = requiredCapabilities ? await getCurrentUserAccess() : null;
 
@@ -323,6 +339,8 @@ export async function GET(
   // Inline untuk mime yang aman dipreview di browser (kecuali diminta download=1).
   const safePreview =
     !forceDownload &&
+    // SVG bisa memuat script, jadi tidak pernah dibuka inline (tag <img> tetap bisa memakainya).
+    contentType !== "image/svg+xml" &&
     (contentType.startsWith("image/") || contentType === "application/pdf");
   const dispositionType = safePreview ? "inline" : "attachment";
 

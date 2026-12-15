@@ -38,7 +38,7 @@ const EXPANDED_WIDTH = 264;
 const COLLAPSED_WIDTH = 72;
 
 const SECTION_CLUSTERS: { label: string | null; titles: string[] }[] = [
-  { label: null, titles: ["Utama", "Projects"] },
+  { label: null, titles: ["Utama", "Projects", "Dokumen & Sheets"] },
   {
     label: "Operasional",
     titles: ["Kepegawaian", "Persuratan", "Sertifikat & Kegiatan"],

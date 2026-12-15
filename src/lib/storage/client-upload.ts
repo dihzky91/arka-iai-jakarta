@@ -6,6 +6,8 @@ export interface DirectUploadResult {
   fileName: string;
   contentType: string;
   size: number;
+  /** Diisi endpoint yang perlu konfirmasi setelah upload. */
+  token?: string;
 }
 
 interface PresignResponse {
@@ -22,6 +24,7 @@ interface PresignResponse {
     sig: string;
     fileName: string;
     contentType: string;
+    token?: string;
   };
 }
 
@@ -154,6 +157,7 @@ export async function tryDirectHostedUpload(params: {
       fileName: ticket.fileName,
       contentType: ticket.contentType,
       size: uploadData.size ?? file.size,
+      token: ticket.token,
     };
   } catch (error) {
     // Bila gagal CORS/jaringan (mis. bridge belum di-upgrade ke v2) & file kecil -> fallback ke server action

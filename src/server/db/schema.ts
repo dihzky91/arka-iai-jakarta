@@ -5000,3 +5000,171 @@ export const internalChatMessages = pgTable(
 );
 
 export type InternalChatMessage = typeof internalChatMessages.$inferSelect;
+
+// ─── REPOSITORY DOKUMEN ──────────────────────────────────────────────────────
+
+export const dokumenFolders = pgTable(
+  "dokumen_folders",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    parentId: text("parent_id").references((): AnyPgColumn => dokumenFolders.id, {
+      onDelete: "cascade",
+    }),
+    name: varchar("name", { length: 255 }).notNull(),
+    isPublicRead: boolean("is_public_read").default(false).notNull(),
+    createdBy: text("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_dokumen_folders_parent_name").on(t.parentId, t.name),
+    index("idx_dokumen_folders_created_by").on(t.createdBy),
+  ],
+);
+
+export type DokumenFolder = typeof dokumenFolders.$inferSelect;
+
+export const dokumenFiles = pgTable(
+  "dokumen_files",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    folderId: text("folder_id").references(() => dokumenFolders.id, {
+      onDelete: "cascade",
+    }),
+    name: varchar("name", { length: 255 }).notNull(),
+    storageKey: text("storage_key").notNull(),
+    mimeType: varchar("mime_type", { length: 150 }).notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    uploadedBy: text("uploaded_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_dokumen_files_folder_name").on(t.folderId, t.name),
+    index("idx_dokumen_files_uploaded_by").on(t.uploadedBy),
+  ],
+);
+
+export type DokumenFile = typeof dokumenFiles.$inferSelect;
+
+export const dokumenFolderAccess = pgTable(
+  "dokumen_folder_access",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    folderId: text("folder_id")
+      .notNull()
+      .references(() => dokumenFolders.id, { onDelete: "cascade" }),
+    targetType: varchar("target_type", { length: 20 }).notNull(), // 'divisi' | 'user'
+    targetId: text("target_id").notNull(),
+    permission: varchar("permission", { length: 30 }).notNull(), // 'full_access' | 'upload_organize' | 'upload_only' | 'read_only'
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_dokumen_access_folder_target").on(t.folderId, t.targetType, t.targetId),
+    index("idx_dokumen_access_target").on(t.targetType, t.targetId),
+  ],
+);
+
+export type DokumenFolderAccess = typeof dokumenFolderAccess.$inferSelect;
+
+export const dokumenFavorites = pgTable(
+  "dokumen_favorites",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    itemType: varchar("item_type", { length: 20 }).notNull(), // 'folder' | 'file'
+    itemId: text("item_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_dokumen_favorites_user_item").on(t.userId, t.itemType, t.itemId),
+  ],
+);
+
+export type DokumenFavorite = typeof dokumenFavorites.$inferSelect;
+
+// ─── GOOGLE SHEETS & INTEGRASI ───────────────────────────────────────────────
+
+export const googleIntegrations = pgTable("google_integrations", {
+  id: text("id")
+    .primaryKey()
+    .$defaultFn(() => crypto.randomUUID()),
+  provider: varchar("provider", { length: 40 }).default("google_sheets").notNull(),
+  isEnabled: boolean("is_enabled").default(false).notNull(),
+  clientId: text("client_id").default("").notNull(),
+  clientSecretEncrypted: text("client_secret_encrypted").default("").notNull(),
+  accessTokenEncrypted: text("access_token_encrypted"),
+  refreshTokenEncrypted: text("refresh_token_encrypted"),
+  tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }),
+  authorizedBy: text("authorized_by").references(() => users.id, {
+    onDelete: "set null",
+  }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export type GoogleIntegration = typeof googleIntegrations.$inferSelect;
+
+export const googleSheets = pgTable(
+  "google_sheets",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    spreadsheetId: varchar("spreadsheet_id", { length: 150 }).notNull(),
+    title: varchar("title", { length: 255 }).notNull(),
+    description: text("description"),
+    sheetUrl: text("sheet_url").notNull(),
+    isPublicRead: boolean("is_public_read").default(false).notNull(),
+    isManaged: boolean("is_managed").default(false).notNull(),
+    createdBy: text("created_by").references(() => users.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_google_sheets_created_by").on(t.createdBy),
+    index("idx_google_sheets_spreadsheet_id").on(t.spreadsheetId),
+  ],
+);
+
+export type GoogleSheetRecord = typeof googleSheets.$inferSelect;
+
+export const googleSheetAccess = pgTable(
+  "google_sheet_access",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => crypto.randomUUID()),
+    sheetRecordId: text("sheet_record_id")
+      .notNull()
+      .references(() => googleSheets.id, { onDelete: "cascade" }),
+    targetType: varchar("target_type", { length: 20 }).notNull(), // 'divisi' | 'user'
+    targetId: text("target_id").notNull(),
+    permission: varchar("permission", { length: 20 }).notNull(), // 'manage' | 'view'
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => [
+    index("idx_google_sheet_access_sheet_target").on(
+      t.sheetRecordId,
+      t.targetType,
+      t.targetId,
+    ),
+  ],
+);
+
+export type GoogleSheetAccess = typeof googleSheetAccess.$inferSelect;

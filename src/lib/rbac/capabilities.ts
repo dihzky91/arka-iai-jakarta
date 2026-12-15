@@ -136,6 +136,12 @@ export const CAPABILITIES = [
   "mail_template:view",
   "mail_template:manage",
   "mail_template:logs",
+  "dokumen:view",
+  "dokumen:create_root",
+  "dokumen:manage_all",
+  "sheets:view",
+  "sheets:manage",
+  "sheets:configure",
 ] as const;
 
 export type Capability = (typeof CAPABILITIES)[number];
@@ -323,6 +329,17 @@ export const CAPABILITY_GROUPS: Array<{
     ],
   },
   {
+    label: "Dokumen & Sheets",
+    capabilities: [
+      "dokumen:view",
+      "dokumen:create_root",
+      "dokumen:manage_all",
+      "sheets:view",
+      "sheets:manage",
+      "sheets:configure",
+    ],
+  },
+  {
     label: "Sistem",
     capabilities: [
       "pengaturan:view",
@@ -472,6 +489,12 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   "mail_template:view": "Lihat mail template & logs",
   "mail_template:manage": "Kelola mail template & layout",
   "mail_template:logs": "Akses send logs email",
+  "dokumen:view": "Lihat repository dokumen",
+  "dokumen:create_root": "Buat folder utama di repository dokumen",
+  "dokumen:manage_all": "Kelola penuh semua folder & akses dokumen",
+  "sheets:view": "Lihat daftar & editor Google Sheets",
+  "sheets:manage": "Tambah, ubah & atur akses Google Sheets",
+  "sheets:configure": "Konfigurasi OAuth & integrasi Google Sheets",
 };
 
 export const DEFAULT_ROLE_CAPABILITIES: Record<
@@ -538,6 +561,8 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<
     "ppl_evaluasi:view",
     "ppl_evaluasi:manage",
     "ppl_evaluasi:export",
+    "dokumen:view",
+    "sheets:view",
   ],
   pejabat: [
     "surat_masuk:view",
@@ -597,6 +622,8 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<
     "kuitansi:edit",
     "kuitansi:assign",
     "ppl_evaluasi:view",
+    "dokumen:view",
+    "sheets:view",
   ],
   viewer: [
     "surat_masuk:view",
