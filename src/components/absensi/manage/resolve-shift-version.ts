@@ -2,6 +2,7 @@ import {
   createAttendanceShift,
   createAttendanceShiftVersion,
   listAttendanceShifts,
+  type AttendanceShiftWithVersions,
 } from "@/server/actions/attendance-management";
 import { validateShiftDefinition } from "@/lib/absensi-utils";
 import {
@@ -17,12 +18,18 @@ import {
 export async function resolveShiftVersionId(
   timing: ShiftTiming,
   owner: { key: string; name: string },
+  knownShifts?: AttendanceShiftWithVersions[],
 ): Promise<{ ok: true; versionId: string } | { ok: false; error: string }> {
   const check = validateShiftDefinition(timing);
   if (!check.ok) return check;
 
-  const shifts = await listAttendanceShifts();
   const code = managedShiftCode(owner.key);
+  if (knownShifts) {
+    const cached = findMatchingVersionId(knownShifts, timing, code);
+    if (cached) return { ok: true, versionId: cached };
+  }
+
+  const shifts = await listAttendanceShifts();
   const existing = findMatchingVersionId(shifts, timing, code);
   if (existing) return { ok: true, versionId: existing };
 

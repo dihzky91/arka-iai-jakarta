@@ -31,6 +31,7 @@ import {
   cutiApprovalSteps,
   cutiBersama,
   divisi,
+  nationalHolidays,
   pengajuanCuti,
   saldoCutiKompensasi,
   saldoCutiTahunan,
@@ -202,14 +203,25 @@ async function lockCutiRequester(tx: DBTransaction, userId: string) {
   await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
 }
 
-async function getCutiBersamaDatesForYears(years: number[], executor: DBTransaction | typeof db = db): Promise<string[]> {
+async function getHolidayDatesForYears(years: number[], executor: DBTransaction | typeof db = db): Promise<string[]> {
   const uniqueYears = Array.from(new Set(years));
   if (uniqueYears.length === 0) return [];
-  const rows = await executor
-    .select({ tanggal: cutiBersama.tanggal })
-    .from(cutiBersama)
-    .where(inArray(cutiBersama.tahun, uniqueYears));
-  return rows.map((r) => r.tanggal);
+  const [cbRows, natRows] = await Promise.all([
+    executor
+      .select({ tanggal: cutiBersama.tanggal })
+      .from(cutiBersama)
+      .where(inArray(cutiBersama.tahun, uniqueYears)),
+    executor
+      .select({ date: nationalHolidays.date })
+      .from(nationalHolidays)
+      .where(inArray(nationalHolidays.year, uniqueYears)),
+  ]);
+  return Array.from(
+    new Set([
+      ...cbRows.map((r) => r.tanggal),
+      ...natRows.map((r) => r.date),
+    ]),
+  );
 }
 
 /**
@@ -227,7 +239,7 @@ async function syncApprovedCutiToAbsensi(tx: DBTransaction, params: {
 }) {
   const startYear = Number(params.tanggalMulai.slice(0, 4));
   const endYear = Number(params.tanggalSelesai.slice(0, 4));
-  const holidays = await getCutiBersamaDatesForYears([startYear, endYear], tx);
+  const holidays = await getHolidayDatesForYears([startYear, endYear], tx);
   const calc = calculateWorkingDays(params.tanggalMulai, params.tanggalSelesai, holidays);
 
   if (calc.workingDateList.length === 0) return;
@@ -290,7 +302,7 @@ export async function getCutiFormOptions(tahunInput?: number): Promise<CutiFormO
         .leftJoin(divisi, eq(users.divisiId, divisi.id))
         .where(eq(users.isActive, true))
         .orderBy(asc(users.namaLengkap)),
-      getCutiBersamaDatesForYears([tahun, tahun + 1]),
+      getHolidayDatesForYears([tahun, tahun + 1]),
       getSaldoCuti(session.user.id, tahun).catch(() => ({
         tahunan: null,
         kompensasi: null,
@@ -422,7 +434,7 @@ export async function createPengajuanCuti(input: unknown) {
   // Ambil konfigurasi & hitung hari kerja (Senin-Jumat, kecualikan cuti bersama)
   const [config, holidays, eligibleApprovers, [requester]] = await Promise.all([
     getKonfigurasiCutiInternal(startYear),
-    getCutiBersamaDatesForYears([startYear, endYear]),
+    getHolidayDatesForYears([startYear, endYear]),
     getEligibleApproverUsers(session.user.id),
     db
       .select({ id: users.id, namaLengkap: users.namaLengkap })
@@ -440,7 +452,7 @@ export async function createPengajuanCuti(input: unknown) {
     return {
       ok: false as const,
       error:
-        "Rentang tanggal yang dipilih tidak memiliki hari kerja (hanya akhir pekan atau cuti bersama).",
+        "Rentang tanggal yang dipilih tidak memiliki hari kerja (hanya akhir pekan, hari libur nasional, atau cuti bersama).",
     };
   }
 

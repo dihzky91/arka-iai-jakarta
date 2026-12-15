@@ -32,7 +32,6 @@ import {
 import { AbsensiCalendar } from "./AbsensiCalendar";
 import { AbsensiStats } from "./AbsensiStats";
 import { ClockInOutCard } from "./ClockInOutCard";
-import { AbsensiConfigDialog } from "./AbsensiConfigDialog";
 import type { TodayClockStatus } from "@/server/actions/absensi-clock";
 import {
   listEffectiveAttendance,
@@ -543,7 +542,7 @@ export function AbsensiManager({
       />
 
       {(canRequestCorrection || canApproveCorrection || canManageCorrection ||
-        canManageAttendanceGroups || (canManageConfig && initialClockStatus)) && (
+        canManageAttendanceGroups) && (
         <div role="group" aria-label="Tindakan absensi" className="flex flex-wrap gap-2 [&>*]:min-w-0 [&>*]:flex-[1_1_46%] lg:[&>*]:flex-[1_1_0%]">
           {canRequestCorrection && (
             <Button asChild size="sm" variant="outline" className={actionClass}>
@@ -568,12 +567,6 @@ export function AbsensiManager({
                 Kelola Absensi
               </Link>
             </Button>
-          )}
-          {canManageConfig && initialClockStatus && (
-            <AbsensiConfigDialog
-              config={initialClockStatus.config}
-              onSaved={() => setRefreshKey((key) => key + 1)}
-            />
           )}
         </div>
       )}

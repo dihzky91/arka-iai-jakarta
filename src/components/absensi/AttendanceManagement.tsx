@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import dynamic from "next/dynamic";
 import {
   Archive,
   CalendarOff,
   Clock,
   MapPin,
+  Pencil,
   Plus,
   UserCog,
   Users,
@@ -65,9 +66,8 @@ import {
   createAttendanceLocation,
   deleteAttendanceGroupHoliday,
   listAttendanceGroups,
-  listAttendanceHolidayOverview,
-  listAttendanceLocations,
-  listAttendanceShifts,
+  type listAttendanceHolidayOverview,
+  updateAttendanceLocation,
   upsertAttendanceGroupHoliday,
   type AttendanceGroupSummary,
   type AttendanceLocationPoolItem,
@@ -120,6 +120,22 @@ export function AttendanceManagement({
   const [holidays, setHolidays] = useState(initialHolidays);
   const [isPending, startTransition] = useTransition();
 
+  useEffect(() => {
+    setShifts(initialShifts);
+  }, [initialShifts]);
+
+  useEffect(() => {
+    setLocations(initialLocations);
+  }, [initialLocations]);
+
+  useEffect(() => {
+    setGroups(initialGroups);
+  }, [initialGroups]);
+
+  useEffect(() => {
+    setHolidays(initialHolidays);
+  }, [initialHolidays]);
+
   const [archiveTarget, setArchiveTarget] = useState<{
     id: number;
     label: string;
@@ -127,6 +143,9 @@ export function AttendanceManagement({
 
   // Location form
   const [locDialogOpen, setLocDialogOpen] = useState(false);
+  const [editingLocationId, setEditingLocationId] = useState<number | null>(
+    null,
+  );
   const [locName, setLocName] = useState("");
   const [locLat, setLocLat] = useState(-6.2088);
   const [locLng, setLocLng] = useState(106.8456);
@@ -145,26 +164,52 @@ export function AttendanceManagement({
   const [holDate, setHolDate] = useState(addDaysToIsoDate(today, 1));
   const [holKind, setHolKind] = useState<"off" | "working_override">("off");
   const [holLabel, setHolLabel] = useState("");
+  const [locStatusFilter, setLocStatusFilter] = useState<
+    "active" | "archived" | "all"
+  >("active");
+  const [holidayYearFilter, setHolidayYearFilter] = useState<string>(
+    today.slice(0, 4),
+  );
 
   const selectedGroup = groups.find((g) => g.id === selectedGroupId) ?? null;
+  const handleSelectGroup = (groupId: string) => {
+    setSelectedGroupId(groupId);
+    setHolGroupId(groupId);
+  };
   const userName = (userId: string) =>
     eligibleUsers.find((user) => user.id === userId)?.namaLengkap ?? userId;
 
-  const refreshAll = () => {
-    startTransition(async () => {
-      const [nextShifts, nextLocs, nextGroups, nextHolidays] =
-        await Promise.all([
-          listAttendanceShifts(),
-          listAttendanceLocations(),
-          listAttendanceGroups(),
-          listAttendanceHolidayOverview(),
-        ]);
-      setShifts(nextShifts);
-      setLocations(nextLocs);
-      setGroups(nextGroups);
-      setHolidays(nextHolidays);
-    });
-  };
+  const activeLocCount = locations.filter((l) => l.isActive).length;
+  const archivedLocCount = locations.length - activeLocCount;
+  const filteredLocations = locations.filter((loc) => {
+    if (locStatusFilter === "active") return loc.isActive;
+    if (locStatusFilter === "archived") return !loc.isActive;
+    return true;
+  });
+
+  const holidayYears = Array.from(
+    new Set([
+      today.slice(0, 4),
+      ...holidays.nationalHolidays.map((h) => String(h.year)),
+      ...holidays.cutiBersama.map((c) => String(c.tahun)),
+    ]),
+  ).sort((a, b) => b.localeCompare(a));
+
+  const filteredNatHolidays = holidays.nationalHolidays.filter(
+    (h) => holidayYearFilter === "all" || String(h.year) === holidayYearFilter,
+  );
+  const filteredCutiBersama = holidays.cutiBersama.filter(
+    (c) => holidayYearFilter === "all" || String(c.tahun) === holidayYearFilter,
+  );
+  const groupOverrideByDate = new Map(
+    holidays.groupHolidays
+      .filter((h) => h.groupId === holGroupId)
+      .map((h) => [h.workDate, h] as const),
+  );
+
+  // Mutasi server action sudah memanggil revalidatePath("/absensi/kelola"),
+  // sehingga prop initial* diperbarui otomatis oleh Next.js tanpa fetch ulang 4x.
+  const noopRefresh = () => {};
 
   const handleConfirmArchive = () => {
     if (!archiveTarget) return;
@@ -177,26 +222,51 @@ export function AttendanceManagement({
         return;
       }
       toast.success(`Lokasi "${target.label}" berhasil diarsipkan.`);
-      refreshAll();
     });
   };
 
-  const handleCreateLocation = () => {
+  const openCreateLocation = () => {
+    setEditingLocationId(null);
+    setLocName("");
+    setLocLat(-6.2088);
+    setLocLng(106.8456);
+    setLocRadius("150");
+    setLocDialogOpen(true);
+  };
+
+  const openEditLocation = (loc: AttendanceLocationPoolItem) => {
+    setEditingLocationId(loc.id);
+    setLocName(loc.namaLokasi);
+    setLocLat(loc.lat);
+    setLocLng(loc.lng);
+    setLocRadius(String(loc.radiusMeter));
+    setLocDialogOpen(true);
+  };
+
+  const handleSaveLocation = () => {
+    const payload = {
+      namaLokasi: locName,
+      lat: locLat,
+      lng: locLng,
+      radiusMeter: Number(locRadius) || 150,
+    };
     startTransition(async () => {
-      const res = await createAttendanceLocation({
-        namaLokasi: locName,
-        lat: locLat,
-        lng: locLng,
-        radiusMeter: Number(locRadius) || 150,
-      });
+      const res =
+        editingLocationId !== null
+          ? await updateAttendanceLocation({ id: editingLocationId, ...payload })
+          : await createAttendanceLocation(payload);
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
-      toast.success("Lokasi absensi baru berhasil ditambahkan.");
+      toast.success(
+        editingLocationId !== null
+          ? "Lokasi absensi berhasil diperbarui."
+          : "Lokasi absensi baru berhasil ditambahkan.",
+      );
       setLocDialogOpen(false);
+      setEditingLocationId(null);
       setLocName("");
-      refreshAll();
     });
   };
 
@@ -234,7 +304,6 @@ export function AttendanceManagement({
       }
       toast.success("Aturan libur grup tersimpan.");
       setHolLabel("");
-      refreshAll();
     });
   };
 
@@ -246,37 +315,65 @@ export function AttendanceManagement({
         return;
       }
       toast.success("Aturan libur grup dihapus.");
-      refreshAll();
     });
   };
 
+  const selectedActiveVersion =
+    selectedGroup?.versions.find(
+      (v) => v.state === "published" && v.effectiveFrom <= today,
+    ) ?? null;
+  const selectedActiveMembers = selectedGroup
+    ? selectedGroup.memberships.filter(
+        (m) => !m.effectiveTo || m.effectiveTo > today,
+      ).length
+    : 0;
+
   const groupPicker = (
-    <div className="flex flex-wrap items-end gap-2">
-      {groups.length > 0 && (
-        <div className="min-w-0 flex-1 space-y-1.5 sm:max-w-sm">
-          <Label htmlFor="select-group">Grup</Label>
-          <Select value={selectedGroupId} onValueChange={setSelectedGroupId}>
-            <SelectTrigger id="select-group" className="w-full">
-              <SelectValue placeholder="Pilih grup..." />
-            </SelectTrigger>
-            <SelectContent>
-              {groups.map((g) => (
-                <SelectItem key={g.id} value={g.id}>
-                  {g.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+    <div className="space-y-2.5 rounded-xl border border-border/70 bg-card p-3.5 sm:p-4">
+      <div className="flex flex-wrap items-end gap-2">
+        {groups.length > 0 && (
+          <div className="min-w-0 flex-1 space-y-1.5 sm:max-w-sm">
+            <Label htmlFor="select-group">Grup Aktif</Label>
+            <Select value={selectedGroupId} onValueChange={handleSelectGroup}>
+              <SelectTrigger id="select-group" className="min-h-10 w-full sm:min-h-9">
+                <SelectValue placeholder="Pilih grup..." />
+              </SelectTrigger>
+              <SelectContent>
+                {groups.map((g) => (
+                  <SelectItem key={g.id} value={g.id}>
+                    {g.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+        <Button
+          variant="outline"
+          className="min-h-10 sm:min-h-9"
+          onClick={() => setGroupDialogOpen(true)}
+        >
+          <Plus className="mr-1.5 h-4 w-4" />
+          Buat Grup
+        </Button>
+      </div>
+      {selectedGroup && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <Badge variant="secondary">{selectedActiveMembers} pegawai aktif</Badge>
+          {selectedActiveVersion ? (
+            <>
+              <Badge variant="outline">
+                Mode: {selectedActiveVersion.allowedModes.join(", ").toUpperCase()}
+              </Badge>
+              <Badge variant="outline">
+                {selectedActiveVersion.locations.length} lokasi WFO
+              </Badge>
+            </>
+          ) : (
+            <Badge variant="outline">Belum ada jadwal terbit</Badge>
+          )}
         </div>
       )}
-      <Button
-        variant="outline"
-        className="min-h-11 sm:min-h-9"
-        onClick={() => setGroupDialogOpen(true)}
-      >
-        <Plus className="mr-1.5 h-4 w-4" />
-        Buat Grup
-      </Button>
     </div>
   );
 
@@ -291,24 +388,24 @@ export function AttendanceManagement({
   return (
     <div className="space-y-4 sm:space-y-6">
       <Tabs defaultValue="schedule" className="space-y-4">
-        <TabsList className="flex !h-auto w-full flex-wrap justify-start gap-1">
-          <TabsTrigger value="schedule" className="min-h-10 flex-none gap-1.5">
+        <TabsList className="flex !h-auto w-full flex-nowrap justify-start gap-1 overflow-x-auto p-1 sm:flex-wrap">
+          <TabsTrigger value="schedule" className="min-h-10 flex-none shrink-0 gap-1.5 px-3">
             <Clock className="h-4 w-4" />
             Jadwal
           </TabsTrigger>
-          <TabsTrigger value="members" className="min-h-10 flex-none gap-1.5">
+          <TabsTrigger value="members" className="min-h-10 flex-none shrink-0 gap-1.5 px-3">
             <Users className="h-4 w-4" />
             Pegawai
           </TabsTrigger>
-          <TabsTrigger value="overrides" className="min-h-10 flex-none gap-1.5">
+          <TabsTrigger value="overrides" className="min-h-10 flex-none shrink-0 gap-1.5 px-3">
             <UserCog className="h-4 w-4" />
             Pengecualian
           </TabsTrigger>
-          <TabsTrigger value="locations" className="min-h-10 flex-none gap-1.5">
+          <TabsTrigger value="locations" className="min-h-10 flex-none shrink-0 gap-1.5 px-3">
             <MapPin className="h-4 w-4" />
             Lokasi GPS
           </TabsTrigger>
-          <TabsTrigger value="holidays" className="min-h-10 flex-none gap-1.5">
+          <TabsTrigger value="holidays" className="min-h-10 flex-none shrink-0 gap-1.5 px-3">
             <CalendarOff className="h-4 w-4" />
             Kalender Libur
           </TabsTrigger>
@@ -325,7 +422,7 @@ export function AttendanceManagement({
               approverCandidates={approverCandidates}
               userName={userName}
               today={today}
-              onChanged={refreshAll}
+              onChanged={noopRefresh}
             />
           ) : (
             noGroup
@@ -341,7 +438,7 @@ export function AttendanceManagement({
               groups={groups}
               eligibleUsers={eligibleUsers}
               today={today}
-              onChanged={refreshAll}
+              onChanged={noopRefresh}
             />
           ) : (
             noGroup
@@ -371,23 +468,49 @@ export function AttendanceManagement({
               <Button
                 size="sm"
                 className="min-h-11 sm:min-h-9"
-                onClick={() => setLocDialogOpen(true)}
+                onClick={openCreateLocation}
               >
                 <Plus className="mr-1.5 h-4 w-4" />
                 Tambah Lokasi
               </Button>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-4">
+              {locations.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      ["active", `Aktif (${activeLocCount})`],
+                      ["archived", `Diarsipkan (${archivedLocCount})`],
+                      ["all", `Semua (${locations.length})`],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <Button
+                      key={key}
+                      type="button"
+                      size="sm"
+                      className="min-h-9 sm:min-h-8"
+                      variant={locStatusFilter === key ? "default" : "outline"}
+                      onClick={() => setLocStatusFilter(key)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+              )}
               {locations.length === 0 ? (
                 <EmptyState
                   icon={MapPin}
                   title="Belum ada lokasi absensi"
                   description="Tambahkan lokasi kantor atau site ujian untuk validasi geofence WFO."
                 />
+              ) : filteredLocations.length === 0 ? (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  Tidak ada lokasi pada filter ini.
+                </p>
               ) : (
                 <>
                   <div className="space-y-3 md:hidden">
-                    {locations.map((loc) => (
+                    {filteredLocations.map((loc) => (
                       <div
                         key={loc.id}
                         className="space-y-2 rounded-xl border border-border/60 p-3.5"
@@ -407,20 +530,31 @@ export function AttendanceManagement({
                           </Badge>
                         </div>
                         {loc.isActive && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="min-h-10 text-destructive"
-                            onClick={() =>
-                              setArchiveTarget({
-                                id: loc.id,
-                                label: loc.namaLokasi,
-                              })
-                            }
-                          >
-                            <Archive className="mr-1 h-4 w-4" />
-                            Arsipkan
-                          </Button>
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="min-h-10"
+                              onClick={() => openEditLocation(loc)}
+                            >
+                              <Pencil className="mr-1 h-4 w-4" />
+                              Edit
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="min-h-10 text-destructive"
+                              onClick={() =>
+                                setArchiveTarget({
+                                  id: loc.id,
+                                  label: loc.namaLokasi,
+                                })
+                              }
+                            >
+                              <Archive className="mr-1 h-4 w-4" />
+                              Arsipkan
+                            </Button>
+                          </div>
                         )}
                       </div>
                     ))}
@@ -439,7 +573,7 @@ export function AttendanceManagement({
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {locations.map((loc) => (
+                        {filteredLocations.map((loc) => (
                           <TableRow key={loc.id}>
                             <TableCell className="font-medium">
                               {loc.namaLokasi}
@@ -462,20 +596,30 @@ export function AttendanceManagement({
                             </TableCell>
                             <TableCell className="text-right">
                               {loc.isActive && (
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="text-destructive"
-                                  onClick={() =>
-                                    setArchiveTarget({
-                                      id: loc.id,
-                                      label: loc.namaLokasi,
-                                    })
-                                  }
-                                >
-                                  <Archive className="mr-1 h-4 w-4" />
-                                  Arsipkan
-                                </Button>
+                                <div className="inline-flex items-center gap-1">
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => openEditLocation(loc)}
+                                  >
+                                    <Pencil className="mr-1 h-4 w-4" />
+                                    Edit
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="text-destructive"
+                                    onClick={() =>
+                                      setArchiveTarget({
+                                        id: loc.id,
+                                        label: loc.namaLokasi,
+                                      })
+                                    }
+                                  >
+                                    <Archive className="mr-1 h-4 w-4" />
+                                    Arsipkan
+                                  </Button>
+                                </div>
                               )}
                             </TableCell>
                           </TableRow>
@@ -603,51 +747,105 @@ export function AttendanceManagement({
             </Card>
 
             <Card>
-              <CardHeader>
-                <CardTitle>Kalender Bersama</CardTitle>
-                <CardDescription>
-                  Diambil langsung dari Libur Nasional dan Cuti Bersama ARKA.
-                </CardDescription>
+              <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle>Kalender Bersama</CardTitle>
+                  <CardDescription>
+                    Diambil langsung dari Libur Nasional dan Cuti Bersama ARKA.
+                  </CardDescription>
+                </div>
+                <Select
+                  value={holidayYearFilter}
+                  onValueChange={setHolidayYearFilter}
+                >
+                  <SelectTrigger className="min-h-9 w-28">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">Semua</SelectItem>
+                    {holidayYears.map((yr) => (
+                      <SelectItem key={yr} value={yr}>
+                        {yr}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div>
                   <h4 className="mb-2 text-xs font-semibold text-muted-foreground">
-                    Libur Nasional ({holidays.nationalHolidays.length})
+                    Libur Nasional ({filteredNatHolidays.length})
                   </h4>
-                  <div className="max-h-40 space-y-1.5 overflow-y-auto">
-                    {holidays.nationalHolidays.slice(0, 20).map((h) => (
-                      <div
-                        key={h.id}
-                        className="flex justify-between rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="tabular-nums font-medium">
-                          {h.date}
-                        </span>
-                        <span className="truncate pl-2 text-muted-foreground">
-                          {h.name}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                    {filteredNatHolidays.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Tidak ada data libur nasional.
+                      </p>
+                    ) : (
+                      filteredNatHolidays.slice(0, 30).map((h) => {
+                        const ov = groupOverrideByDate.get(h.date);
+                        return (
+                          <div
+                            key={h.id}
+                            className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
+                          >
+                            <span className="tabular-nums font-medium">
+                              {h.date}
+                            </span>
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              {ov && (
+                                <Badge variant="outline" className="shrink-0">
+                                  {ov.kind === "working_override"
+                                    ? "Tetap masuk"
+                                    : "Libur grup"}
+                                </Badge>
+                              )}
+                              <span className="truncate text-muted-foreground">
+                                {h.name}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
                 <div>
                   <h4 className="mb-2 text-xs font-semibold text-muted-foreground">
-                    Cuti Bersama ({holidays.cutiBersama.length})
+                    Cuti Bersama ({filteredCutiBersama.length})
                   </h4>
-                  <div className="max-h-40 space-y-1.5 overflow-y-auto">
-                    {holidays.cutiBersama.slice(0, 20).map((c) => (
-                      <div
-                        key={c.id}
-                        className="flex justify-between rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
-                      >
-                        <span className="tabular-nums font-medium">
-                          {c.tanggal}
-                        </span>
-                        <span className="truncate pl-2 text-muted-foreground">
-                          {c.keterangan}
-                        </span>
-                      </div>
-                    ))}
+                  <div className="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+                    {filteredCutiBersama.length === 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        Tidak ada data cuti bersama.
+                      </p>
+                    ) : (
+                      filteredCutiBersama.slice(0, 30).map((c) => {
+                        const ov = groupOverrideByDate.get(c.tanggal);
+                        return (
+                          <div
+                            key={c.id}
+                            className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
+                          >
+                            <span className="tabular-nums font-medium">
+                              {c.tanggal}
+                            </span>
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              {ov && (
+                                <Badge variant="outline" className="shrink-0">
+                                  {ov.kind === "working_override"
+                                    ? "Tetap masuk"
+                                    : "Libur grup"}
+                                </Badge>
+                              )}
+                              <span className="truncate text-muted-foreground">
+                                {c.keterangan}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
                 </div>
               </CardContent>
@@ -656,13 +854,25 @@ export function AttendanceManagement({
         </TabsContent>
       </Tabs>
 
-      {/* Dialog: Tambah Lokasi (reuse OfficeLocationMapPicker) */}
-      <Dialog open={locDialogOpen} onOpenChange={setLocDialogOpen}>
+      {/* Dialog: Tambah / Edit Lokasi (reuse OfficeLocationMapPicker) */}
+      <Dialog
+        open={locDialogOpen}
+        onOpenChange={(open) => {
+          setLocDialogOpen(open);
+          if (!open) setEditingLocationId(null);
+        }}
+      >
         <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Tambah Lokasi Geofence</DialogTitle>
+            <DialogTitle>
+              {editingLocationId !== null
+                ? "Edit Lokasi Geofence"
+                : "Tambah Lokasi Geofence"}
+            </DialogTitle>
             <DialogDescription>
-              Cari alamat atau klik peta, lalu tentukan radius validasi WFO.
+              {editingLocationId !== null
+                ? "Perbarui nama, titik koordinat, atau radius lokasi. Berlaku untuk jadwal yang disimpan berikutnya."
+                : "Cari alamat atau klik peta, lalu tentukan radius validasi WFO."}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -708,8 +918,8 @@ export function AttendanceManagement({
             <Button variant="outline" onClick={() => setLocDialogOpen(false)}>
               Batal
             </Button>
-            <Button disabled={isPending} onClick={handleCreateLocation}>
-              Simpan Lokasi
+            <Button disabled={isPending} onClick={handleSaveLocation}>
+              {editingLocationId !== null ? "Simpan Perubahan" : "Simpan Lokasi"}
             </Button>
           </DialogFooter>
         </DialogContent>

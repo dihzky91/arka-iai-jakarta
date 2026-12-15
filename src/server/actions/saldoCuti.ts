@@ -1,17 +1,21 @@
 "use server";
 
-import { eq, and, sql, notInArray, gte, lte } from "drizzle-orm";
+import { eq, and, sql, notInArray, gte, lte, inArray } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { db } from "@/server/db";
 import {
   saldoCutiTahunan,
   saldoCutiKompensasi,
   cutiBersama,
+  nationalHolidays,
   konfigurasiCuti,
   pengajuanCuti,
   users,
   divisi,
 } from "@/server/db/schema";
+import { parseIcsHolidays, type ImportedHolidayJenis } from "@/lib/ics-holiday-parser";
 import { getKonfigurasiCutiInternal } from "@/server/lib/saldo-cuti";
 import { getEligibleApproverUsers } from "@/server/lib/cuti-approvers";
 import { requireAnyCapability, requirePermission, requireSession } from "@/server/actions/auth";
@@ -880,18 +884,14 @@ export async function toggleMemotongSaldo(input: unknown) {
       return { ok: true as const }; // Tidak ada perubahan
     }
 
+    let melebihiBatasKonfigurasi = false;
     if (memotongSaldo && config) {
       const [countPotong] = await tx
         .select({ total: sql<number>`count(*)::int` })
         .from(cutiBersama)
         .where(and(eq(cutiBersama.tahun, record.tahun), eq(cutiBersama.memotongSaldo, true)));
 
-      if ((countPotong?.total ?? 0) >= config.maksimalPotongCutiBersama) {
-        return {
-          ok: false as const,
-          error: `Batas maksimal pemotongan cuti bersama (${config.maksimalPotongCutiBersama} hari) sudah tercapai.`,
-        };
-      }
+      melebihiBatasKonfigurasi = (countPotong?.total ?? 0) >= config.maksimalPotongCutiBersama;
 
       await tx
         .update(saldoCutiTahunan)
@@ -936,7 +936,12 @@ export async function toggleMemotongSaldo(input: unknown) {
         aksi: "CUTI_BERSAMA_TOGGLE_POTONG",
         entitasType: "cuti_bersama",
         entitasId: String(id),
-        detail: { tanggal: record.tanggal, memotongSaldo },
+        detail: {
+          tanggal: record.tanggal,
+          memotongSaldo,
+          melebihiBatasKonfigurasi,
+          maksimalPotongCutiBersama: config?.maksimalPotongCutiBersama ?? null,
+        },
       },
       tx,
     );
@@ -950,5 +955,282 @@ export async function toggleMemotongSaldo(input: unknown) {
     revalidatePath("/absensi");
     revalidatePath("/absensi/kelola");
   }
+  return txResult;
+}
+
+// ─── PREVIEW & IMPORT KALENDER LIBUR ──────────────────────────────────────────
+
+const GOOGLE_ID_HOLIDAY_ICS_URL =
+  "https://calendar.google.com/calendar/ical/id.indonesian%23holiday%40group.v.calendar.google.com/public/basic.ics";
+
+const previewKalenderLiburSchema = z.discriminatedUnion("source", [
+  z.object({
+    tahun: z.number().int().min(2020).max(2100),
+    source: z.literal("google_id"),
+  }),
+  z.object({
+    tahun: z.number().int().min(2020).max(2100),
+    source: z.literal("ics_text"),
+    icsContent: z.string().min(1, "Konten file .ics tidak boleh kosong.").max(2_000_000),
+  }),
+]);
+
+export type PreviewKalenderLiburItem = {
+  tanggal: string;
+  keterangan: string;
+  jenis: ImportedHolidayJenis;
+  memotongSaldo: boolean;
+  sudahTerdaftar: boolean;
+  existingSource: ImportedHolidayJenis | null;
+};
+
+export async function previewKalenderLibur(input: unknown) {
+  await requirePermission("saldoCuti", "manage");
+
+  const parsed = previewKalenderLiburSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Input preview kalender tidak valid.",
+    };
+  }
+
+  let rawIcs = "";
+  if (parsed.data.source === "google_id") {
+    try {
+      const res = await fetch(GOOGLE_ID_HOLIDAY_ICS_URL, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) {
+        return {
+          ok: false as const,
+          error: `Gagal mengambil kalender Google (HTTP ${res.status}). Silakan coba upload file .ics secara manual.`,
+        };
+      }
+      rawIcs = await res.text();
+    } catch {
+      return {
+        ok: false as const,
+        error: "Tidak dapat terhubung ke Google Calendar. Pastikan koneksi internet tersedia atau gunakan upload file .ics.",
+      };
+    }
+  } else {
+    rawIcs = parsed.data.icsContent;
+  }
+
+  const parsedItems = parseIcsHolidays(rawIcs, parsed.data.tahun);
+  if (parsedItems.length === 0) {
+    return {
+      ok: false as const,
+      error: `Tidak ada data libur yang ditemukan untuk tahun ${parsed.data.tahun}.`,
+    };
+  }
+
+  const [existingNat, existingCb] = await Promise.all([
+    db
+      .select({ date: nationalHolidays.date })
+      .from(nationalHolidays)
+      .where(eq(nationalHolidays.year, parsed.data.tahun)),
+    db
+      .select({ tanggal: cutiBersama.tanggal })
+      .from(cutiBersama)
+      .where(eq(cutiBersama.tahun, parsed.data.tahun)),
+  ]);
+
+  const natSet = new Set(existingNat.map((r) => r.date));
+  const cbSet = new Set(existingCb.map((r) => r.tanggal));
+
+  const items: PreviewKalenderLiburItem[] = parsedItems.map((item) => {
+    const existingSource: ImportedHolidayJenis | null = cbSet.has(item.tanggal)
+      ? "cuti_bersama"
+      : natSet.has(item.tanggal)
+        ? "national_holiday"
+        : null;
+
+    return {
+      tanggal: item.tanggal,
+      keterangan: item.keterangan,
+      jenis: existingSource ?? item.suggestedJenis,
+      memotongSaldo: false,
+      sudahTerdaftar: existingSource !== null,
+      existingSource,
+    };
+  });
+
+  return { ok: true as const, items };
+}
+
+const importKalenderLiburSchema = z.object({
+  tahun: z.number().int().min(2020).max(2100),
+  items: z
+    .array(
+      z.object({
+        tanggal: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD"),
+        keterangan: z.string().trim().min(1, "Keterangan wajib diisi").max(200),
+        jenis: z.enum(["national_holiday", "cuti_bersama"]),
+        memotongSaldo: z.boolean(),
+      }),
+    )
+    .min(1, "Pilih minimal satu tanggal untuk diimpor.")
+    .max(200),
+});
+
+export async function importKalenderLibur(input: unknown) {
+  const session = await requirePermission("saldoCuti", "manage");
+
+  const parsed = importKalenderLiburSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data import kalender tidak valid.",
+    };
+  }
+
+  const { tahun, items } = parsed.data;
+  for (const item of items) {
+    if (Number(item.tanggal.slice(0, 4)) !== tahun) {
+      return {
+        ok: false as const,
+        error: `Tanggal ${item.tanggal} tidak sesuai dengan tahun ${tahun}.`,
+      };
+    }
+  }
+
+  const dates = Array.from(new Set(items.map((i) => i.tanggal)));
+
+  const txResult = await db.transaction(async (tx) => {
+    const [existingNat, existingCb] = await Promise.all([
+      tx
+        .select({ date: nationalHolidays.date })
+        .from(nationalHolidays)
+        .where(inArray(nationalHolidays.date, dates)),
+      tx
+        .select({ tanggal: cutiBersama.tanggal })
+        .from(cutiBersama)
+        .where(inArray(cutiBersama.tanggal, dates)),
+    ]);
+
+    const existingDates = new Set([
+      ...existingNat.map((r) => r.date),
+      ...existingCb.map((r) => r.tanggal),
+    ]);
+
+    const natToInsert: Array<{ id: string; date: string; name: string; year: number }> = [];
+    const cbToInsert: Array<{
+      tahun: number;
+      tanggal: string;
+      keterangan: string;
+      memotongSaldo: boolean;
+      createdBy: string;
+    }> = [];
+    const historyEntries: Parameters<typeof recordHolidaySourceHistory>[0][number][] = [];
+
+    for (const item of items) {
+      if (existingDates.has(item.tanggal)) continue;
+      existingDates.add(item.tanggal);
+
+      if (item.jenis === "national_holiday") {
+        natToInsert.push({
+          id: nanoid(),
+          date: item.tanggal,
+          name: item.keterangan,
+          year: tahun,
+        });
+        historyEntries.push({
+          source: "national_holiday",
+          workDate: item.tanggal,
+          operation: "upsert",
+          label: item.keterangan,
+          changedBy: session.user.id,
+        });
+      } else {
+        cbToInsert.push({
+          tahun,
+          tanggal: item.tanggal,
+          keterangan: item.keterangan,
+          memotongSaldo: item.memotongSaldo,
+          createdBy: session.user.id,
+        });
+        historyEntries.push({
+          source: "cuti_bersama",
+          workDate: item.tanggal,
+          operation: "upsert",
+          label: item.keterangan,
+          changedBy: session.user.id,
+        });
+      }
+    }
+
+    if (natToInsert.length > 0) {
+      await tx.insert(nationalHolidays).values(natToInsert).onConflictDoNothing();
+    }
+    if (cbToInsert.length > 0) {
+      await tx.insert(cutiBersama).values(cbToInsert).onConflictDoNothing();
+    }
+
+    const totalPotongBaru = cbToInsert.filter((c) => c.memotongSaldo).length;
+    if (totalPotongBaru > 0) {
+      await tx
+        .update(saldoCutiTahunan)
+        .set({
+          cutiBersamaTerpakai: sql`${saldoCutiTahunan.cutiBersamaTerpakai} + ${totalPotongBaru}`,
+          sisaCuti: sql`GREATEST(0, ${saldoCutiTahunan.sisaCuti} - ${totalPotongBaru})`,
+          updatedAt: new Date(),
+        })
+        .where(eq(saldoCutiTahunan.tahun, tahun));
+    }
+
+    const insertedDates = [
+      ...natToInsert.map((n) => n.date),
+      ...cbToInsert.map((c) => c.tanggal),
+    ];
+
+    if (historyEntries.length > 0) {
+      await recordHolidaySourceHistory(historyEntries, tx);
+    }
+    if (insertedDates.length > 0) {
+      await markAttendanceReminderScopeDirty(tx, {
+        workDates: insertedDates,
+        reason: "shared_holiday_upserted",
+      });
+    }
+
+    await writeAuditLog(
+      {
+        userId: session.user.id,
+        aksi: "KALENDER_LIBUR_IMPORTED",
+        entitasType: "cuti_bersama",
+        entitasId: String(tahun),
+        detail: {
+          tahun,
+          nationalHolidaysAdded: natToInsert.length,
+          cutiBersamaAdded: cbToInsert.length,
+          cutiBersamaPotongSaldo: totalPotongBaru,
+          skippedCount: items.length - insertedDates.length,
+        },
+      },
+      tx,
+    );
+
+    return {
+      ok: true as const,
+      data: {
+        nationalHolidaysAdded: natToInsert.length,
+        cutiBersamaAdded: cbToInsert.length,
+        cutiBersamaPotongSaldo: totalPotongBaru,
+        skippedCount: items.length - insertedDates.length,
+      },
+    };
+  });
+
+  if (txResult.ok) {
+    revalidatePath("/cuti/kelola");
+    revalidatePath("/cuti");
+    revalidatePath("/absensi");
+    revalidatePath("/absensi/kelola");
+    revalidatePath("/jadwal-otomatis/master-data");
+  }
+
   return txResult;
 }

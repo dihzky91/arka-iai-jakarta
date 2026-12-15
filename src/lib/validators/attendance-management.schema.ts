@@ -177,6 +177,25 @@ export const assignAttendanceGroupMembershipSchema = z
     }
   });
 
+export const assignAttendanceGroupMembershipsSchema = z
+  .object({
+    userIds: z
+      .array(z.string().trim().min(1))
+      .min(1, "Pilih minimal satu pegawai."),
+    groupId: z.string().trim().min(1),
+    effectiveFrom: isoDateSchema,
+    effectiveTo: isoDateSchema.nullable().optional(),
+  })
+  .superRefine((val, ctx) => {
+    if (val.effectiveTo && val.effectiveTo <= val.effectiveFrom) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "Tanggal akhir keanggotaan harus setelah tanggal mulai efektif.",
+        path: ["effectiveTo"],
+      });
+    }
+  });
+
 export const endAttendanceGroupMembershipSchema = z.object({
   membershipId: z.string().trim().min(1),
   effectiveTo: isoDateSchema,

@@ -74,6 +74,7 @@ import {
   archiveAttendanceLocationSchema,
   archiveAttendanceShiftSchema,
   assignAttendanceGroupMembershipSchema,
+  assignAttendanceGroupMembershipsSchema,
   createAttendanceGroupSchema,
   createAttendanceLocationSchema,
   createAttendanceShiftSchema,
@@ -817,39 +818,8 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
       };
     }
 
-    const approverCheck = await validateCorrectionApproverSelection(
-      tx,
-      data.correctionApproverUserId,
-    );
-    if (!approverCheck.ok) {
-      return { ok: false as const, error: approverCheck.error };
-    }
-
-    // Validasi lokasi yang dipilih harus aktif
+    // Validasi approver, lokasi, dan shift versions secara paralel
     const uniqueLocIds = Array.from(new Set(data.locationIds));
-    const selectedLocations =
-      uniqueLocIds.length > 0
-        ? await tx
-            .select()
-            .from(absensiLocations)
-            .where(inArray(absensiLocations.id, uniqueLocIds))
-        : [];
-
-    if (selectedLocations.length !== uniqueLocIds.length) {
-      return {
-        ok: false as const,
-        error: "Sebagian lokasi yang dipilih tidak ditemukan.",
-      };
-    }
-    const archivedLoc = selectedLocations.find((l) => !l.isActive);
-    if (archivedLoc) {
-      return {
-        ok: false as const,
-        error: `Lokasi "${archivedLoc.namaLokasi}" sudah diarsipkan dan tidak dapat dipilih untuk versi baru.`,
-      };
-    }
-
-    // Validasi shift versions untuk jadwal fixed (harus eksis, shift tidak diarsipkan, tidak bertumpuk)
     const fixedDays = data.scheduleType === "fixed" ? (data.fixedWeekdays ?? []) : [];
     const shiftVersionIds = Array.from(
       new Set(
@@ -858,9 +828,17 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
           .filter((id): id is string => Boolean(id)),
       ),
     );
-    const shiftVersionRows =
+
+    const [approverCheck, selectedLocations, shiftVersionRows] = await Promise.all([
+      validateCorrectionApproverSelection(tx, data.correctionApproverUserId),
+      uniqueLocIds.length > 0
+        ? tx
+            .select()
+            .from(absensiLocations)
+            .where(inArray(absensiLocations.id, uniqueLocIds))
+        : Promise.resolve([]),
       shiftVersionIds.length > 0
-        ? await tx
+        ? tx
             .select({
               id: attendanceShiftVersions.id,
               startTime: attendanceShiftVersions.startTime,
@@ -875,7 +853,25 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
               eq(attendanceShifts.id, attendanceShiftVersions.shiftId),
             )
             .where(inArray(attendanceShiftVersions.id, shiftVersionIds))
-        : [];
+        : Promise.resolve([]),
+    ]);
+
+    if (!approverCheck.ok) {
+      return { ok: false as const, error: approverCheck.error };
+    }
+    if (selectedLocations.length !== uniqueLocIds.length) {
+      return {
+        ok: false as const,
+        error: "Sebagian lokasi yang dipilih tidak ditemukan.",
+      };
+    }
+    const archivedLoc = selectedLocations.find((l) => !l.isActive);
+    if (archivedLoc) {
+      return {
+        ok: false as const,
+        error: `Lokasi "${archivedLoc.namaLokasi}" sudah diarsipkan dan tidak dapat dipilih untuk versi baru.`,
+      };
+    }
 
     if (shiftVersionRows.length !== shiftVersionIds.length) {
       return {
@@ -934,26 +930,27 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
         };
       }
 
-      await tx
-        .update(attendanceGroupVersions)
-        .set({
-          effectiveFrom: data.effectiveFrom,
-          scheduleType: data.scheduleType,
-          allowedModes: data.allowedModes,
-          requireWfoGps: data.requireWfoGps,
-          respectNationalHoliday: data.respectNationalHoliday,
-          respectCollectiveLeave: data.respectCollectiveLeave,
-          correctionApproverUserId: data.correctionApproverUserId ?? null,
-          updatedAt: now,
-        })
-        .where(eq(attendanceGroupVersions.id, versionId));
-
-      await tx
-        .delete(attendanceGroupLocations)
-        .where(eq(attendanceGroupLocations.groupVersionId, versionId));
-      await tx
-        .delete(attendanceFixedWeekdays)
-        .where(eq(attendanceFixedWeekdays.groupVersionId, versionId));
+      await Promise.all([
+        tx
+          .update(attendanceGroupVersions)
+          .set({
+            effectiveFrom: data.effectiveFrom,
+            scheduleType: data.scheduleType,
+            allowedModes: data.allowedModes,
+            requireWfoGps: data.requireWfoGps,
+            respectNationalHoliday: data.respectNationalHoliday,
+            respectCollectiveLeave: data.respectCollectiveLeave,
+            correctionApproverUserId: data.correctionApproverUserId ?? null,
+            updatedAt: now,
+          })
+          .where(eq(attendanceGroupVersions.id, versionId)),
+        tx
+          .delete(attendanceGroupLocations)
+          .where(eq(attendanceGroupLocations.groupVersionId, versionId)),
+        tx
+          .delete(attendanceFixedWeekdays)
+          .where(eq(attendanceFixedWeekdays.groupVersionId, versionId)),
+      ]);
     } else {
       const prefix = data.trial ? TRIAL_DRAFT_ID_PREFIX : "grpv_";
       versionId = `${prefix}${nanoid(20)}`;
@@ -975,48 +972,48 @@ export async function saveAttendanceGroupVersionDraft(input: unknown) {
       });
     }
 
-    if (selectedLocations.length > 0) {
-      await tx.insert(attendanceGroupLocations).values(
-        selectedLocations.map((loc) => ({
-          groupVersionId: versionId!,
-          locationId: loc.id,
-          label: loc.namaLokasi,
-          lat: loc.lat,
-          lng: loc.lng,
-          radiusMeter: loc.radiusMeter,
-        })),
-      );
-    }
-
-    if (data.scheduleType === "fixed" && fixedDays.length > 0) {
-      await tx.insert(attendanceFixedWeekdays).values(
-        fixedDays.map((d) => ({
-          groupVersionId: versionId!,
-          isoWeekday: d.isoWeekday,
-          shiftVersionId: d.shiftVersionId,
-        })),
-      );
-    }
-
-    await writeAuditLog(
-      {
-        userId: session.user.id,
-        aksi: "ATTENDANCE_GROUP_VERSION_DRAFT_SAVED",
-        entitasType: "attendance_group_version",
-        entitasId: versionId,
-        detail: {
-          groupId: group.id,
-          effectiveFrom: data.effectiveFrom,
-          scheduleType: data.scheduleType,
+    await Promise.all([
+      selectedLocations.length > 0
+        ? tx.insert(attendanceGroupLocations).values(
+            selectedLocations.map((loc) => ({
+              groupVersionId: versionId!,
+              locationId: loc.id,
+              label: loc.namaLokasi,
+              lat: loc.lat,
+              lng: loc.lng,
+              radiusMeter: loc.radiusMeter,
+            })),
+          )
+        : Promise.resolve(),
+      data.scheduleType === "fixed" && fixedDays.length > 0
+        ? tx.insert(attendanceFixedWeekdays).values(
+            fixedDays.map((d) => ({
+              groupVersionId: versionId!,
+              isoWeekday: d.isoWeekday,
+              shiftVersionId: d.shiftVersionId,
+            })),
+          )
+        : Promise.resolve(),
+      writeAuditLog(
+        {
+          userId: session.user.id,
+          aksi: "ATTENDANCE_GROUP_VERSION_DRAFT_SAVED",
+          entitasType: "attendance_group_version",
+          entitasId: versionId,
+          detail: {
+            groupId: group.id,
+            effectiveFrom: data.effectiveFrom,
+            scheduleType: data.scheduleType,
+          },
         },
-      },
-      tx,
-    );
+        tx,
+      ),
+    ]);
 
     return { ok: true as const, versionId };
   });
 
-  if (txResult.ok) revalidateAttendancePaths();
+  if (txResult.ok && !data.trial) revalidateAttendancePaths();
   return txResult;
 }
 
@@ -1066,7 +1063,9 @@ export async function discardAttendanceGroupVersionDraft(versionId: string) {
     return { ok: true as const };
   });
 
-  if (result.ok) revalidateAttendancePaths();
+  if (result.ok && !versionId.startsWith(TRIAL_DRAFT_ID_PREFIX)) {
+    revalidateAttendancePaths();
+  }
   return result;
 }
 
@@ -1364,42 +1363,57 @@ export async function publishAttendanceGroupVersion(input: unknown) {
   }
   return runGroupChangeAutoCommit({ actorUserId: session.user.id, input: intent });
 }
-export async function assignAttendanceGroupMembership(input: unknown) {
-  const session = await requireExplicitCapability("absensi:manage");
-  const parsed = assignAttendanceGroupMembershipSchema.safeParse(input);
-  if (!parsed.success) {
-    return {
-      ok: false as const,
-      error: parsed.error.issues[0]?.message ?? "Data keanggotaan tidak valid.",
-    };
+async function assignMembershipsBatch(params: {
+  actorUserId: string;
+  userIds: readonly string[];
+  groupId: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+}) {
+  const { actorUserId, groupId, effectiveFrom, effectiveTo } = params;
+  const sortedUserIds = Array.from(new Set(params.userIds)).sort();
+  if (sortedUserIds.length === 0) {
+    return { ok: false as const, error: "Pilih minimal satu pegawai." };
   }
 
   const now = new Date();
-  const futureCheck = validateFutureEffectiveDate(parsed.data.effectiveFrom, now);
+  const futureCheck = validateFutureEffectiveDate(effectiveFrom, now);
   if (!futureCheck.ok) return futureCheck;
-
-  const { userId, groupId, effectiveFrom } = parsed.data;
-  const effectiveTo = parsed.data.effectiveTo ?? null;
 
   const txResult = await db.transaction(async (tx) => {
     const sourceGroups = await tx
       .select({ groupId: attendanceGroupMemberships.groupId })
       .from(attendanceGroupMemberships)
-      .where(eq(attendanceGroupMemberships.userId, userId));
-    const lockedGroupIds = new Set([groupId, ...sourceGroups.map((row) => row.groupId)]);
+      .where(inArray(attendanceGroupMemberships.userId, sortedUserIds));
+    const lockedGroupIds = new Set([
+      groupId,
+      ...sourceGroups.map((row) => row.groupId),
+    ]);
     await lockAttendanceGroupRows(tx, [...lockedGroupIds]);
-    // Lock row `users` sebelum cek overlap & mutasi rentang (kontrak DATA_MIGRATION.md)
-    const [targetUser] = await tx
-      .select({ id: users.id, isActive: users.isActive })
+
+    // Lock baris `users` dalam urutan ascending sebelum cek overlap & mutasi
+    const targetUsers = await tx
+      .select({
+        id: users.id,
+        isActive: users.isActive,
+        namaLengkap: users.namaLengkap,
+      })
       .from(users)
-      .where(eq(users.id, userId))
+      .where(inArray(users.id, sortedUserIds))
+      .orderBy(asc(users.id))
       .for("update");
 
-    if (!targetUser || !targetUser.isActive) {
-      return {
-        ok: false as const,
-        error: "Pegawai tidak ditemukan atau berstatus nonaktif.",
-      };
+    const userById = new Map(targetUsers.map((u) => [u.id, u]));
+    for (const uid of sortedUserIds) {
+      const targetUser = userById.get(uid);
+      if (!targetUser || !targetUser.isActive) {
+        return {
+          ok: false as const,
+          error: targetUser
+            ? `Pegawai ${targetUser.namaLengkap} berstatus nonaktif.`
+            : "Pegawai tidak ditemukan atau berstatus nonaktif.",
+        };
+      }
     }
 
     const [group] = await tx
@@ -1415,140 +1429,234 @@ export async function assignAttendanceGroupMembership(input: unknown) {
       };
     }
 
-    // Serialisasi terhadap pembentukan snapshot (clockIn/clockOut) pada tanggal efektif
-    await acquireAttendanceDayLock(tx, userId, effectiveFrom);
+    // Serialisasi terhadap pembentukan snapshot pada tanggal efektif (urut ascending)
+    for (const uid of sortedUserIds) {
+      await acquireAttendanceDayLock(tx, uid, effectiveFrom);
+    }
 
-    // Tolak jika sudah ada snapshot pada atau setelah effectiveFrom
-    const [lockedSnap] = await tx
-      .select({ workDate: attendanceDaySnapshots.workDate })
-      .from(attendanceDaySnapshots)
-      .where(
-        and(
-          eq(attendanceDaySnapshots.userId, userId),
-          gte(attendanceDaySnapshots.workDate, effectiveFrom),
+    const [lockedSnaps, existingMemberships] = await Promise.all([
+      tx
+        .select({
+          userId: attendanceDaySnapshots.userId,
+          workDate: attendanceDaySnapshots.workDate,
+        })
+        .from(attendanceDaySnapshots)
+        .where(
+          and(
+            inArray(attendanceDaySnapshots.userId, sortedUserIds),
+            gte(attendanceDaySnapshots.workDate, effectiveFrom),
+          ),
         ),
-      )
-      .limit(1);
+      tx
+        .select()
+        .from(attendanceGroupMemberships)
+        .where(inArray(attendanceGroupMemberships.userId, sortedUserIds))
+        .orderBy(asc(attendanceGroupMemberships.effectiveFrom)),
+    ]);
 
-    if (lockedSnap) {
+    if (lockedSnaps.length > 0) {
+      const snap = lockedSnaps[0]!;
+      const name = userById.get(snap.userId)?.namaLengkap ?? snap.userId;
       return {
         ok: false as const,
-        error: `Tanggal ${lockedSnap.workDate} sudah terkunci snapshot untuk pegawai ini.`,
+        error: `Tanggal ${snap.workDate} sudah terkunci snapshot untuk ${name}.`,
       };
     }
 
-    const existingMemberships = await tx
-      .select()
-      .from(attendanceGroupMemberships)
-      .where(eq(attendanceGroupMemberships.userId, userId))
-      .orderBy(asc(attendanceGroupMemberships.effectiveFrom));
     if (existingMemberships.some((row) => !lockedGroupIds.has(row.groupId))) {
-      return { ok: false as const, error: "Keanggotaan berubah saat diproses. Muat ulang dan coba lagi." };
+      return {
+        ok: false as const,
+        error: "Keanggotaan berubah saat diproses. Muat ulang dan coba lagi.",
+      };
     }
 
-    // Periksa cutoff pembekuan terhadap jadwal SEBELUM perubahan (grup aktif pada effectiveFrom)
-    // dan SESUDAH perubahan (grup tujuan) agar shift 00:00 besok yang sudah buka window >= 20:00 WIB diblokir.
-    const previousGroupOnDate = existingMemberships.find(
-      (m) =>
-        m.effectiveFrom <= effectiveFrom &&
-        (m.effectiveTo === null || m.effectiveTo > effectiveFrom),
-    );
-    const [beforeStarts, afterStarts] = await Promise.all([
-      previousGroupOnDate
-        ? getGroupShiftStartTimesForDateInTx(tx, {
-            groupId: previousGroupOnDate.groupId,
-            workDate: effectiveFrom,
-            userId,
-          })
-        : Promise.resolve([]),
-      getGroupShiftStartTimesForDateInTx(tx, {
-        groupId,
-        workDate: effectiveFrom,
-        userId,
-      }),
-    ]);
+    const membershipsByUser = new Map<string, typeof existingMemberships>();
+    for (const m of existingMemberships) {
+      const list = membershipsByUser.get(m.userId) ?? [];
+      list.push(m);
+      membershipsByUser.set(m.userId, list);
+    }
 
-    // F2-REV-08: Ambil waktu server terbaru SETELAH lock diperoleh sebelum memvalidasi cutoff & menulis
+    // Periksa cutoff pembekuan terhadap jadwal SEBELUM & SESUDAH perubahan
+    const shiftStartChecks = await Promise.all(
+      sortedUserIds.flatMap((uid) => {
+        const userMemberships = membershipsByUser.get(uid) ?? [];
+        const previousGroupOnDate = userMemberships.find(
+          (m) =>
+            m.effectiveFrom <= effectiveFrom &&
+            (m.effectiveTo === null || m.effectiveTo > effectiveFrom),
+        );
+        return [
+          previousGroupOnDate
+            ? getGroupShiftStartTimesForDateInTx(tx, {
+                groupId: previousGroupOnDate.groupId,
+                workDate: effectiveFrom,
+                userId: uid,
+              })
+            : Promise.resolve([] as string[]),
+          getGroupShiftStartTimesForDateInTx(tx, {
+            groupId,
+            workDate: effectiveFrom,
+            userId: uid,
+          }),
+        ];
+      }),
+    );
+
     const postLockNow = new Date();
-    const windowCheck = validateShiftWindowNotOpen(effectiveFrom, postLockNow, [
-      ...beforeStarts,
-      ...afterStarts,
-    ]);
+    const allStartTimes = shiftStartChecks.flat();
+    const windowCheck = validateShiftWindowNotOpen(
+      effectiveFrom,
+      postLockNow,
+      allStartTimes,
+    );
     if (!windowCheck.ok) return windowCheck;
 
-    // Periksa overlap terhadap rentang existing:
-    // - Jika ada membership aktif terbuka (`effectiveTo IS NULL`) dengan `m.effectiveFrom < effectiveFrom`,
-    //   tutup rentang tersebut menjadi `[m.effectiveFrom, effectiveFrom)`.
-    // - Jika ada membership lain yang tumpang tindih dengan `[effectiveFrom, effectiveTo)`, tolak!
     const toCloseIds: string[] = [];
-    const remainingMemberships = existingMemberships.filter((m) => {
-      if (m.effectiveTo === null && m.effectiveFrom < effectiveFrom) {
-        toCloseIds.push(m.id);
-        return false;
-      }
-      return true;
-    });
+    const newRows: Array<{
+      id: string;
+      userId: string;
+      groupId: string;
+      effectiveFrom: string;
+      effectiveTo: string | null;
+      createdBy: string;
+      createdAt: Date;
+      updatedAt: Date;
+      closedPreviousIds: string[];
+    }> = [];
 
-    const overlapping = findOverlappingMembership(remainingMemberships, {
-      effectiveFrom,
-      effectiveTo,
-    });
-    if (overlapping) {
-      return {
-        ok: false as const,
-        error: `Rentang keanggotaan [${effectiveFrom}, ${effectiveTo ?? "∞"}) bertumpuk dengan keanggotaan existing [${overlapping.effectiveFrom}, ${overlapping.effectiveTo ?? "∞"}).`,
-      };
+    for (const uid of sortedUserIds) {
+      const userMemberships = membershipsByUser.get(uid) ?? [];
+      const userCloseIds: string[] = [];
+      const remainingMemberships = userMemberships.filter((m) => {
+        if (m.effectiveTo === null && m.effectiveFrom < effectiveFrom) {
+          userCloseIds.push(m.id);
+          toCloseIds.push(m.id);
+          return false;
+        }
+        return true;
+      });
+
+      const overlapping = findOverlappingMembership(remainingMemberships, {
+        effectiveFrom,
+        effectiveTo,
+      });
+      if (overlapping) {
+        const name = userById.get(uid)?.namaLengkap ?? uid;
+        return {
+          ok: false as const,
+          error: `Rentang keanggotaan ${name} [${effectiveFrom}, ${effectiveTo ?? "∞"}) bertumpuk dengan keanggotaan existing [${overlapping.effectiveFrom}, ${overlapping.effectiveTo ?? "∞"}).`,
+        };
+      }
+
+      newRows.push({
+        id: `mem_${nanoid(20)}`,
+        userId: uid,
+        groupId,
+        effectiveFrom,
+        effectiveTo,
+        createdBy: actorUserId,
+        createdAt: postLockNow,
+        updatedAt: postLockNow,
+        closedPreviousIds: userCloseIds,
+      });
     }
 
-    for (const closeId of toCloseIds) {
+    if (toCloseIds.length > 0) {
       await tx
         .update(attendanceGroupMemberships)
         .set({ effectiveTo: effectiveFrom, updatedAt: postLockNow })
-        .where(eq(attendanceGroupMemberships.id, closeId));
+        .where(inArray(attendanceGroupMemberships.id, toCloseIds));
     }
 
-    const membershipId = `mem_${nanoid(20)}`;
-    await tx.insert(attendanceGroupMemberships).values({
-      id: membershipId,
-      userId,
-      groupId,
-      effectiveFrom,
-      effectiveTo,
-      createdBy: session.user.id,
-      createdAt: postLockNow,
-      updatedAt: postLockNow,
-    });
-
-    await writeAuditLog(
-      {
-        userId: session.user.id,
-        aksi: "ATTENDANCE_MEMBERSHIP_ASSIGNED",
-        entitasType: "attendance_group_membership",
-        entitasId: membershipId,
-        detail: {
-          targetUserId: userId,
-          groupId,
-          effectiveFrom,
-          effectiveTo,
-          closedPreviousIds: toCloseIds,
-        },
-      },
-      tx,
+    await tx.insert(attendanceGroupMemberships).values(
+      newRows.map(({ closedPreviousIds: _, ...row }) => row),
     );
 
-    // F4.1: keanggotaan baru mengubah eligibility reminder sejak `effectiveFrom`.
-    await markAttendanceReminderScopeDirty(tx, {
-      workDates: horizonDatesFrom(effectiveFrom, postLockNow),
-      userId,
-      reason: "membership_assigned",
-      now: postLockNow,
-    });
+    const dirtyDates = horizonDatesFrom(effectiveFrom, postLockNow);
+    await Promise.all([
+      ...newRows.map((row) =>
+        writeAuditLog(
+          {
+            userId: actorUserId,
+            aksi: "ATTENDANCE_MEMBERSHIP_ASSIGNED",
+            entitasType: "attendance_group_membership",
+            entitasId: row.id,
+            detail: {
+              targetUserId: row.userId,
+              groupId,
+              effectiveFrom,
+              effectiveTo,
+              closedPreviousIds: row.closedPreviousIds,
+            },
+          },
+          tx,
+        ),
+      ),
+      ...sortedUserIds.map((uid) =>
+        markAttendanceReminderScopeDirty(tx, {
+          workDates: dirtyDates,
+          userId: uid,
+          reason: "membership_assigned",
+          now: postLockNow,
+        }),
+      ),
+    ]);
 
-    return { ok: true as const, membershipId };
+    return {
+      ok: true as const,
+      membershipId: newRows[0]!.id,
+      membershipIds: newRows.map((r) => r.id),
+      count: newRows.length,
+    };
   });
 
   if (txResult.ok) revalidateAttendancePaths();
   return txResult;
+}
+
+export async function assignAttendanceGroupMembership(input: unknown) {
+  const session = await requireExplicitCapability("absensi:manage");
+  const parsed = assignAttendanceGroupMembershipSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data keanggotaan tidak valid.",
+    };
+  }
+  const result = await assignMembershipsBatch({
+    actorUserId: session.user.id,
+    userIds: [parsed.data.userId],
+    groupId: parsed.data.groupId,
+    effectiveFrom: parsed.data.effectiveFrom,
+    effectiveTo: parsed.data.effectiveTo ?? null,
+  });
+  if (!result.ok) return result;
+  return { ok: true as const, membershipId: result.membershipId };
+}
+
+export async function assignAttendanceGroupMemberships(input: unknown) {
+  const session = await requireExplicitCapability("absensi:manage");
+  const parsed = assignAttendanceGroupMembershipsSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false as const,
+      error: parsed.error.issues[0]?.message ?? "Data keanggotaan tidak valid.",
+    };
+  }
+  const result = await assignMembershipsBatch({
+    actorUserId: session.user.id,
+    userIds: parsed.data.userIds,
+    groupId: parsed.data.groupId,
+    effectiveFrom: parsed.data.effectiveFrom,
+    effectiveTo: parsed.data.effectiveTo ?? null,
+  });
+  if (!result.ok) return result;
+  return {
+    ok: true as const,
+    membershipIds: result.membershipIds,
+    count: result.count,
+  };
 }
 
 export async function endAttendanceGroupMembership(input: unknown) {

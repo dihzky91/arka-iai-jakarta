@@ -10,6 +10,7 @@ import {
   auditLog,
   cutiApprovalSteps,
   cutiBersama,
+  nationalHolidays,
   pengajuanCuti,
   saldoCutiTahunan,
   users,
@@ -106,7 +107,7 @@ function useRequest({ failAttendance = false, saldo = 3 } = {}) {
                   return [structuredClone(draft.cuti)];
                 if (table === pengajuanCuti && fields?.last)
                   return [{ last: "4" }];
-                if (table === pengajuanCuti || table === cutiBersama) return [];
+                if (table === pengajuanCuti || table === cutiBersama || table === nationalHolidays) return [];
                 if (table === cutiApprovalSteps)
                   return structuredClone(draft.steps);
                 if (table === users)
