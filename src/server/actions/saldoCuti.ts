@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, and, sql, notInArray, gte, lte, inArray } from "drizzle-orm";
+import { eq, and, sql, gte, lte, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
@@ -19,6 +19,7 @@ import { getTodayIsoInJakarta } from "@/lib/utils";
 import { parseIcsHolidays, type ImportedHolidayJenis } from "@/lib/ics-holiday-parser";
 import { getKonfigurasiCutiInternal } from "@/server/lib/saldo-cuti";
 import { getEligibleApproverUsers } from "@/server/lib/cuti-approvers";
+import { listEligibleLeaveUsers } from "@/server/lib/leave-eligibility";
 import { requireAnyCapability, requirePermission, requireSession } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
 import { recordHolidaySourceHistory } from "@/server/lib/attendance-holidays";
@@ -51,27 +52,21 @@ export type SaldoStatusTahun = {
 export async function getSaldoStatusTahun(tahun: number): Promise<SaldoStatusTahun> {
   await requirePermission("saldoCuti", "view");
 
-  const [[activeRow], [generatedRow]] = await Promise.all([
-    db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(users)
-      .where(eq(users.isActive, true)),
-    db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(saldoCutiTahunan)
-      .innerJoin(users, eq(saldoCutiTahunan.userId, users.id))
-      .where(and(eq(saldoCutiTahunan.tahun, tahun), eq(users.isActive, true))),
+  const [eligibleUsers, generatedRows] = await Promise.all([
+    listEligibleLeaveUsers(),
+    db.select({ userId: saldoCutiTahunan.userId }).from(saldoCutiTahunan)
+      .where(eq(saldoCutiTahunan.tahun, tahun)),
   ]);
-
-  const totalKaryawanAktif = activeRow?.total ?? 0;
-  const totalSudahGenerate = generatedRow?.total ?? 0;
+  const generated = new Set(generatedRows.map((row) => row.userId));
+  const totalKaryawanAktif = eligibleUsers.length;
+  const totalSudahGenerate = eligibleUsers.filter((u) => generated.has(u.id)).length;
 
   return {
     tahun,
     totalKaryawanAktif,
     totalSudahGenerate,
     totalBelumGenerate: Math.max(0, totalKaryawanAktif - totalSudahGenerate),
-    sudahGenerateAwal: totalSudahGenerate > 0,
+    sudahGenerateAwal: generatedRows.length > 0,
   };
 }
 
@@ -199,14 +194,11 @@ export async function generateSaldoTahunan(input: unknown) {
   // Ambil konfigurasi
   const config = await getKonfigurasiCutiInternal(tahun);
 
-  // Ambil semua user aktif
-  const activeUsers = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(eq(users.isActive, true));
+  // Hanya akun aktif dengan izin pengajuan cuti efektif.
+  const activeUsers = await listEligibleLeaveUsers();
 
   if (activeUsers.length === 0) {
-    return { ok: false as const, error: "Tidak ada karyawan aktif." };
+    return { ok: false as const, error: "Tidak ada karyawan aktif yang memiliki izin pengajuan cuti." };
   }
 
   // Batch insert saldo cuti tahunan
@@ -228,8 +220,10 @@ export async function generateSaldoTahunan(input: unknown) {
     sisa: config.kuotaCutiKompensasi,
   }));
 
-  await db.insert(saldoCutiTahunan).values(saldoTahunanValues);
-  await db.insert(saldoCutiKompensasi).values(saldoKompensasiValues);
+  await db.transaction(async (tx) => {
+    await tx.insert(saldoCutiTahunan).values(saldoTahunanValues);
+    await tx.insert(saldoCutiKompensasi).values(saldoKompensasiValues);
+  });
 
   await writeAuditLog({
     userId: session.user.id,
@@ -274,10 +268,7 @@ export async function syncSaldoKaryawanBaru(input: unknown) {
 
   const [activeUsers, existingTahunan, existingKompensasi, cutiBersamaPotongRow] =
     await Promise.all([
-      db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.isActive, true)),
+      listEligibleLeaveUsers(),
       db
         .select({ userId: saldoCutiTahunan.userId })
         .from(saldoCutiTahunan)
@@ -309,7 +300,7 @@ export async function syncSaldoKaryawanBaru(input: unknown) {
   if (missingTahunan.length === 0 && missingKompensasi.length === 0) {
     return {
       ok: true as const,
-      data: { jumlahDitambahkan: 0, pesan: `Semua karyawan aktif sudah memiliki saldo tahun ${tahun}.` },
+      data: { jumlahDitambahkan: 0, pesan: `Semua karyawan dengan hak pengajuan cuti sudah memiliki saldo tahun ${tahun}.` },
     };
   }
 
@@ -344,7 +335,7 @@ export async function syncSaldoKaryawanBaru(input: unknown) {
       .onConflictDoNothing();
   }
 
-  const jumlahDitambahkan = Math.max(missingTahunan.length, missingKompensasi.length);
+  const jumlahDitambahkan = new Set([...missingTahunan, ...missingKompensasi].map((u) => u.id)).size;
 
   await writeAuditLog({
     userId: session.user.id,
@@ -469,7 +460,7 @@ export async function getAllSaldoCuti(tahun: number, opts?: { page?: number; pag
   const pageSize = opts?.pageSize ?? 50;
   const offset = (page - 1) * pageSize;
 
-  const [[totalRow], rows, existingUserIds, [activeUsersTotal]] = await Promise.all([
+  const [[totalRow], rows, existingUserIds, eligibleUsers] = await Promise.all([
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(saldoCutiTahunan)
@@ -506,21 +497,11 @@ export async function getAllSaldoCuti(tahun: number, opts?: { page?: number; pag
       .select({ userId: saldoCutiTahunan.userId })
       .from(saldoCutiTahunan)
       .where(eq(saldoCutiTahunan.tahun, tahun)),
-    db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(users)
-      .where(eq(users.isActive, true)),
+    listEligibleLeaveUsers(),
   ]);
 
-  const existingIds = existingUserIds.map((r) => r.userId);
-  let missingActiveUsersCount = activeUsersTotal?.total ?? 0;
-  if (existingIds.length > 0) {
-    const [missingRow] = await db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(users)
-      .where(and(eq(users.isActive, true), notInArray(users.id, existingIds)));
-    missingActiveUsersCount = missingRow?.total ?? 0;
-  }
+  const existingIds = new Set(existingUserIds.map((r) => r.userId));
+  const missingActiveUsersCount = eligibleUsers.filter((u) => !existingIds.has(u.id)).length;
 
   return {
     rows,

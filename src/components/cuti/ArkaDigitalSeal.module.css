@@ -1,0 +1,12 @@
+.stamp {
+  transform-origin: center;
+  animation: stamp 440ms cubic-bezier(.18,.78,.35,1) both;
+}
+@keyframes stamp {
+  from { transform: scale(1.35) rotate(-7deg); opacity: 0; }
+  75% { transform: scale(.97); opacity: 1; }
+  to { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stamp { animation: none; }
+}

@@ -256,6 +256,17 @@ export async function GET(
 
     y += boxH + 9;
 
+    // Reserve the signature block and seal together before the fixed notes footer.
+    if (y + 4 + 44 + 38 > 250) {
+      doc.addPage();
+      y = 16;
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(139, 30, 36);
+      doc.text(`Formulir Pengajuan Cuti - ${data.approvalCode ?? data.id}`, marginLeft, y);
+      y += 10;
+    }
+
     // Pengesahan & Persetujuan (2 or 3 signature cards)
     doc.setFont("helvetica", "bold");
     doc.setFontSize(7.5);
@@ -378,6 +389,33 @@ export async function GET(
         doc.text(c.jabatan, sx + 4, y + 41, { maxWidth: sigW - 8 });
       }
     });
+
+    // Single system approval seal, below the entire signatory block.
+    // Static PDF; does not represent a certified electronic signature.
+    const sealX = pageWidth / 2;
+    const sealY = y + sigH + 19;
+    doc.setDrawColor(4, 120, 87);
+    doc.setFillColor(255, 255, 255);
+    doc.setLineWidth(0.65);
+    doc.circle(sealX, sealY, 15.5, "FD");
+    doc.setLineWidth(0.2);
+    doc.circle(sealX, sealY, 14, "S");
+    doc.setTextColor(4, 120, 87);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    doc.text("ARKA", sealX, sealY - 7.7, { align: "center" });
+    doc.setFontSize(5.8);
+    doc.text("DIGITAL SEAL", sealX, sealY - 4.6, { align: "center" });
+    doc.setLineWidth(0.8);
+    doc.line(sealX - 2.4, sealY - 0.7, sealX - 0.6, sealY + 1);
+    doc.line(sealX - 0.6, sealY + 1, sealX + 2.7, sealY - 2.5);
+    doc.setFontSize(8.3);
+    doc.text("DISETUJUI", sealX, sealY + 5.0, { align: "center" });
+    doc.setFontSize(5.8);
+    doc.text("FINAL", sealX, sealY + 8.0, { align: "center" });
+    doc.setFontSize(4.6);
+    doc.text("IAI DKI JAKARTA", sealX, sealY + 11, { align: "center" });
+    doc.setLineWidth(0.2);
 
     // Footer Catatan
     const catatanY = 254;

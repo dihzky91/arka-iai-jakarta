@@ -12,6 +12,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
+import { notifyCutiApproval } from "./notifyCutiApproval";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -88,13 +89,8 @@ export function CutiDetailDialog({
           catatan: catatan.trim() || undefined,
         });
         if (res.ok) {
-          toast.success(
-            actionMode === "disetujui"
-              ? res.final
-                ? "Cuti disetujui final & disinkronkan ke absensi."
-                : "Tahap 1 disetujui dan diteruskan ke approver tahap 2."
-              : "Pengajuan cuti ditolak.",
-          );
+          if (actionMode === "disetujui") notifyCutiApproval(res.final === true);
+        else toast.success("Pengajuan cuti ditolak.");
           resetAction();
           onOpenChange(false);
           onMutated();

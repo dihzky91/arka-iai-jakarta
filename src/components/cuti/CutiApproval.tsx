@@ -10,6 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
+import { notifyCutiApproval } from "./notifyCutiApproval";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -114,13 +115,8 @@ export function CutiApproval({
       });
 
       if (res.ok) {
-        toast.success(
-          selectedAction.action === "disetujui"
-            ? res.final
-              ? "Cuti disetujui final & disinkronkan ke absensi."
-              : "Tahap 1 disetujui dan diteruskan ke approver tahap 2."
-            : "Pengajuan cuti ditolak.",
-        );
+        if (selectedAction.action === "disetujui") notifyCutiApproval(res.final === true);
+        else toast.success("Pengajuan cuti ditolak.");
         setSelectedAction(null);
         setCatatan("");
         fetchData();

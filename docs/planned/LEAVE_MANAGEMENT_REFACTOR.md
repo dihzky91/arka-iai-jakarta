@@ -19,13 +19,23 @@
 ## LM-01a — RBAC eligibility hardening (draft)
 - Existing `createPengajuanCuti` and `uploadLampiranCuti` require `cuti:create`; form options now also require it, in addition to view.
 - Hide submission tab and form until effective permission is confirmed, including direct `?tab=ajukan`; avoid personal balance query/widget when create denied. Keep history, CC, approval and administration independent.
-- Audit finding: `generateSaldoTahunan` and `syncSaldoKaryawanBaru` currently initialize every active account regardless of permission. LM-02 must scope both to eligible users using the same effective RBAC resolver (including role union, per-user overrides and admin behavior). Do not retrospectively delete/zero balances or reassign roles. Review cuti bersama adjustments and historical balances separately. No quota generation for ineligible accounts in new rollout.
+- Audit finding: `generateSaldoTahunan` and `syncSaldoKaryawanBaru` currently initialize every active account regardless of permission. LM-02a now scopes both to eligible users using an equivalent batch RBAC resolver (role union, per-user overrides and legacy admin bypass). Do not retrospectively delete/zero balances or reassign roles. Review cuti bersama adjustments and historical balances separately. No quota generation for ineligible accounts in new rollout.
 - Acceptance cases: eligible weekday/weekend, ineligible weekday/weekend, inherited staff permission with explicit revoke, re-grant after role change, direct form URL and server call, CC-only and approver-only access, admin access, existing history. Full tests pending.
 
+## LM-02a — eligibility of balance provisioning (draft)
+- Generate and sync select only active accounts with effective `cuti:create`, including legacy staff and explicit overrides. Four bulk reads; no per-user N+1. Counts in admin UI match eligible accounts; preserve all existing rows and manual historical adjustments.
+- Initial quota inserts use one transaction. Existing sync and balance/cuti bersama adjustment rules still need concurrency and historical review.
+- Added pure RBAC test cases; no production config changed. Do not generate 2027 balances until staff overrides have been reviewed, especially legacy staff and superadmin accounts.
+
+## LM-04a — Digital Seal (draft)
+- Single document seal below signatory cards in preview and static PDF. Grey waiting, blue stage 1, green final. PDF endpoint still only prints approved documents. Added page-break reserve for signature and seal.
+- Animation feedback replaces success toast only after successful persisted approval response (both list and detail actions). CSS respects reduced motion. No animation on document reopen, decline or cancellation.
+- Not a certified electronic signature. Existing signatory records remain the factual source. Visual/browser/PDF rendering and long text overflow tests pending.
+
 ## Remaining, not implemented/verified
-- LM-02 quota eligibility for generate/sync plus effective-workday calculation incl. holiday/override, balance reservation and stored dates, transactional approval/cancellation, migration strategy and old rows.
+- LM-02b effective-workday calculation incl. holiday/override, balance reservation and stored dates, transactional approval/cancellation, migration strategy and old rows.
 - LM-03 separate sick/permission-to-be-absent RBAC and dedicated sick entry in attendance, fixed eligible manager review including manager self-report escalation, deferred attachment, extension/reverification and private evidence access, reporting and pending status.
-- LM-04 reusable animated seal and print layout (overflow, long reasons, 1/2 approval steps), PDF verification.
+- LM-04b verify seal and print layout (overflow, long reasons, 1/2 approval steps), PDF verification.
 - LM-05 review all role/record visibility cases, deep links incl. pagination/old notifications, test fixtures, typecheck, lint, build, mobile/desktop and isolated staging smoke tests.
 - Configure Executive Director approver only after activation and explicit environment-specific production approval.
 

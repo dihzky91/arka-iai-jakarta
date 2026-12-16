@@ -12,6 +12,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ArkaDigitalSeal } from "./ArkaDigitalSeal";
 import { getDataSuratCuti, type DataSuratCuti } from "@/server/actions/suratCuti";
 import { JENIS_CUTI_LABEL, STATUS_CUTI_LABEL } from "@/lib/cuti-utils";
 
@@ -420,6 +421,12 @@ export function PreviewSuratCuti({ pengajuanCutiId }: { pengajuanCutiId: string 
             </div>
           </div>
         </div>
+
+        {["draft", "diajukan", "disetujui"].includes(data.status) && (
+          <div className="flex justify-center py-2">
+            <ArkaDigitalSeal status={data.status === "disetujui" ? "final" : isTwoSteps && step1?.status === "disetujui" ? "stage1" : "pending"} />
+          </div>
+        )}
 
         {/* Footer Catatan */}
         <div className="flex flex-col gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4 text-xs text-slate-600 sm:flex-row sm:items-start sm:justify-between">

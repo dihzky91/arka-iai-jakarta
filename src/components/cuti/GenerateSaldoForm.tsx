@@ -160,7 +160,7 @@ export function GenerateSaldoForm({
           {/* Ringkasan Status Saldo Tahun Terpilih */}
           <div className="grid grid-cols-3 gap-2.5 rounded-xl border border-border/60 bg-muted/25 p-3 text-center">
             <div>
-              <p className="text-[11px] text-muted-foreground">Karyawan Aktif</p>
+              <p className="text-[11px] text-muted-foreground">Berhak Mengajukan Cuti</p>
               <p className="mt-0.5 text-lg font-semibold text-foreground">
                 {loadingStatus ? "…" : (status?.totalKaryawanAktif ?? 0)}
               </p>
@@ -184,11 +184,11 @@ export function GenerateSaldoForm({
             <ul className="mt-1 list-inside list-disc space-y-1">
               <li>
                 <strong>Generate Awal Tahun:</strong> Membuat record saldo cuti tahunan
-                & kompensasi untuk semua karyawan aktif (sekali per tahun).
+                & kompensasi untuk karyawan aktif yang berhak mengajukan cuti (sekali per tahun).
               </li>
               <li>
                 <strong>Sync Karyawan Baru:</strong> Menambahkan saldo hanya untuk
-                karyawan aktif yang belum tercatat di tahun {tahun} tanpa mengubah
+                karyawan aktif yang berhak mengajukan cuti dan belum tercatat di tahun {tahun} tanpa mengubah
                 saldo karyawan yang sudah ada.
               </li>
             </ul>
@@ -197,7 +197,7 @@ export function GenerateSaldoForm({
           <div className="flex flex-wrap gap-2">
             <Button
               onClick={() => setConfirmOpen(true)}
-              disabled={!isYearAllowed || loadingStatus || Boolean(status?.sudahGenerateAwal)}
+              disabled={!isYearAllowed || loadingStatus || Boolean(status?.sudahGenerateAwal) || !status?.totalKaryawanAktif}
             >
               <Zap className="mr-2 h-4 w-4" />
               Generate Saldo Tahun {tahun}
@@ -225,7 +225,7 @@ export function GenerateSaldoForm({
           <DialogHeader>
             <DialogTitle>Konfirmasi Generate Saldo</DialogTitle>
             <DialogDescription>
-              Anda akan membuat saldo cuti tahun {tahun} untuk seluruh karyawan aktif.
+              Anda akan membuat saldo cuti tahun {tahun} untuk karyawan aktif yang berhak mengajukan cuti.
               Pastikan konfigurasi kuota sudah benar. Jika saldo tahun {tahun} sudah
               pernah di-generate, gunakan tombol &ldquo;Sync Karyawan Baru&rdquo;.
             </DialogDescription>
