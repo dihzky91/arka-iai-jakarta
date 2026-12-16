@@ -8,6 +8,7 @@ import {
   requirePermission,
 } from "@/server/actions/auth";
 import { db } from "@/server/db";
+import { groupHonorariumClassReferences, type HonorariumClassReference } from "@/lib/honorarium-class-reference";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 import {
   honorariumAuditLogs,
@@ -17,6 +18,8 @@ import {
   honorariumPaymentProofs,
   honorariumPayments,
   instructors,
+  kelasPelatihan,
+  classTypes,
   programs,
   users,
 } from "@/server/db/schema";
@@ -52,6 +55,7 @@ export type HonorariumBatchRow = {
   grossAmount: number;
   netAmount: number;
   waitingDays: number;
+  classReferences: string[];
 };
 
 export type HonorariumBatchPage = {
@@ -93,10 +97,10 @@ export type HonorariumBatchDetail = {
     itemCount: number;
     totalAmount: number;
   };
-  items: Array<{
+  items: Array<HonorariumClassReference & {
     id: string;
     scheduledDate: string;
-    programName: string;
+    paidInstructorId: string;
     paidInstructorName: string;
     source: string;
     materiBlock: string;
@@ -107,6 +111,7 @@ export type HonorariumBatchDetail = {
   recaps: Array<{
     instructorId: string;
     instructorName: string;
+    classReferences: string[];
     totalSessions: number;
     grossAmount: number;
     netAmount: number;
@@ -311,6 +316,7 @@ export async function listHonorariumBatchesPage(
       grossAmount: gross,
       netAmount: Math.max(0, gross - deduction),
       waitingDays: getWaitingDays(row.submittedAt),
+      classReferences: [] as string[],
     };
   });
 
@@ -339,8 +345,28 @@ export async function listHonorariumBatchesPage(
     )
     .reduce((sum, row) => sum + row.netAmount, 0);
 
+  const pageRows = rows.slice(start, start + parsed.pageSize);
+  if (parsed.financeOnly && pageRows.length > 0) {
+    const classRows = await db
+      .selectDistinct({
+        batchId: honorariumItems.batchId,
+        kelasId: honorariumItems.kelasId,
+        programName: programs.name,
+        namaKelas: kelasPelatihan.namaKelas,
+        angkatan: kelasPelatihan.angkatan,
+        classTypeName: classTypes.name,
+      })
+      .from(honorariumItems)
+      .innerJoin(programs, eq(honorariumItems.programId, programs.id))
+      .innerJoin(kelasPelatihan, eq(honorariumItems.kelasId, kelasPelatihan.id))
+      .innerJoin(classTypes, eq(kelasPelatihan.classTypeId, classTypes.id))
+      .where(inArray(honorariumItems.batchId, pageRows.map((row) => row.id)));
+    const classesByBatch = groupHonorariumClassReferences(classRows, (row) => row.batchId);
+    for (const row of pageRows) row.classReferences = classesByBatch.get(row.id) ?? [];
+  }
+
   return {
-    rows: rows.slice(start, start + parsed.pageSize),
+    rows: pageRows,
     page: safePage,
     pageSize: parsed.pageSize,
     totalRows,
@@ -400,6 +426,11 @@ export async function getHonorariumBatchDetail(
           id: honorariumItems.id,
           scheduledDate: honorariumItems.scheduledDate,
           programName: programs.name,
+          kelasId: honorariumItems.kelasId,
+          namaKelas: kelasPelatihan.namaKelas,
+          angkatan: kelasPelatihan.angkatan,
+          classTypeName: classTypes.name,
+          paidInstructorId: honorariumItems.paidInstructorId,
           paidInstructorName: honorariumItems.paidInstructorName,
           source: honorariumItems.source,
           materiBlock: honorariumItems.materiBlock,
@@ -409,6 +440,8 @@ export async function getHonorariumBatchDetail(
         })
         .from(honorariumItems)
         .innerJoin(programs, eq(honorariumItems.programId, programs.id))
+        .innerJoin(kelasPelatihan, eq(honorariumItems.kelasId, kelasPelatihan.id))
+        .innerJoin(classTypes, eq(kelasPelatihan.classTypeId, classTypes.id))
         .where(eq(honorariumItems.batchId, parsed.batchId))
         .orderBy(
           asc(honorariumItems.scheduledDate),
@@ -502,11 +535,13 @@ export async function getHonorariumBatchDetail(
     deductionsByInstructor.set(d.instructorId, current + toNumber(d.amount));
   }
 
+  const classesByInstructor = groupHonorariumClassReferences(itemRows, (row) => row.paidInstructorId);
   const recaps = recapRows.map((row) => {
     const gross = toNumber(row.grossAmount);
     const deduction = deductionsByInstructor.get(row.instructorId) ?? 0;
     return {
       ...row,
+      classReferences: classesByInstructor.get(row.instructorId) ?? [],
       grossAmount: gross,
       netAmount: Math.max(0, gross - deduction),
     };
