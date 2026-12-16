@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createCutiSchema } from "@/lib/validators/cuti.schema";
 import {
   calculateWorkingDays,
   enumerateDates,
@@ -64,5 +65,14 @@ describe("cuti-utils", () => {
     expect(rangesOverlap("2026-12-10", "2026-12-12", "2026-12-12", "2026-12-15")).toBe(true);
     expect(rangesOverlap("2026-12-10", "2026-12-12", "2026-12-13", "2026-12-15")).toBe(false);
     expect(rangesOverlap("2026-12-10", "2026-12-20", "2026-12-12", "2026-12-14")).toBe(true);
+  });
+});
+
+
+describe("Kebijakan pengajuan baru", () => {
+  const input = { tanggalMulai: "2026-12-21", tanggalSelesai: "2026-12-21", alasan: "Keperluan pribadi", approverStep1Id: "approver" };
+  it("menolak kategori lainnya pada server, tanpa menghapus tipe historis", () => {
+    expect(createCutiSchema.safeParse({ ...input, jenisCuti: "lainnya" }).success).toBe(false);
+    expect(createCutiSchema.safeParse({ ...input, jenisCuti: "tahunan" }).success).toBe(true);
   });
 });

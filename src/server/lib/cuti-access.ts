@@ -39,9 +39,22 @@ export function pendingCutiForApprover(userId: string, canApprove: boolean) {
   )!;
 }
 
-export function cutiVisibleTo(userId: string, access: CutiAccess) {
+// A CC is a document reader, not a reviewer or attachment reader.
+export function cutiCcForUser(userId: string) {
+  return and(
+    ne(pengajuanCuti.status, "draft"),
+    sql<boolean>`${pengajuanCuti.ccUserIds} @> ${JSON.stringify([userId])}::jsonb`,
+  )!;
+}
+
+export function cutiAttachmentVisibleTo(userId: string, access: CutiAccess) {
   if (canViewAllCuti(access)) return undefined;
   return or(eq(pengajuanCuti.userId, userId), pendingCutiForApprover(userId, false));
+}
+
+export function cutiVisibleTo(userId: string, access: CutiAccess) {
+  if (canViewAllCuti(access)) return undefined;
+  return or(cutiAttachmentVisibleTo(userId, access), cutiCcForUser(userId));
 }
 
 export function cutiAttachmentFolder(userId: string) {

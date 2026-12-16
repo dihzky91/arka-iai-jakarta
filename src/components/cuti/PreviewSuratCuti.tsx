@@ -283,9 +283,9 @@ export function PreviewSuratCuti({ pengajuanCutiId }: { pengajuanCutiId: string 
               </p>
             </div>
             <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-center">
-              <p className="text-[11px] text-blue-700">Pengajuan Ini</p>
+              <p className="text-[11px] text-blue-700">Potong Tahunan</p>
               <p className="mt-1 text-base font-bold text-blue-800">
-                {data.cutiDiambilSekarang}{" "}
+                {data.potonganSaldoTahunan}{" "}
                 <span className="text-xs font-normal text-blue-600">hr</span>
               </p>
             </div>

@@ -10,7 +10,7 @@ import {
   users,
 } from "@/server/db/schema";
 import { getCurrentUserAccess, requirePermission } from "@/server/actions/auth";
-import { cutiVisibleTo } from "@/server/lib/cuti-access";
+import { canViewAllCuti, cutiVisibleTo } from "@/server/lib/cuti-access";
 
 export type SuratCutiApprovalStep = {
   stepOrder: number;
@@ -54,6 +54,7 @@ export type DataSuratCuti = {
   cutiBersamaTerpakai: number;
   cutiSudahDiambil: number;
   cutiDiambilSekarang: number;
+  potonganSaldoTahunan: number;
   sisaCuti: number;
 };
 
@@ -63,7 +64,9 @@ export async function getDataSuratCuti(pengajuanCutiId: string): Promise<{
   error?: string;
 }> {
   const session = await requirePermission("cuti", "view");
-  const visibility = cutiVisibleTo(session.user.id, await getCurrentUserAccess());
+  const access = await getCurrentUserAccess();
+  const visibility = cutiVisibleTo(session.user.id, access);
+
 
   const [cuti] = await db
     .select({
@@ -96,6 +99,7 @@ export async function getDataSuratCuti(pengajuanCutiId: string): Promise<{
     return { ok: false, error: "Data cuti tidak ditemukan." };
   }
 
+  const restrictedReader = !canViewAllCuti(access) && cuti.userId !== session.user.id;
   const tahunCuti = Number(cuti.tanggalMulai.slice(0, 4));
 
   const [divRow, stepRows, delegasiRow, saldoRow] = await Promise.all([
@@ -197,7 +201,7 @@ export async function getDataSuratCuti(pengajuanCutiId: string): Promise<{
       tanggalSelesai: cuti.tanggalSelesai,
       jumlahHari: cuti.jumlahHari,
       jenisCuti: cuti.jenisCuti,
-      alasan: cuti.alasan ?? "-",
+      alasan: restrictedReader && cuti.jenisCuti === "sakit" ? "Informasi pribadi" : (cuti.alasan ?? "-"),
       status: cuti.status,
       approvalCode: cuti.approvalCode,
       approvedAt: cuti.approvedAt ? cuti.approvedAt.toISOString() : null,
@@ -207,10 +211,10 @@ export async function getDataSuratCuti(pengajuanCutiId: string): Promise<{
       tahunBergabung: cuti.tanggalMasuk
         ? cuti.tanggalMasuk.slice(0, 4)
         : "-",
-      noHpPemohon: cuti.noHp ?? "-",
+      noHpPemohon: restrictedReader ? "-" : (cuti.noHp ?? "-"),
       namaDelegasi: delegasiRow[0]?.nama ?? null,
       jabatanDelegasi: delegasiRow[0]?.jabatan ?? null,
-      delegasiCatatan: cuti.delegasiCatatan ?? null,
+      delegasiCatatan: restrictedReader && cuti.jenisCuti === "sakit" ? null : (cuti.delegasiCatatan ?? null),
       namaApprover,
       jabatanApprover,
       approvalSteps,
@@ -219,6 +223,7 @@ export async function getDataSuratCuti(pengajuanCutiId: string): Promise<{
       cutiBersamaTerpakai,
       cutiSudahDiambil,
       cutiDiambilSekarang,
+      potonganSaldoTahunan: isTahunan && !["ditolak", "dibatalkan"].includes(cuti.status) ? cutiDiambilSekarang : 0,
       sisaCuti,
     },
   };

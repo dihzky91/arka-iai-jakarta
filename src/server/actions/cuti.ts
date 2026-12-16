@@ -22,6 +22,8 @@ import {
   canApproveCuti,
   canViewAllCuti,
   cutiAttachmentFolder,
+  cutiCcForUser,
+  cutiVisibleTo,
   isOwnCutiAttachmentUrl,
   pendingCutiForApprover,
 } from "@/server/lib/cuti-access";
@@ -788,7 +790,8 @@ export async function getCutiSummaryCounts(): Promise<CutiSummaryCounts> {
 }
 
 export async function listPengajuanCuti(opts?: {
-  scope?: "mine" | "pending_my_approval" | "all";
+  scope?: "mine" | "pending_my_approval" | "all" | "cc" | "visible";
+  id?: string;
   userId?: string;
   status?: string;
   jenisCuti?: string;
@@ -810,8 +813,12 @@ export async function listPengajuanCuti(opts?: {
   const offset = (page - 1) * pageSize;
 
   const requestedScope = opts?.scope ?? (canViewAll ? "all" : "mine");
+  // Never let an unrecognised client scope fall through to unrestricted rows.
   const effectiveScope =
-    requestedScope === "all" && !canViewAll ? "mine" : requestedScope;
+    requestedScope === "cc" || requestedScope === "pending_my_approval" ||
+    (requestedScope === "all" && canViewAll) ||
+    (requestedScope === "visible" && typeof opts?.id === "string" && opts.id.length > 0)
+      ? requestedScope : "mine";
 
   const conditions = [];
 
@@ -819,9 +826,15 @@ export async function listPengajuanCuti(opts?: {
     conditions.push(eq(pengajuanCuti.userId, session.user.id));
   } else if (effectiveScope === "pending_my_approval") {
     conditions.push(pendingCutiForApprover(session.user.id, canApprove));
+  } else if (effectiveScope === "cc") {
+    conditions.push(cutiCcForUser(session.user.id));
+  } else if (effectiveScope === "visible") {
+    const visibility = cutiVisibleTo(session.user.id, access);
+    if (visibility) conditions.push(visibility);
   } else if (opts?.userId) {
     conditions.push(eq(pengajuanCuti.userId, opts.userId));
   }
+  if (opts?.id) conditions.push(eq(pengajuanCuti.id, opts.id));
 
   if (opts?.status && opts.status !== "all" && effectiveScope !== "pending_my_approval") {
     conditions.push(
@@ -853,7 +866,7 @@ export async function listPengajuanCuti(opts?: {
     conditions.push(
       or(
         sql`LOWER(${users.namaLengkap}) LIKE ${q}`,
-        sql`LOWER(COALESCE(${pengajuanCuti.alasan}, '')) LIKE ${q}`,
+        ...(effectiveScope === "cc" ? [] : [sql`LOWER(COALESCE(${pengajuanCuti.alasan}, '')) LIKE ${q}`]),
         sql`LOWER(COALESCE(${pengajuanCuti.approvalCode}, '')) LIKE ${q}`,
       )!,
     );
@@ -1014,16 +1027,22 @@ export async function listPengajuanCuti(opts?: {
       (r.status === "diajukan" && (isOwn || canManageCancel)) ||
       (r.status === "disetujui" && canManageCancel);
 
+    const restrictedReader = !canViewAll && !isOwn && !canApproveNow;
     return {
       ...r,
+      ...(restrictedReader ? {
+        lampiranUrl: null, lampiranNama: null,
+        ...(r.jenisCuti === "sakit" ? { alasan: null, rejectedReason: null, cancelledReason: null, delegasiCatatan: null } : {}),
+      } : {}),
       namaApproverFinal: r.approvedBy ? (userNameMap.get(r.approvedBy) ?? null) : null,
       namaDelegasi: r.delegasiUserId ? (userNameMap.get(r.delegasiUserId) ?? null) : null,
       namaCancelledBy: r.cancelledBy ? (userNameMap.get(r.cancelledBy) ?? null) : null,
-      steps,
+      steps: restrictedReader && r.jenisCuti === "sakit"
+        ? steps.map((step) => ({ ...step, catatan: null })) : steps,
       canApproveNow,
       canCancel,
-      sisaSaldoTahunanPemohon: saldoTahunanMap.get(r.userId) ?? null,
-      sisaSaldoKompensasiPemohon: saldoKompMap.get(r.userId) ?? null,
+      sisaSaldoTahunanPemohon: restrictedReader ? null : (saldoTahunanMap.get(r.userId) ?? null),
+      sisaSaldoKompensasiPemohon: restrictedReader ? null : (saldoKompMap.get(r.userId) ?? null),
     };
   });
 

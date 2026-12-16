@@ -18,7 +18,7 @@ import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { getGlobalAccess, getProjectRole } from "@/server/actions/_project-shared";
 import { db } from "@/server/db";
 import { pengajuanCuti } from "@/server/db/schema";
-import { cutiAttachmentFolder, cutiVisibleTo, getCutiAttachmentFolderIndex } from "@/server/lib/cuti-access";
+import { cutiAttachmentFolder, cutiAttachmentVisibleTo, getCutiAttachmentFolderIndex } from "@/server/lib/cuti-access";
 import { canReadDokumenStorageKey } from "@/server/lib/dokumen-acl";
 
 export const runtime = "nodejs";
@@ -168,7 +168,7 @@ async function authorizeFileAccess(
         .where(and(
           eq(pengajuanCuti.userId, owner),
           inArray(pengajuanCuti.lampiranUrl, attachmentUrls),
-          cutiVisibleTo(session.user.id, access),
+          cutiAttachmentVisibleTo(session.user.id, access),
         ))
         .limit(1);
       if (request) return null;

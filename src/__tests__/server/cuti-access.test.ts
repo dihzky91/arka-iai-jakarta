@@ -1,18 +1,28 @@
 import { describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { cutiVisibleTo, isOwnCutiAttachmentUrl } from "@/server/lib/cuti-access";
+import { cutiVisibleTo, cutiAttachmentVisibleTo, cutiCcForUser, isOwnCutiAttachmentUrl } from "@/server/lib/cuti-access";
 
 vi.mock("@/lib/env", () => ({ env: { STORAGE_ENV_PREFIX: "test" } }));
 
 describe("Akses pengajuan cuti", () => {
-  it("membatasi akses biasa ke pengajuan sendiri dan tahap persetujuan aktif", () => {
+  it("membatasi akses biasa ke pengajuan sendiri, tahap aktif, dan tembusan", () => {
     const scope = cutiVisibleTo("user-1", { role: "staff", roleId: null, isSuperAdmin: false, capabilities: ["cuti:view"] });
     expect(scope).toBeDefined();
     const query = new PgDialect().sqlToQuery(scope!);
     expect(query.sql).toContain('"pengajuan_cuti"."user_id"');
     expect(query.sql).toContain('"cuti_approval_steps"."approver_id"');
     expect(query.sql).toContain('"cuti_approval_steps"."step_order" = "pengajuan_cuti"."current_step"');
-    expect(query.params).toEqual(["user-1", "diajukan", "user-1", "user-1"]);
+    expect(query.sql).toContain('"pengajuan_cuti"."cc_user_ids" @>');
+    expect(query.params).toContain(JSON.stringify(["user-1"]));
+    expect(query.params).toContain("draft");
+  });
+
+  it("tidak memberikan akses lampiran privat hanya karena CC", () => {
+    const access = { role: "staff" as const, roleId: null, isSuperAdmin: false, capabilities: ["cuti:view"] as ("cuti:view")[] };
+    const query = new PgDialect().sqlToQuery(cutiAttachmentVisibleTo("user-1", access)!);
+    expect(query.sql).not.toContain("cc_user_ids");
+    const ccQuery = new PgDialect().sqlToQuery(cutiCcForUser("user-1"));
+    expect(ccQuery.params).toContain(JSON.stringify(["user-1"]));
   });
 
   it("mengizinkan akses lintas pemohon untuk approver dan pemegang izin view-all", () => {

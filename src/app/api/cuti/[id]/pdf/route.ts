@@ -233,7 +233,7 @@ export async function GET(
       { label: "Kuota Awal", val: `${data.kuotaAwal} hr`, bg: [248, 250, 252], border: [226, 232, 240], text: [15, 23, 42] },
       { label: "Cuti Bersama", val: `${data.cutiBersamaTerpakai} hr`, bg: [248, 250, 252], border: [226, 232, 240], text: [15, 23, 42] },
       { label: "Sudah Diambil", val: `${data.cutiSudahDiambil} hr`, bg: [248, 250, 252], border: [226, 232, 240], text: [15, 23, 42] },
-      { label: "Pengajuan Ini", val: `${data.cutiDiambilSekarang} hr`, bg: [239, 246, 255], border: [191, 219, 254], text: [30, 64, 175] },
+      { label: "Potong Tahunan", val: `${data.potonganSaldoTahunan} hr`, bg: [239, 246, 255], border: [191, 219, 254], text: [30, 64, 175] },
       { label: "Sisa Cuti", val: `${data.sisaCuti} hr`, bg: [236, 253, 245], border: [167, 243, 208], text: [6, 95, 70] },
     ] as const;
 

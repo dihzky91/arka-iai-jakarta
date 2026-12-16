@@ -59,10 +59,10 @@ import { CutiDetailDialog } from "./CutiDetailDialog";
 
 const cutiStatusTones: Record<string, MobileStatusTone> = { draft: "draft", diajukan: "pending", disetujui: "success", ditolak: "rejected", dibatalkan: "cancelled" };
 
-type ActiveTab = "mine" | "approval" | "all" | "ajukan";
+type ActiveTab = "mine" | "approval" | "all" | "ajukan" | "cc";
 
 function normalizeInitialTab(raw?: string | null): ActiveTab {
-  if (raw === "approval" || raw === "all" || raw === "ajukan" || raw === "mine") {
+  if (raw === "approval" || raw === "all" || raw === "ajukan" || raw === "mine" || raw === "cc") {
     return raw;
   }
   return "mine";
@@ -74,7 +74,7 @@ function CutiListTable({
   highlightId,
   onMutated,
 }: {
-  scope: "mine" | "all";
+  scope: "mine" | "all" | "cc";
   refreshKey: number;
   highlightId?: string | null;
   onMutated: () => void;
@@ -132,7 +132,7 @@ function CutiListTable({
     if (match) setDetailRow(match);
   }, [highlightId, data?.rows]);
 
-  const showPemohonColumn = scope === "all";
+  const showPemohonColumn = scope !== "mine";
 
   return (
     <div className="space-y-4">
@@ -512,6 +512,24 @@ export function CutiManager({
   const [refreshKey, setRefreshKey] = useState(0);
   const [saldo, setSaldo] = useState<SaldoCutiResponse | null>(null);
   const [summary, setSummary] = useState<CutiSummaryCounts | null>(null);
+  const [linkedRow, setLinkedRow] = useState<CutiRow | null>(null);
+  const [linkError, setLinkError] = useState(false);
+
+  // Resolve notifications by document ID, not by the current paginated list.
+  useEffect(() => {
+    if (!highlightId) return;
+    let cancelled = false;
+    setLinkedRow(null);
+    setLinkError(false);
+    listPengajuanCuti({ scope: "visible", id: highlightId, pageSize: 1 })
+      .then(({ rows }) => {
+        if (cancelled) return;
+        if (rows[0]) setLinkedRow(rows[0]);
+        else setLinkError(true);
+      })
+      .catch(() => { if (!cancelled) setLinkError(true); });
+    return () => { cancelled = true; };
+  }, [highlightId]);
 
   const fetchMeta = useCallback(() => {
     const tahun = new Date().getFullYear();
@@ -650,6 +668,10 @@ export function CutiManager({
               )}
             </TabsTrigger>
 
+            <TabsTrigger value="cc">
+              <Users className="mr-1.5 h-4 w-4" />
+              Tembusan
+            </TabsTrigger>
             {summary?.canApprove && (
               <TabsTrigger value="approval">
                 <CheckSquare className="mr-1.5 h-4 w-4" />
@@ -699,16 +721,20 @@ export function CutiManager({
           <CutiListTable
             scope="mine"
             refreshKey={refreshKey}
-            highlightId={activeTab === "mine" ? highlightId : null}
+            highlightId={null}
             onMutated={triggerRefresh}
           />
+        </TabsContent>
+
+        <TabsContent value="cc">
+          <CutiListTable scope="cc" refreshKey={refreshKey} onMutated={triggerRefresh} />
         </TabsContent>
 
         {summary?.canApprove && (
           <TabsContent value="approval">
             <CutiApproval
               refreshKey={refreshKey}
-              highlightId={activeTab === "approval" ? highlightId : null}
+              highlightId={null}
               onProcessed={triggerRefresh}
             />
           </TabsContent>
@@ -719,7 +745,7 @@ export function CutiManager({
             <CutiListTable
               scope="all"
               refreshKey={refreshKey}
-              highlightId={activeTab === "all" ? highlightId : null}
+              highlightId={null}
               onMutated={triggerRefresh}
             />
           </TabsContent>
@@ -735,6 +761,10 @@ export function CutiManager({
           />
         </TabsContent>
       </Tabs>
+      {linkError && <p role="alert" className="text-sm text-muted-foreground">Pengajuan tidak ditemukan atau Anda tidak memiliki akses.</p>}
+      <CutiDetailDialog row={linkedRow} open={Boolean(linkedRow)}
+        onOpenChange={(open) => { if (!open) setLinkedRow(null); }}
+        onMutated={triggerRefresh} />
     </div>
   );
 }

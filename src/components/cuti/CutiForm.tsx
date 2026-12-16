@@ -416,7 +416,7 @@ export function CutiForm({
                   <SelectValue placeholder="Pilih jenis cuti" />
                 </SelectTrigger>
                 <SelectContent>
-                  {JENIS_CUTI_OPTIONS.map((j) => (
+                  {JENIS_CUTI_OPTIONS.filter((j) => j.value !== "lainnya").map((j) => (
                     <SelectItem key={j.value} value={j.value}>
                       {j.label}
                     </SelectItem>

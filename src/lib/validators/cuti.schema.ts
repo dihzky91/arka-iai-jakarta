@@ -7,7 +7,10 @@ const isoDate = z
 
 export const createCutiSchema = z
   .object({
-    jenisCuti: z.enum(JENIS_CUTI_VALUES),
+    jenisCuti: z.enum(JENIS_CUTI_VALUES).refine(
+      (value) => value !== "lainnya",
+      { message: "Keperluan pribadi diajukan sebagai cuti tahunan." },
+    ),
     tanggalMulai: isoDate,
     tanggalSelesai: isoDate,
     alasan: z
