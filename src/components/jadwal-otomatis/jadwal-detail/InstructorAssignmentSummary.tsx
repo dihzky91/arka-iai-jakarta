@@ -5,19 +5,21 @@ import { AlertTriangle, BookOpen } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import type { Assignment, Session } from "./types";
+import type { Assignment, Instructor, Session } from "./types";
 import { toAvailabilityStatus } from "./types";
 
 interface InstructorAssignmentSummaryProps {
   assignments: Assignment[];
   sessions: Session[];
   sessionBlocks: string[];
+  instructors: Instructor[];
 }
 
 export function InstructorAssignmentSummary({
   assignments,
   sessions,
   sessionBlocks,
+  instructors,
 }: InstructorAssignmentSummaryProps) {
   // Group assignments by instructor → materiBlock
   const instructorMap = useMemo(() => {
@@ -32,10 +34,12 @@ export function InstructorAssignmentSummary({
 
     for (const a of assignments) {
       if (!a.materiName) continue;
-      let entry = map.get(a.plannedInstructorId);
+      const id = a.actualInstructorId ?? a.plannedInstructorId;
+      const name = instructors.find((i) => i.id === id)?.name ?? a.plannedInstructorName;
+      let entry = map.get(id);
       if (!entry) {
-        entry = { name: a.plannedInstructorName, totalSessions: 0, blocks: new Map() };
-        map.set(a.plannedInstructorId, entry);
+        entry = { name, totalSessions: 0, blocks: new Map() };
+        map.set(id, entry);
       }
 
       entry.totalSessions += 1;
@@ -54,7 +58,7 @@ export function InstructorAssignmentSummary({
     }
 
     return map;
-  }, [assignments]);
+  }, [assignments, instructors]);
 
   // Find unassigned blocks
   const unassignedBlocks = useMemo(() => {
@@ -178,3 +182,4 @@ export function InstructorAssignmentSummary({
     </Card>
   );
 }
+

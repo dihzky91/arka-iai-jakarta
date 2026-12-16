@@ -125,7 +125,7 @@ export async function listInstructors() {
       .where(inArray(instructorExpertise.instructorId, instructorIds)),
     db
       .select({
-        instructorId: sessionAssignments.plannedInstructorId,
+        instructorId: sql<string>`coalesce(${sessionAssignments.actualInstructorId}, ${sessionAssignments.plannedInstructorId})`,
         scheduledDate: classSessions.scheduledDate,
         kelasId: classSessions.kelasId,
       })
@@ -134,7 +134,7 @@ export async function listInstructors() {
       .innerJoin(kelasPelatihan, eq(classSessions.kelasId, kelasPelatihan.id))
       .where(
         and(
-          inArray(sessionAssignments.plannedInstructorId, instructorIds),
+          inArray(sql<string>`coalesce(${sessionAssignments.actualInstructorId}, ${sessionAssignments.plannedInstructorId})`, instructorIds),
           gte(classSessions.scheduledDate, todayStr),
           eq(kelasPelatihan.status, "active"),
         ),
@@ -420,3 +420,4 @@ export async function deleteInstructor(id: string) {
   revalidatePath(`/jadwal-otomatis/instruktur/${id}`);
   return { ok: true as const, mode: "deleted" as const, referenceCount: 0 };
 }
+
