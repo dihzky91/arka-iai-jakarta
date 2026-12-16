@@ -14,6 +14,8 @@ import {
   instructorExpertise,
   honorariumItems,
 } from "@/server/db/schema";
+import { instructorSlotsOverlap, canSubstituteSession, replacementInstructorId } from "@/lib/jadwal-otomatis/instructor-substitution";
+import { writeAuditLog } from "@/server/lib/audit";
 import { requirePermission } from "@/server/actions/auth";
 import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
 import { recomputeStatusPesertaByKelas } from "./peserta/recompute-status";
@@ -198,27 +200,107 @@ export async function assignInstructorToBlock(
 
 // SUBSTITUTE
 
-export async function substituteInstructor(
-  assignmentId: string,
-  newInstructorId: string,
-  reason: string,
-) {
-  await requirePermission("jadwalPelatihan", "manage");
+const substituteSchema = bulkUnassignSchema.extend({
+  newInstructorId: z.string().min(1),
+  reason: z.string().trim().min(1, "Alasan wajib diisi").max(300),
+});
 
-  await db
-    .update(sessionAssignments)
-    .set({
-      actualInstructorId: newInstructorId,
-      substitutionReason: reason,
-      availabilityStatus: "pending_wa_confirmation",
-      availabilityCheckedAt: null,
-      availabilityNote: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(sessionAssignments.id, assignmentId));
+const effectiveInstructorId = sql<string>`coalesce(${sessionAssignments.actualInstructorId}, ${sessionAssignments.plannedInstructorId})`;
 
-  revalidatePath("/jadwal-otomatis");
-  return { ok: true as const };
+export async function bulkSubstituteInstructors(data: z.infer<typeof substituteSchema>) {
+  const actor = await requirePermission("jadwalPelatihan", "manage");
+  const parsed = substituteSchema.safeParse(data);
+  if (!parsed.success) return { ok: false as const, error: "Pilihan sesi, instruktur, atau alasan tidak valid." };
+  const { newInstructorId, reason } = parsed.data;
+  const ids = [...new Set(parsed.data.assignmentIds)];
+  const result = await db.transaction(async (tx) => {
+    const fail = (error: string) => ({ ok: false as const, error });
+    const [target] = await tx.select().from(instructors)
+      .where(eq(instructors.id, newInstructorId)).for("update");
+    if (!target?.isActive) return fail("Instruktur pengganti tidak aktif atau tidak ditemukan.");
+
+    const rows = await tx.select({
+      assignment: sessionAssignments,
+      session: classSessions,
+      programId: kelasPelatihan.programId,
+      kelasMode: kelasPelatihan.mode,
+    }).from(sessionAssignments)
+      .innerJoin(classSessions, eq(sessionAssignments.sessionId, classSessions.id))
+      .innerJoin(kelasPelatihan, eq(classSessions.kelasId, kelasPelatihan.id))
+      .where(inArray(sessionAssignments.id, ids))
+      .orderBy(asc(sessionAssignments.id)).for("update");
+    if (rows.length !== ids.length) return fail("Sebagian penugasan tidak ditemukan. Muat ulang jadwal.");
+    if (rows.some(({ session }) => !canSubstituteSession(session))) {
+      return fail("Hanya sesi pelatihan terjadwal atau sesi pengganti yang dapat diubah.");
+    }
+    if (rows.some(({ assignment }) =>
+      (assignment.actualInstructorId ?? assignment.plannedInstructorId) === newInstructorId)) {
+      return fail("Instruktur pengganti sudah mengajar salah satu sesi terpilih.");
+    }
+
+    const linked = await tx.select({ id: honorariumItems.assignmentId }).from(honorariumItems)
+      .where(inArray(honorariumItems.assignmentId, ids)).limit(1);
+    if (linked.length) return fail("Penugasan sudah masuk batch honorarium dan tidak dapat diubah.");
+
+    const expertise = await tx.select().from(instructorExpertise)
+      .where(eq(instructorExpertise.instructorId, newInstructorId));
+    if (rows.some(({ session, programId, kelasMode }) =>
+      !expertise.some((e) => e.programId === programId && e.materiBlock === session.materiName) ||
+      ((target.teachingModePreference ?? "both") !== "both" &&
+        target.teachingModePreference !== (kelasMode === "online" ? "online" : "offline")))) {
+      return fail("Instruktur tidak memiliki keahlian materi atau preferensi mode mengajar yang sesuai.");
+    }
+
+    const existing = await tx.select({
+      assignmentId: sessionAssignments.id,
+      scheduledDate: classSessions.scheduledDate,
+      timeSlotStart: classSessions.timeSlotStart,
+      timeSlotEnd: classSessions.timeSlotEnd,
+      status: classSessions.status,
+    }).from(sessionAssignments)
+      .innerJoin(classSessions, eq(sessionAssignments.sessionId, classSessions.id))
+      .where(and(eq(effectiveInstructorId, newInstructorId),
+        inArray(classSessions.scheduledDate, [...new Set(rows.map(({ session }) => session.scheduledDate))])));
+    for (const [index, { session }] of rows.entries()) {
+      if (existing.some((e) => e.status !== "cancelled" && !ids.includes(e.assignmentId) && instructorSlotsOverlap(session, e)) ||
+        rows.slice(index + 1).some((r) => instructorSlotsOverlap(session, r.session))) {
+        return fail(`Jadwal instruktur bentrok pada ${session.scheduledDate} (${session.timeSlotStart}–${session.timeSlotEnd}).`);
+      }
+    }
+
+    // Preserve the original instructor. Selecting the original again restores the assignment.
+    for (const { assignment, session } of rows) {
+      await tx.update(sessionAssignments).set({
+        actualInstructorId: replacementInstructorId(assignment.plannedInstructorId, newInstructorId),
+        substitutionReason: newInstructorId === assignment.plannedInstructorId ? null : reason,
+        availabilityStatus: "pending_wa_confirmation",
+        availabilityCheckedAt: null,
+        availabilityNote: null,
+        updatedAt: new Date(),
+      }).where(eq(sessionAssignments.id, assignment.id));
+      await writeAuditLog({
+        userId: actor.user.id,
+        aksi: "UPDATE",
+        entitasType: "session_assignment",
+        entitasId: assignment.id,
+        detail: { action: "instructor_substitution", kelasId: session.kelasId, sessionId: session.id,
+          plannedInstructorId: assignment.plannedInstructorId,
+          previousInstructorId: assignment.actualInstructorId ?? assignment.plannedInstructorId,
+          newInstructorId, reason },
+      }, tx);
+    }
+    return { ok: true as const, updatedCount: rows.length };
+  });
+  if (result.ok) {
+    revalidatePath("/jadwal-otomatis");
+    revalidatePath("/jadwal-otomatis/[id]", "page");
+    revalidatePath("/keuangan/honorarium");
+  }
+  return result;
+}
+
+export async function substituteInstructor(assignmentId: string, newInstructorId: string, reason: string) {
+  return bulkSubstituteInstructors({ assignmentIds: [assignmentId], newInstructorId, reason });
 }
 
 const availabilityUpdateSchema = z.object({
@@ -447,7 +529,7 @@ export async function getInstructorRecommendationsForBlock(
       ),
     db
       .select({
-        instructorId: sessionAssignments.plannedInstructorId,
+        instructorId: effectiveInstructorId,
         scheduledDate: classSessions.scheduledDate,
         kelasId: classSessions.kelasId,
         kelasName: kelasPelatihan.namaKelas,
@@ -457,21 +539,21 @@ export async function getInstructorRecommendationsForBlock(
       .innerJoin(kelasPelatihan, eq(classSessions.kelasId, kelasPelatihan.id))
       .where(
         and(
-          inArray(sessionAssignments.plannedInstructorId, instructorIds),
+          inArray(effectiveInstructorId, instructorIds),
           gte(classSessions.scheduledDate, todayStr),
           eq(kelasPelatihan.status, "active"),
         ),
       ),
     db
       .select({
-        instructorId: sessionAssignments.plannedInstructorId,
+        instructorId: effectiveInstructorId,
       })
       .from(sessionAssignments)
       .innerJoin(classSessions, eq(sessionAssignments.sessionId, classSessions.id))
       .innerJoin(kelasPelatihan, eq(classSessions.kelasId, kelasPelatihan.id))
       .where(
         and(
-          inArray(sessionAssignments.plannedInstructorId, instructorIds),
+          inArray(effectiveInstructorId, instructorIds),
           eq(kelasPelatihan.programId, parsed.programId),
           eq(classSessions.isExamDay, false),
           eq(classSessions.materiName, parsed.materiBlock),
@@ -602,7 +684,7 @@ export async function getInstructorAllocationSummary(
     .innerJoin(programs, eq(kelasPelatihan.programId, programs.id))
     .where(
       and(
-        eq(sessionAssignments.plannedInstructorId, instructorId),
+        eq(effectiveInstructorId, instructorId),
         gte(classSessions.scheduledDate, todayStr),
         eq(kelasPelatihan.status, "active"),
       ),
@@ -711,7 +793,7 @@ export async function checkInstructorConflict(instructorId: string, tanggal: str
     .innerJoin(kelasPelatihan, eq(classSessions.kelasId, kelasPelatihan.id))
     .where(
       and(
-        eq(sessionAssignments.plannedInstructorId, instructorId),
+        eq(effectiveInstructorId, instructorId),
         eq(classSessions.scheduledDate, tanggal),
       ),
     );
@@ -811,3 +893,4 @@ export async function bulkUnassignInstructors(data: z.infer<typeof bulkUnassignS
     blockedByHonorarium: blockedIds.length > 0,
   };
 }
+

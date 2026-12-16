@@ -201,9 +201,7 @@ export function WhatsAppClassActions({
           assignment.plannedInstructorName
         : assignment.plannedInstructorName;
       const instructorPhone =
-        instructorById.get(instructorId)?.phone ??
-        instructorById.get(assignment.plannedInstructorId)?.phone ??
-        null;
+        instructorById.get(instructorId)?.phone ?? null;
       if (!map.has(instructorId)) {
         map.set(instructorId, {
           id: instructorId,
@@ -599,3 +597,4 @@ export function WhatsAppClassActions({
     </>
   );
 }
+

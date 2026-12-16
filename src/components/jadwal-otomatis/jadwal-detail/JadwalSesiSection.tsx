@@ -3,7 +3,7 @@
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { BookOpen, ChevronDown, Download, FileCheck, FileSpreadsheet, Search, Trash2, Users } from "lucide-react";
+import { BookOpen, ChevronDown, Download, FileCheck, FileSpreadsheet, Search, Trash2, Users, UserRoundPen } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -29,8 +31,10 @@ import {
   updateAssignmentAvailabilityStatus,
   unassignInstructorFromSession,
   bulkUnassignInstructors,
+  bulkSubstituteInstructors,
 } from "@/server/actions/jadwal-otomatis/assignments";
 import { cn } from "@/lib/utils";
+import { canSubstituteSession } from "@/lib/jadwal-otomatis/instructor-substitution";
 import type {
   KelasDetail,
   Session,
@@ -96,6 +100,38 @@ export function JadwalSesiSection({
   const [bulkSessionStatus, setBulkSessionStatus] = useState<"" | BulkSessionStatus>("");
   const [bulkSessionPending, startBulkSession] = useTransition();
   const [searchQuery, setSearchQuery] = useState("");
+  const [substitutionIds, setSubstitutionIds] = useState<string[]>([]);
+  const [replacementId, setReplacementId] = useState("");
+  const [reason, setReason] = useState("");
+  const [substitutionPending, startSubstitution] = useTransition();
+
+  function openSubstitution(ids: string[]) {
+    setReplacementId("");
+    setReason("");
+    setSubstitutionIds(ids);
+  }
+
+  function handleSubstitution() {
+    if (!replacementId || !reason.trim() || substitutionPending) return;
+    startSubstitution(async () => {
+      try {
+        const result = await bulkSubstituteInstructors({
+          assignmentIds: substitutionIds, newInstructorId: replacementId, reason,
+        });
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
+        toast.success(`${result.updatedCount} sesi berhasil diganti instruktur.`);
+        setSelectedAssignments(new Set());
+        setSubstitutionIds([]);
+        router.refresh();
+      } catch {
+        toast.error("Gagal mengganti instruktur. Coba lagi.");
+      }
+    });
+  }
+
 
   const sortedSessions = useMemo(
     () => [...sessions].sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate)),
@@ -509,6 +545,10 @@ export function JadwalSesiSection({
                 </span>
                 {selectedAssignments.size > 0 ? (
                   <div className="flex items-center gap-2">
+                    <Button size="sm" variant="outline" onClick={() => openSubstitution([...selectedAssignments])} disabled={substitutionPending}>
+                      <UserRoundPen className="h-4 w-4 mr-1" />
+                      Ganti Instruktur
+                    </Button>
                     <Select
                       value={bulkAvailabilityStatus}
                       onValueChange={(value) => setBulkAvailabilityStatus(value as AvailabilityStatus)}
@@ -645,7 +685,14 @@ export function JadwalSesiSection({
                       </td>
                       <td className="px-6 py-3">
                         {instructorName ? (
-                          <span className="text-sm">{instructorName}</span>
+                          <div>
+                            <span className="text-sm">{instructorName}</span>
+                            {assignment?.actualInstructorId && (
+                              <div className="text-xs text-muted-foreground" title={assignment.substitutionReason ?? undefined}>
+                                Pengganti · awal: {assignment.plannedInstructorName}
+                              </div>
+                            )}
+                          </div>
                         ) : (
                           <span className="text-xs text-muted-foreground">-</span>
                         )}
@@ -714,6 +761,13 @@ export function JadwalSesiSection({
                       </td>
                       <td className="px-6 py-3">
                         {assignment && canManage ? (
+                          <div className="flex items-center gap-1">
+                          {canSubstituteSession(session) && (
+                            <Button variant="ghost" size="icon-sm" onClick={() => openSubstitution([assignment.assignmentId])}
+                              disabled={substitutionPending} title="Ganti instruktur" aria-label="Ganti instruktur">
+                              <UserRoundPen className="h-4 w-4" />
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="icon-sm"
@@ -723,6 +777,7 @@ export function JadwalSesiSection({
                           >
                             <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
                           </Button>
+                          </div>
                         ) : null}
                       </td>
                     </tr>
@@ -733,6 +788,49 @@ export function JadwalSesiSection({
           </table>
         </div>
       </CardContent>
+      <Dialog open={substitutionIds.length > 0} onOpenChange={(open) => {
+        if (!open && !substitutionPending) setSubstitutionIds([]);
+      }}>
+        <DialogContent showCloseButton={!substitutionPending}>
+          <DialogHeader>
+            <DialogTitle>Ganti Instruktur</DialogTitle>
+            <DialogDescription>
+              {substitutionIds.length} sesi terpilih. Jadwal dan materi tetap sama; status konfirmasi instruktur direset.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-40 overflow-y-auto rounded-lg border p-3 text-sm space-y-2">
+            {assignments.filter((a) => substitutionIds.includes(a.assignmentId)).map((a) => (
+              <div key={a.assignmentId}>
+                Sesi {a.sessionNumber} · {a.scheduledDate} · {a.materiName}
+              </div>
+            ))}
+          </div>
+          <div className="space-y-2">
+            <label className="text-sm font-medium" htmlFor="replacement-instructor">Instruktur pengganti</label>
+            <Select value={replacementId} onValueChange={setReplacementId} disabled={substitutionPending}>
+              <SelectTrigger id="replacement-instructor" className="w-full"><SelectValue placeholder="Pilih instruktur" /></SelectTrigger>
+              <SelectContent>
+                {instructors.filter((i) => i.isActive).map((i) => (
+                  <SelectItem key={i.id} value={i.id}>{i.name}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Pilih instruktur awal untuk memulihkan penugasan. Keahlian dan bentrok jadwal diperiksa saat menyimpan.</p>
+          </div>
+          <div className="space-y-2">
+            <label className="text-sm font-medium" htmlFor="substitution-reason">Alasan penggantian</label>
+            <Textarea id="substitution-reason" value={reason} onChange={(e) => setReason(e.target.value)}
+              maxLength={300} disabled={substitutionPending} placeholder="Tuliskan alasan penggantian" />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" disabled={substitutionPending} onClick={() => setSubstitutionIds([])}>Batal</Button>
+            <Button disabled={substitutionPending || !replacementId || !reason.trim()} onClick={handleSubstitution}>
+              {substitutionPending ? "Menyimpan..." : "Simpan Penggantian"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </Card>
   );
 }
+

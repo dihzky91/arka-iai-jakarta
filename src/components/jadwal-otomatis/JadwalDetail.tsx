@@ -112,6 +112,7 @@ export function JadwalDetail({
       {(mode === "full" || mode === "instruktur") && canManage ? (
         <>
           <InstructorAssignmentSummary
+            instructors={instructors}
             assignments={assignments}
             sessions={sortedSessions}
             sessionBlocks={sessionBlocks}
@@ -140,3 +141,4 @@ export function JadwalDetail({
     </div>
   );
 }
+
