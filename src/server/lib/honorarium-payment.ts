@@ -107,13 +107,13 @@ export async function saveHonorariumPayment(input: PaymentInput) {
       .where(eq(honorariumBatches.id, input.batchId))
       .for("update");
     if (!batch) throw new Error("Batch honorarium tidak ditemukan.");
-    if (
-      (batch.approvedBy === input.actorId ||
-        batch.submittedBy === input.actorId) &&
-      (!input.isSuperAdmin || !input.overrideReason)
-    ) {
+    // Maker-checker dua pihak: pengaju harus berbeda dari pembayar.
+    // Verifikator keuangan boleh membayar jika sudah memiliki izin pay di server action.
+    const isMaker = batch.submittedBy === input.actorId;
+    const overrideReason = input.overrideReason?.trim();
+    if (isMaker && (!input.isSuperAdmin || !overrideReason)) {
       throw new Error(
-        "Maker-checker: pengaju/verifikator tidak boleh mencatat pembayaran batch yang sama. Super admin wajib mengisi alasan override.",
+        "Maker-checker: pengaju tidak boleh mencatat pembayaran batch yang dia ajukan sendiri. Super admin wajib mengisi alasan override.",
       );
     }
 
@@ -233,7 +233,7 @@ export async function saveHonorariumPayment(input: PaymentInput) {
       paymentId,
       paymentReference: input.paymentReference,
       paidDate,
-      makerCheckerOverrideReason: input.overrideReason ?? null,
+      makerCheckerOverrideReason: isMaker ? overrideReason ?? null : null,
     };
     await tx.insert(honorariumAuditLogs).values({
       id: nanoid(),
