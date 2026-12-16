@@ -533,12 +533,21 @@ export function CutiManager({
 
   const fetchMeta = useCallback(() => {
     const tahun = new Date().getFullYear();
-    getSaldoCuti(currentUserId, tahun)
-      .then(setSaldo)
-      .catch(() => {});
     getCutiSummaryCounts()
-      .then(setSummary)
-      .catch(() => {});
+      .then((result) => {
+        setSummary(result);
+        if (!result.canCreate) {
+          setSaldo(null);
+          return;
+        }
+        return getSaldoCuti(currentUserId, tahun)
+          .then(setSaldo)
+          .catch(() => setSaldo(null));
+      })
+      .catch(() => {
+        setSummary(null);
+        setSaldo(null);
+      });
   }, [currentUserId]);
 
   useEffect(() => {
@@ -552,7 +561,7 @@ export function CutiManager({
   return (
     <div className="space-y-4">
       {/* Saldo Widget */}
-      {saldo && (saldo.tahunan || saldo.kompensasi) && (
+      {summary?.canCreate && saldo && (saldo.tahunan || saldo.kompensasi) && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {saldo.tahunan && (
             <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
@@ -649,7 +658,7 @@ export function CutiManager({
       )}
 
       <Tabs
-        value={activeTab}
+        value={activeTab === "ajukan" && !summary?.canCreate ? "mine" : activeTab}
         onValueChange={(v) => setActiveTab(v as ActiveTab)}
         className="space-y-4"
       >
@@ -699,7 +708,7 @@ export function CutiManager({
               </TabsTrigger>
             )}
 
-            {(summary === null || summary.canCreate) && (
+            {summary?.canCreate && (
               <TabsTrigger value="ajukan">
                 <Plus className="mr-1.5 h-4 w-4" />
                 Ajukan Cuti
@@ -751,15 +760,17 @@ export function CutiManager({
           </TabsContent>
         )}
 
-        <TabsContent value="ajukan">
-          <CutiForm
-            currentUserId={currentUserId}
-            onSuccess={() => {
-              triggerRefresh();
-              setActiveTab("mine");
-            }}
-          />
-        </TabsContent>
+        {summary?.canCreate && (
+          <TabsContent value="ajukan">
+            <CutiForm
+              currentUserId={currentUserId}
+              onSuccess={() => {
+                triggerRefresh();
+                setActiveTab("mine");
+              }}
+            />
+          </TabsContent>
+        )}
       </Tabs>
       {linkError && <p role="alert" className="text-sm text-muted-foreground">Pengajuan tidak ditemukan atau Anda tidak memiliki akses.</p>}
       <CutiDetailDialog row={linkedRow} open={Boolean(linkedRow)}

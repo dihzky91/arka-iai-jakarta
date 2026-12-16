@@ -3,7 +3,10 @@
 ## Decisions PO (2026-12-16)
 - New personal leave uses annual balance. Block legacy `lainnya` submissions; retain records, never debit retroactively without separate review.
 - Sick report belongs in attendance, one manager verification, no GPS or annual debit. Report first, upload later to same request; one day optional, >=2 consecutive days documentation per office policy, three working days after return, retroactive maximum 30 days. Missing evidence flagged for review, never auto-alpha/debit.
-- Respect effective weekday/weekend schedule for actual affected work dates. Preserve historical requests and approved attendance; handle conflicts and year boundaries explicitly.
+- Respect effective weekday/weekend schedule for actual affected work dates, not leave entitlement. Preserve historical requests and approved attendance; handle conflicts and year boundaries explicitly.
+- PO approved simple RBAC eligibility: reuse effective `cuti:create` to control new leave requests for eligible employees, independent of weekday/weekend. Operational weekday and weekend staff without leave entitlement must not receive this permission; use existing per-user `revoke` when inherited from a role (legacy staff default includes it). No new employment-status column, role or eligibility table for this feature. Actual eligibility is determined by PO/HR per employee; don't infer it from work days or automatically deny employment rights by contract label.
+- Preserve `cuti:view` and record-level CC scope separately from creation. Hide create form and personal quota widgets for users without `cuti:create`; backend creation, form options, and upload must enforce create. Preserve historical records and authorized balance administration.
+- Separate proposed `sakit:report` and `izin:report` permissions from leave creation; all eligible active employees (including operational/weekend) may report their own absence. Implement in LM-03 with existing RBAC and manager verification; no annual deduction. No new permission grants or production account changes at this checkpoint.
 - One progressive ARKA Digital Seal per document, static PDF below signatory cards, dynamic layout before notes; no certified-signature representation. Animate only after successful persisted approval; respect reduced motion.
 - CC read-only per assigned document, direct notification navigation, no private attachment access or approval elevation.
 
@@ -13,9 +16,15 @@
 - Label annual deduction explicitly in PDF and preview.
 - Added regression tests for CC predicate/attachment separation and new request category.
 
+## LM-01a — RBAC eligibility hardening (draft)
+- Existing `createPengajuanCuti` and `uploadLampiranCuti` require `cuti:create`; form options now also require it, in addition to view.
+- Hide submission tab and form until effective permission is confirmed, including direct `?tab=ajukan`; avoid personal balance query/widget when create denied. Keep history, CC, approval and administration independent.
+- Audit finding: `generateSaldoTahunan` and `syncSaldoKaryawanBaru` currently initialize every active account regardless of permission. LM-02 must scope both to eligible users using the same effective RBAC resolver (including role union, per-user overrides and admin behavior). Do not retrospectively delete/zero balances or reassign roles. Review cuti bersama adjustments and historical balances separately. No quota generation for ineligible accounts in new rollout.
+- Acceptance cases: eligible weekday/weekend, ineligible weekday/weekend, inherited staff permission with explicit revoke, re-grant after role change, direct form URL and server call, CC-only and approver-only access, admin access, existing history. Full tests pending.
+
 ## Remaining, not implemented/verified
-- LM-02 effective-workday calculation incl. holiday/override, balance reservation and stored dates, transactional approval/cancellation, migration strategy and old rows.
-- LM-03 dedicated sick entry in attendance, fixed eligible manager review including manager self-report escalation, deferred attachment, extension/reverification and private evidence access, reporting and pending status.
+- LM-02 quota eligibility for generate/sync plus effective-workday calculation incl. holiday/override, balance reservation and stored dates, transactional approval/cancellation, migration strategy and old rows.
+- LM-03 separate sick/permission-to-be-absent RBAC and dedicated sick entry in attendance, fixed eligible manager review including manager self-report escalation, deferred attachment, extension/reverification and private evidence access, reporting and pending status.
 - LM-04 reusable animated seal and print layout (overflow, long reasons, 1/2 approval steps), PDF verification.
 - LM-05 review all role/record visibility cases, deep links incl. pagination/old notifications, test fixtures, typecheck, lint, build, mobile/desktop and isolated staging smoke tests.
 - Configure Executive Director approver only after activation and explicit environment-specific production approval.

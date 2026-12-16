@@ -287,6 +287,7 @@ async function removeSyncedCutiAbsensi(tx: DBTransaction, userId: string, cutiId
 
 export async function getCutiFormOptions(tahunInput?: number): Promise<CutiFormOptions> {
   const session = await requirePermission("cuti", "view");
+  await requirePermission("cuti", "create");
   const tahun = tahunInput ?? new Date().getFullYear();
 
   const [config, approvers, colleagueRows, cutiBersamaDates, saldo] =
