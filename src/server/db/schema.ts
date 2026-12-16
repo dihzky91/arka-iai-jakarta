@@ -4836,8 +4836,9 @@ export const weekendBriefings = pgTable(
     id: text("id")
       .primaryKey()
       .$defaultFn(() => crypto.randomUUID()),
-    weekendStartDate: date("weekend_start_date").notNull(), // Sabtu (YYYY-MM-DD)
-    weekendEndDate: date("weekend_end_date").notNull(), // Minggu (YYYY-MM-DD)
+    periodType: varchar("period_type", { length: 10 }).default("weekend").notNull(),
+    weekendStartDate: date("weekend_start_date").notNull(), // Awal periode (Senin / Sabtu)
+    weekendEndDate: date("weekend_end_date").notNull(), // Akhir periode (Jumat / Minggu)
     title: varchar("title", { length: 200 }).notNull(),
     summaryNote: text("summary_note"),
     picUserId: text("pic_user_id").references(() => users.id, { onDelete: "set null" }),
@@ -4848,7 +4849,11 @@ export const weekendBriefings = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (t) => [uniqueIndex("uniq_weekend_briefing_start_date").on(t.weekendStartDate)],
+  (t) => [
+    uniqueIndex("uniq_weekend_briefing_start_date").on(t.weekendStartDate),
+    index("idx_logbook_period_start").on(t.periodType, t.weekendStartDate),
+    check("course_logbook_period_type_check", sql`${t.periodType} IN ('weekdays', 'weekend')`),
+  ],
 );
 
 export const weekendBriefingComments = pgTable(
