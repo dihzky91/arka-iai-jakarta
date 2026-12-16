@@ -8,6 +8,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { HonorariumBatchDetail } from "@/server/actions/jadwal-otomatis/honorarium";
+import { formatHonorariumClassReference } from "@/lib/honorarium-class-reference";
 import { formatTanggalPendek } from "@/lib/utils";
 
 function formatCurrency(value: number) {
@@ -30,7 +31,7 @@ export function BatchSessionItems({
             <TableHeader>
               <TableRow>
                 <TableHead>Tanggal</TableHead>
-                <TableHead>Program</TableHead>
+                <TableHead>Kelas Pelatihan</TableHead>
                 <TableHead>Instruktur</TableHead>
                 <TableHead>Sumber</TableHead>
                 <TableHead className="text-right">Nominal</TableHead>
@@ -42,7 +43,7 @@ export function BatchSessionItems({
                   <TableCell className="text-muted-foreground">
                     {formatTanggalPendek(item.scheduledDate)}
                   </TableCell>
-                  <TableCell>{item.programName}</TableCell>
+                  <TableCell className="min-w-44 whitespace-normal break-words">{formatHonorariumClassReference(item)}</TableCell>
                   <TableCell>{item.paidInstructorName}</TableCell>
                   <TableCell className="text-muted-foreground">
                     {item.source}

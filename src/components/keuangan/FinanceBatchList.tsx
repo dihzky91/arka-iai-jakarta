@@ -310,6 +310,7 @@ export function FinanceBatchList({
           head: [
             [
               "Dokumen",
+              "Kelas Pelatihan",
               "Periode",
               "Status",
               "Sesi",
@@ -322,6 +323,7 @@ export function FinanceBatchList({
           ],
           body: recap.rows.map((row) => [
             row.documentNumber,
+            row.classReferences.join("\n"),
             `${row.periodStart} s.d. ${row.periodEnd}`,
             row.statusLabel,
             String(row.itemCount),
@@ -386,6 +388,7 @@ export function FinanceBatchList({
       cell: ({ row }) => (
         <div className="min-w-[12rem]">
           <p className="font-medium">{row.original.documentNumber}</p>
+          <ClassReferences references={row.original.classReferences} />
           <p className="text-xs text-muted-foreground">
             {formatTanggalPendek(row.original.periodStart)} s.d.{" "}
             {formatTanggalPendek(row.original.periodEnd)}
@@ -622,6 +625,7 @@ export function FinanceBatchList({
                             {formatTanggalPendek(b.periodStart)} s.d.{" "}
                             {formatTanggalPendek(b.periodEnd)}
                           </p>
+                          <ClassReferences references={b.classReferences} />
                         </div>
                         <MobileStatusBadge tone={mobileFinanceTones[b.status]}>{statusLabel(b.status)}</MobileStatusBadge>
                       </div>
@@ -837,6 +841,7 @@ function FinanceKanban({ batches }: { batches: HonorariumBatchRow[] }) {
                       {formatTanggalPendek(batch.periodStart)} s.d.{" "}
                       {formatTanggalPendek(batch.periodEnd)}
                     </p>
+                    <ClassReferences references={batch.classReferences} />
                     <p className="mt-2 font-medium">
                       {formatCurrency(batch.netAmount)}
                     </p>
@@ -855,4 +860,10 @@ function FinanceKanban({ batches }: { batches: HonorariumBatchRow[] }) {
       })}
     </div>
   );
+}
+
+function ClassReferences({ references }: { references: string[] }) {
+  return references.map((reference, index) => (
+    <p key={index} className="mt-1 max-w-xs whitespace-normal break-words text-xs text-muted-foreground">{reference}</p>
+  ));
 }

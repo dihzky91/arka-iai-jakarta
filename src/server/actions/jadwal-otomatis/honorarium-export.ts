@@ -23,6 +23,7 @@ import { listHonorariumDeductions } from "./honorarium-deductions";
 export type FinanceHonorariumRecapRow = {
   batchId: string;
   documentNumber: string;
+  classReferences: string[];
   periodStart: string;
   periodEnd: string;
   status: string;
@@ -282,6 +283,7 @@ export async function getFinanceHonorariumRecap(
     return {
       batchId: batch.id,
       documentNumber: batch.documentNumber,
+      classReferences: batch.classReferences,
       periodStart: batch.periodStart,
       periodEnd: batch.periodEnd,
       status: batch.status,
@@ -378,6 +380,7 @@ export async function exportFinanceHonorariumRecapExcel(
     const detailRows = recap.rows.map((row, index) => ({
       "No.": index + 1,
       Dokumen: row.documentNumber,
+      "Kelas Pelatihan": row.classReferences.join("; "),
       "Periode Mulai": row.periodStart,
       "Periode Akhir": row.periodEnd,
       Status: row.statusLabel,
@@ -479,7 +482,7 @@ export async function exportHonorariumBatchExcel(
       ],
       [""],
       ["RINCIAN PER INSTRUKTUR"],
-      ["Instruktur", "Total Sesi", "Gross", "Deductions", "Net"],
+      ["Instruktur", "Total Sesi", "Gross", "Deductions", "Net", "Kelas Pelatihan"],
       ...detail.recaps.map((r) => [
         r.instructorName,
         r.totalSessions,
@@ -488,12 +491,13 @@ export async function exportHonorariumBatchExcel(
           .filter((d) => d.instructorId === r.instructorId)
           .reduce((s, d) => s + d.amount, 0),
         r.netAmount,
+        r.classReferences.join("; "),
       ]),
       [""],
       ["Diekspor pada", new Date().toLocaleString("id-ID", { timeZone: APP_TIME_ZONE })],
     ];
     const summarySheet = XLSX.utils.aoa_to_sheet(summaryRows);
-    summarySheet["!cols"] = [{ wch: 25 }, { wch: 20 }, { wch: 20 }, { wch: 15 }, { wch: 20 }];
+    summarySheet["!cols"] = [{ wch: 25 }, { wch: 20 }, { wch: 20 }, { wch: 15 }, { wch: 20 }, { wch: 60 }];
     XLSX.utils.book_append_sheet(wb, summarySheet, "Ringkasan");
 
     // Sheet 2: Detail Potongan
@@ -521,6 +525,9 @@ export async function exportHonorariumBatchExcel(
       "No.": i + 1,
       Tanggal: item.scheduledDate,
       Program: item.programName,
+      Kelas: item.namaKelas,
+      Angkatan: item.angkatan ?? "",
+      "Tipe Kelas": item.classTypeName,
       Instruktur: item.paidInstructorName,
       Sumber: item.source === "actual" ? "Substitusi" : "Planned",
       Materi: item.materiBlock,

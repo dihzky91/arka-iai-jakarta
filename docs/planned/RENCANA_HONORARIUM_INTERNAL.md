@@ -411,3 +411,12 @@ Tujuan:
 4. Commit dan push seluruh perubahan.
 
 
+
+## Checkpoint 16 Desember 2026 — HON-CLASS-01
+
+- Keputusan PO: identitas kelas (nama master, angkatan, tipe kelas) menjadi rujukan transfer, termasuk pada pengajuan lama.
+- Detail sesi dan rekap instruktur memakai FK kelas dari item honorarium, bukan jadwal/instruktur saat ini. Antrian pembayaran menampilkan ringkasan kelas untuk batch pada halaman aktif (tabel, mobile, kanban).
+- PDF, Excel detail batch, rekap batch keuangan PDF/Excel, dan CSV instruksi transfer membawa informasi kelas. CSV mempertahankan kolom lama dan menambah kolom kelas di akhir.
+- Tidak ada migrasi, perubahan RBAC, perubahan nominal/potongan, atau perubahan workflow. Label menggunakan master kelas terkini (bukan snapshot historis); angkatan kosong tidak diada-adakan.
+- Verifikasi: TypeScript, lint file terkait, test unit format/deduplikasi dan test read model berbasis Drizzle proxy. Full test baseline mempunyai 7 kegagalan pada dua file test absensi (mock lama); tidak termasuk scope tugas ini.
+- Uji browser production dan DB production tidak dilakukan; tidak ada operasi mutasi database.

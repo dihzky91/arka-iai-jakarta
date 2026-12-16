@@ -46,6 +46,9 @@ export function BatchInstructorRecap({
                 <TableRow key={row.instructorId}>
                   <TableCell className="font-medium">
                     {row.instructorName}
+                    {row.classReferences.map((reference, index) => (
+                      <p key={index} className="mt-1 max-w-xs whitespace-normal break-words text-xs font-normal text-muted-foreground">{reference}</p>
+                    ))}
                   </TableCell>
                   <TableCell className="text-right text-muted-foreground">
                     {row.totalSessions}

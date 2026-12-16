@@ -23,6 +23,7 @@ import {
   type DeductionRow,
   type HonorariumPaymentProofRow,
 } from "@/server/actions/jadwal-otomatis/honorarium";
+import { formatHonorariumClassReference } from "@/lib/honorarium-class-reference";
 import { formatTanggalWaktuJakarta, getTodayIsoInJakarta } from "@/lib/utils";
 import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 import { PelatihanBatchHeader } from "./batch-detail/PelatihanBatchHeader";
@@ -449,7 +450,7 @@ export function HonorariumBatchDetail({ initialData, initialDeductions, initialP
           head: [["No", "Instruktur", "Jumlah Sesi", "Gross", "Potongan", "Net"]],
           body: deductionSummary.map((r, idx) => [
             String(idx + 1),
-            r.instructorName,
+            [r.instructorName, ...r.classReferences].join("\n"),
             String(r.totalSessions),
             formatCurrency(r.grossAmount),
             r.totalDeduction > 0 ? `(${formatCurrency(r.totalDeduction)})` : "-",
@@ -526,14 +527,16 @@ export function HonorariumBatchDetail({ initialData, initialDeductions, initialP
         // Group items by instructor for better readability
         const byInstructor = new Map<string, typeof items>();
         for (const item of items) {
-          const list = byInstructor.get(item.paidInstructorName) ?? [];
+          const list = byInstructor.get(item.paidInstructorId) ?? [];
           list.push(item);
-          byInstructor.set(item.paidInstructorName, list);
+          byInstructor.set(item.paidInstructorId, list);
         }
 
         let detailY = 18;
 
-        for (const [instructorName, instrItems] of byInstructor) {
+        for (const instrItems of byInstructor.values()) {
+          const instructorName = instrItems[0]?.paidInstructorName;
+          if (instructorName === undefined) continue;
           const instrTotal = instrItems.reduce((s, it) => s + (typeof it.amount === "number" ? it.amount : Number(it.amount)), 0);
 
           // Check if we need a new page (leave room for header + at least 2 rows)
@@ -565,11 +568,11 @@ export function HonorariumBatchDetail({ initialData, initialDeductions, initialP
 
           autoTable(doc, {
             startY: detailY,
-            head: [["No", "Tanggal", "Program", "Materi", "Level", "Sumber", "Rate/Sesi", "Amount"]],
+            head: [["No", "Tanggal", "Kelas Pelatihan", "Materi", "Level", "Sumber", "Rate/Sesi", "Amount"]],
             body: instrItems.map((item, idx) => [
               String(idx + 1),
               item.scheduledDate,
-              item.programName,
+              formatHonorariumClassReference(item),
               item.materiBlock,
               item.expertiseLevelSnapshot ?? "-",
               item.source === "actual" ? "Substitusi" : "Planned",
@@ -585,8 +588,8 @@ export function HonorariumBatchDetail({ initialData, initialDeductions, initialP
             columnStyles: {
               0: { cellWidth: 10, halign: "center" },
               1: { cellWidth: 22 },
-              2: { cellWidth: 30 },
-              3: { cellWidth: 55 },
+              2: { cellWidth: 55 },
+              3: { cellWidth: 30 },
               4: { cellWidth: 18, halign: "center" },
               5: { cellWidth: 20, halign: "center" },
               6: { cellWidth: 26, halign: "right" },

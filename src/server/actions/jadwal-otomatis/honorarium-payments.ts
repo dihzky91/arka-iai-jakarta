@@ -9,6 +9,7 @@ import {
   requirePermission,
 } from "@/server/actions/auth";
 import { db } from "@/server/db";
+import { groupHonorariumClassReferences } from "@/lib/honorarium-class-reference";
 import {
   honorariumDeductions,
   honorariumItems,
@@ -16,6 +17,9 @@ import {
   honorariumPayments,
   instructorBankAccounts,
   instructors,
+  kelasPelatihan,
+  classTypes,
+  programs,
   users,
 } from "@/server/db/schema";
 import { saveHonorariumPayment } from "@/server/lib/honorarium-payment";
@@ -135,14 +139,31 @@ export async function exportHonorariumTransferInstructions(batchId: string) {
     )
     .orderBy(asc(honorariumItems.paidInstructorName));
 
-  const deductionRows = await db
-    .select({
-      instructorId: honorariumDeductions.instructorId,
-      total: sql<string>`COALESCE(SUM(${honorariumDeductions.amount}), 0)::text`,
-    })
-    .from(honorariumDeductions)
-    .where(eq(honorariumDeductions.batchId, batchId))
-    .groupBy(honorariumDeductions.instructorId);
+  const [deductionRows, classRows] = await Promise.all([
+    db
+      .select({
+        instructorId: honorariumDeductions.instructorId,
+        total: sql<string>`COALESCE(SUM(${honorariumDeductions.amount}), 0)::text`,
+      })
+      .from(honorariumDeductions)
+      .where(eq(honorariumDeductions.batchId, batchId))
+      .groupBy(honorariumDeductions.instructorId),
+    db
+      .selectDistinct({
+        instructorId: honorariumItems.paidInstructorId,
+        kelasId: honorariumItems.kelasId,
+        programName: programs.name,
+        namaKelas: kelasPelatihan.namaKelas,
+        angkatan: kelasPelatihan.angkatan,
+        classTypeName: classTypes.name,
+      })
+      .from(honorariumItems)
+      .innerJoin(programs, eq(honorariumItems.programId, programs.id))
+      .innerJoin(kelasPelatihan, eq(honorariumItems.kelasId, kelasPelatihan.id))
+      .innerJoin(classTypes, eq(kelasPelatihan.classTypeId, classTypes.id))
+      .where(eq(honorariumItems.batchId, batchId)),
+  ]);
+  const classesByInstructor = groupHonorariumClassReferences(classRows, (row) => row.instructorId);
   const deductionByInstructor = new Map(
     deductionRows.map((row) => [row.instructorId, toNumber(row.total)]),
   );
@@ -162,6 +183,7 @@ export async function exportHonorariumTransferInstructions(batchId: string) {
     "Gross",
     "Potongan",
     "Net",
+    "Kelas Pelatihan",
   ];
   const lines = [header.map(escape).join(",")];
   for (const row of rows) {
@@ -176,6 +198,7 @@ export async function exportHonorariumTransferInstructions(batchId: string) {
         gross.toFixed(2),
         deduction.toFixed(2),
         Math.max(0, gross - deduction).toFixed(2),
+        (classesByInstructor.get(row.instructorId) ?? []).join("; ").replace(/^[=+\-@\t\r\n]/, (prefix) => "'" + prefix),
       ]
         .map(escape)
         .join(","),
