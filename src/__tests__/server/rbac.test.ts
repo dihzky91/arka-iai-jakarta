@@ -294,9 +294,9 @@ describe("Course logbook access", () => {
     vi.clearAllMocks();
     mockSelectWhereQueue.mockReturnValue([]);
   });
-  function setup(caps: string[], overrides: { capability: string; effect: string }[] = []) {
+  function setup(caps: string[], overrides: { capability: string; effect: string }[] = [], role = "staff", isSuperAdmin = false) {
     mockGetSession.mockResolvedValueOnce({ user: { id: "logbook-user", isActive: true } });
-    mockSelectLimit.mockResolvedValueOnce([{ role: "staff", roleId: 12, isSuperAdmin: false, isActive: true }]);
+    mockSelectLimit.mockResolvedValueOnce([{ role, roleId: 12, isSuperAdmin, isActive: true }]);
     mockSelectWhereQueue.mockReturnValueOnce([]).mockReturnValueOnce([]).mockReturnValueOnce(caps.map(capability => ({ capability }))).mockReturnValueOnce(overrides);
   }
   it("allows a read-only role to view but not mutate", async () => {
@@ -312,6 +312,20 @@ describe("Course logbook access", () => {
     expect(await getCourseLogbookAccess()).toMatchObject({ canWrite: true, canManage: false });
     setup(["course_logbook:view", "course_logbook:manage"]);
     expect(await getCourseLogbookAccess()).toMatchObject({ canWrite: true, canManage: true });
+  });
+  it("does not grant ordinary legacy admins write or manage without explicit logbook capabilities", async () => {
+    setup(["course_logbook:view", "jadwal_ujian:manage"], [], "admin");
+    expect(await getCourseLogbookAccess()).toMatchObject({ canWrite: false, canManage: false });
+  });
+  it("retains full access for the super admin", async () => {
+    setup([], [], "admin", true);
+    expect(await getCourseLogbookAccess()).toMatchObject({ canWrite: true, canManage: true });
+  });
+  it("does not provide logbook write or manage via generic legacy-role fallback", () => {
+    for (const caps of Object.values(DEFAULT_ROLE_CAPABILITIES)) {
+      expect(caps).not.toContain("course_logbook:write");
+      expect(caps).not.toContain("course_logbook:manage");
+    }
   });
   it("honors explicit view revocation", async () => {
     setup(["course_logbook:view", "course_logbook:manage"], [{ capability: "course_logbook:view", effect: "revoke" }]);

@@ -532,8 +532,6 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<
     "jadwal_ujian:manage",
     "jadwal_ujian:export",
     "course_logbook:view",
-    "course_logbook:write",
-    "course_logbook:manage",
     "honorarium:view",
     "honorarium:submit",
     "honorarium:rate_manage",
