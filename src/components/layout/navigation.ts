@@ -419,12 +419,12 @@ export const navigationSections: NavigationSection[] = [
       },
       {
         href: "/jadwal-ujian/catatan-weekend",
-        label: "Catatan Weekend",
+        label: "Logbook Kursus",
         icon: BookOpen,
         active: true,
         group: "Operasional",
-        allowedRoles: ["admin", "staff"],
-        requiredCapability: "jadwal_ujian:view",
+        allowedRoles: ["admin", "staff", "pejabat", "viewer"],
+        requiredCapability: "course_logbook:view",
       },
       {
         href: "/jadwal-ujian/tukar-jadwal",

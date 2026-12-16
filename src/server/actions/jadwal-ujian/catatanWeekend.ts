@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, desc, eq, gte, isNotNull, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, lt, lte, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -18,7 +18,8 @@ import {
   weekendBriefings,
   weekendLogbookEntries,
 } from "@/server/db/schema";
-import { getCurrentUserAccess, requirePermission } from "@/server/actions/auth";
+import { getCourseLogbookAccess } from "@/server/actions/auth";
+import { isIsoDate, logbookDateInPeriod, resolveLogbookPeriod, logbookPage, type LogbookPeriod } from "@/lib/jadwal-ujian/logbook-period";
 import {
   buildNotificationEventKey,
   emitNotification,
@@ -132,6 +133,14 @@ export type WeekendStaffOption = {
 };
 
 export type WeekendBriefingWorkspace = {
+  periodType: LogbookPeriod;
+  defaultEventDate: string;
+  canWrite: boolean;
+  carryPage: number;
+  archivePage: number;
+  hasMoreCarry: boolean;
+  hasMoreArchive: boolean;
+  carriedFollowups: Array<{ id: string; sourceDate: string; eventDate: string; deskripsi: string; kelasNama: string | null; createdByName: string | null }>;
   weekendStartDate: string;
   weekendEndDate: string;
   briefing: {
@@ -158,39 +167,12 @@ export type WeekendBriefingWorkspace = {
 
 // ─── DATE HELPERS (ASIA/JAKARTA) ─────────────────────────────────────────────
 
-function formatIsoDateUtc(date: Date): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  const d = String(date.getUTCDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function addDaysIso(isoDate: string, days: number): string {
-  const [y, m, d] = isoDate.split("-").map(Number);
-  const dt = new Date(Date.UTC(y!, m! - 1, d! + days));
-  return formatIsoDateUtc(dt);
-}
-
-function getTodayJakartaIso(): string {
-  const now = new Date();
-  const jakarta = new Date(now.getTime() + 7 * 60 * 60 * 1000);
-  return formatIsoDateUtc(jakarta);
-}
-
-/**
- * Normalize any YYYY-MM-DD date to its Saturday–Sunday weekend pair.
- * Mon..Sat -> upcoming/same Saturday; Sun -> yesterday's Saturday.
- */
-function normalizeToWeekendPair(inputIso?: string): { saturday: string; sunday: string } {
-  const baseIso =
-    inputIso && /^\d{4}-\d{2}-\d{2}$/.test(inputIso) ? inputIso : getTodayJakartaIso();
-  const [y, m, d] = baseIso.split("-").map(Number);
-  const dt = new Date(Date.UTC(y!, m! - 1, d!));
-  const dow = dt.getUTCDay(); // 0=Sun, 6=Sat
-  const offsetToSaturday = dow === 0 ? -1 : 6 - dow;
-  const saturday = addDaysIso(baseIso, offsetToSaturday);
-  const sunday = addDaysIso(saturday, 1);
-  return { saturday, sunday };
+const dateSchema = z.string().refine(isIsoDate, "Tanggal tidak valid.");
+const periodTypeSchema = z.enum(["weekdays", "weekend"]).default("weekend");
+async function requireLogbookWrite(manage = false) {
+  const access = await getCourseLogbookAccess();
+  if (manage ? !access.canManage : !access.canWrite) throw new Error("Forbidden");
+  return access;
 }
 
 const BULAN_ID = [
@@ -208,43 +190,46 @@ const BULAN_ID = [
   "Desember",
 ];
 
-function buildDefaultWeekendTitle(saturday: string, sunday: string): string {
+function buildDefaultWeekendTitle(saturday: string, sunday: string, periodType: LogbookPeriod): string {
+  const label = periodType === "weekdays" ? "Catatan Kursus Weekdays" : "Catatan Admin Weekend";
   const [sy, sm, sd] = saturday.split("-").map(Number);
   const [ey, em, ed] = sunday.split("-").map(Number);
   const sDay = String(sd).padStart(2, "0");
   const eDay = String(ed).padStart(2, "0");
   if (sy === ey && sm === em) {
-    return `Catatan Admin Weekend (${sDay} & ${eDay} ${BULAN_ID[(sm ?? 1) - 1]} ${sy})`;
+    return `${label} (${sDay} & ${eDay} ${BULAN_ID[(sm ?? 1) - 1]} ${sy})`;
   }
-  return `Catatan Admin Weekend (${sDay} ${BULAN_ID[(sm ?? 1) - 1]} & ${eDay} ${BULAN_ID[(em ?? 1) - 1]} ${ey})`;
+  return `${label} (${sDay} ${BULAN_ID[(sm ?? 1) - 1]} & ${eDay} ${BULAN_ID[(em ?? 1) - 1]} ${ey})`;
 }
 
 async function ensureBriefingExists(
   saturday: string,
   sunday: string,
   userId: string,
+  periodType: LogbookPeriod,
   customTitle?: string,
 ) {
   const [existing] = await db
     .select()
     .from(weekendBriefings)
-    .where(eq(weekendBriefings.weekendStartDate, saturday))
+    .where(and(eq(weekendBriefings.weekendStartDate, saturday), eq(weekendBriefings.periodType, periodType)))
     .limit(1);
 
   if (existing) return existing;
 
   // Inherit default PIC from the most recent weekend briefing that had a PIC assigned
-  const [latestWithPic] = await db
+  const [latestWithPic] = periodType === "weekend" ? await db
     .select({ picUserId: weekendBriefings.picUserId })
     .from(weekendBriefings)
-    .where(isNotNull(weekendBriefings.picUserId))
+    .where(and(eq(weekendBriefings.periodType, "weekend"), lt(weekendBriefings.weekendStartDate, saturday), isNotNull(weekendBriefings.picUserId)))
     .orderBy(desc(weekendBriefings.weekendStartDate))
-    .limit(1);
+    .limit(1) : [];
 
-  const title = customTitle?.trim() || buildDefaultWeekendTitle(saturday, sunday);
+  const title = customTitle?.trim() || buildDefaultWeekendTitle(saturday, sunday, periodType);
   const [created] = await db
     .insert(weekendBriefings)
     .values({
+      periodType,
       weekendStartDate: saturday,
       weekendEndDate: sunday,
       title,
@@ -252,9 +237,14 @@ async function ensureBriefingExists(
       createdBy: userId,
       updatedBy: userId,
     })
+    .onConflictDoNothing({ target: weekendBriefings.weekendStartDate })
     .returning();
 
-  if (!created) throw new Error("Gagal membuat entri catatan weekend.");
+  if (!created) {
+    const [concurrent] = await db.select().from(weekendBriefings).where(and(eq(weekendBriefings.weekendStartDate, saturday), eq(weekendBriefings.periodType, periodType))).limit(1);
+    if (!concurrent) throw new Error("Gagal membuat periode logbook.");
+    return concurrent;
+  }
 
   await writeAuditLog({
     userId,
@@ -271,16 +261,16 @@ async function ensureBriefingExists(
 
 export async function getWeekendBriefingWorkspace(
   weekendDateParam?: string,
+  requestedPeriod: LogbookPeriod = "weekend",
+  requestedCarryPage = 1,
+  requestedArchivePage = 1,
 ): Promise<WeekendBriefingWorkspace> {
-  const session = await requirePermission("jadwalUjian", "view");
-  const access = await getCurrentUserAccess();
-  const { saturday, sunday } = normalizeToWeekendPair(weekendDateParam);
-  const defaultTitle = buildDefaultWeekendTitle(saturday, sunday);
-
-  const canManage = Boolean(
-    access?.isSuperAdmin ||
-      access?.capabilities.includes("jadwal_ujian:manage"),
-  );
+  const { session, canWrite, canManage } = await getCourseLogbookAccess();
+  const periodType = periodTypeSchema.parse(requestedPeriod);
+  const { start: saturday, end: sunday, defaultDate } = resolveLogbookPeriod(weekendDateParam, periodType);
+  const defaultTitle = buildDefaultWeekendTitle(saturday, sunday, periodType);
+  const carryPage = logbookPage(String(requestedCarryPage));
+  const archivePage = logbookPage(String(requestedArchivePage));
 
   const [
     briefingRows,
@@ -289,6 +279,7 @@ export async function getWeekendBriefingWorkspace(
     examSessions,
     recentBriefingsRaw,
     staffRows,
+    carryRows,
   ] = await Promise.all([
     db
       .select({
@@ -301,15 +292,15 @@ export async function getWeekendBriefingWorkspace(
       })
       .from(weekendBriefings)
       .leftJoin(users, eq(weekendBriefings.createdBy, users.id))
-      .where(eq(weekendBriefings.weekendStartDate, saturday))
+      .where(and(eq(weekendBriefings.weekendStartDate, saturday), eq(weekendBriefings.periodType, periodType)))
       .limit(1),
 
-    db
+    periodType === "weekend" ? db
       .select({ picUserId: weekendBriefings.picUserId })
       .from(weekendBriefings)
-      .where(isNotNull(weekendBriefings.picUserId))
+      .where(and(eq(weekendBriefings.periodType, "weekend"), lt(weekendBriefings.weekendStartDate, saturday), isNotNull(weekendBriefings.picUserId)))
       .orderBy(desc(weekendBriefings.weekendStartDate))
-      .limit(1),
+      .limit(1) : Promise.resolve([]),
 
     db
       .select({
@@ -369,11 +360,12 @@ export async function getWeekendBriefingWorkspace(
         commentCount: sql<number>`(select count(*)::int from weekend_briefing_comments c where c.briefing_id = ${weekendBriefings.id})`,
         logbookCount: sql<number>`(select count(*)::int from weekend_logbook_entries l where l.briefing_id = ${weekendBriefings.id})`,
         openFollowupCount: sql<number>`(select count(*)::int from weekend_logbook_entries l where l.briefing_id = ${weekendBriefings.id} and l.status = 'perlu_followup')`,
-        ackCount: sql<number>`(select count(*)::int from weekend_briefing_acks a where a.briefing_id = ${weekendBriefings.id})`,
+        ackCount: periodType === "weekend" ? sql<number>`(select count(*)::int from weekend_briefing_acks a where a.briefing_id = ${weekendBriefings.id})` : sql<number>`0`,
       })
       .from(weekendBriefings)
+      .where(eq(weekendBriefings.periodType, periodType))
       .orderBy(desc(weekendBriefings.weekendStartDate))
-      .limit(16),
+      .limit(17).offset((archivePage - 1) * 16),
 
     db
       .select({
@@ -384,6 +376,16 @@ export async function getWeekendBriefingWorkspace(
       .from(users)
       .where(eq(users.isActive, true))
       .orderBy(asc(users.namaLengkap)),
+    db.select({
+      id: weekendLogbookEntries.id, sourceDate: weekendBriefings.weekendStartDate,
+      eventDate: weekendLogbookEntries.eventDate, deskripsi: weekendLogbookEntries.deskripsi,
+      kelasNama: weekendLogbookEntries.kelasNama, createdByName: users.namaLengkap,
+    }).from(weekendLogbookEntries)
+      .innerJoin(weekendBriefings, eq(weekendLogbookEntries.briefingId, weekendBriefings.id))
+      .leftJoin(users, eq(weekendLogbookEntries.createdBy, users.id))
+      .where(and(eq(weekendBriefings.periodType, periodType), lt(weekendBriefings.weekendStartDate, saturday), eq(weekendLogbookEntries.status, "perlu_followup")))
+      .orderBy(asc(weekendBriefings.weekendStartDate), asc(weekendLogbookEntries.eventDate), asc(weekendLogbookEntries.id))
+      .limit(21).offset((carryPage - 1) * 20),
   ]);
 
   const briefingRow = briefingRows[0] ?? null;
@@ -414,7 +416,7 @@ export async function getWeekendBriefingWorkspace(
         .where(eq(weekendBriefingComments.briefingId, briefingRow.id))
         .orderBy(desc(weekendBriefingComments.createdAt)),
 
-      db
+      periodType === "weekend" ? db
         .select({
           id: weekendBriefingAcks.id,
           userId: weekendBriefingAcks.userId,
@@ -426,7 +428,7 @@ export async function getWeekendBriefingWorkspace(
         .from(weekendBriefingAcks)
         .leftJoin(users, eq(weekendBriefingAcks.userId, users.id))
         .where(eq(weekendBriefingAcks.briefingId, briefingRow.id))
-        .orderBy(desc(weekendBriefingAcks.acknowledgedAt)),
+        .orderBy(desc(weekendBriefingAcks.acknowledgedAt)) : Promise.resolve([]),
 
       db
         .select({
@@ -594,12 +596,14 @@ export async function getWeekendBriefingWorkspace(
   }));
 
   const effectivePicUserId =
-    briefingRow?.picUserId ?? latestPicRow[0]?.picUserId ?? null;
+    periodType === "weekend" ? (briefingRow ? briefingRow.picUserId : latestPicRow[0]?.picUserId ?? null) : null;
   const picStaffMatch = effectivePicUserId
     ? staffRows.find((u) => u.id === effectivePicUserId)
     : null;
 
   return {
+    periodType, defaultEventDate: defaultDate, canWrite, carryPage, archivePage,
+    carriedFollowups: carryRows.slice(0, 20), hasMoreCarry: carryRows.length > 20, hasMoreArchive: recentBriefingsRaw.length > 16,
     weekendStartDate: saturday,
     weekendEndDate: sunday,
     briefing: briefingRow
@@ -622,7 +626,7 @@ export async function getWeekendBriefingWorkspace(
     acks,
     logbookEntries,
     activityLogs,
-    recentWeekends: recentBriefingsRaw,
+    recentWeekends: recentBriefingsRaw.slice(0, 16),
     staffOptions: staffRows
       .filter((u) => Boolean(u.namaLengkap))
       .map((u) => ({
@@ -638,7 +642,8 @@ export async function getWeekendBriefingWorkspace(
 // ─── MUTATIONS ───────────────────────────────────────────────────────────────
 
 const summarySchema = z.object({
-  weekendStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  weekendStartDate: dateSchema,
+  periodType: periodTypeSchema.optional(),
   title: z.string().trim().min(1).max(200).optional(),
   summaryNote: z.string().max(10000).optional().nullable(),
 });
@@ -646,9 +651,10 @@ const summarySchema = z.object({
 export async function saveWeekendBriefingSummary(input: z.infer<typeof summarySchema>) {
   try {
     const parsed = summarySchema.parse(input);
-    const session = await requirePermission("jadwalUjian", "view");
-    const { saturday, sunday } = normalizeToWeekendPair(parsed.weekendStartDate);
-    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id, parsed.title);
+    const { session } = await requireLogbookWrite();
+    const periodType = parsed.periodType ?? "weekend";
+    const { start: saturday, end: sunday } = resolveLogbookPeriod(parsed.weekendStartDate, periodType);
+    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id, periodType, parsed.title);
 
     const sanitizedNote = parsed.summaryNote
       ? sanitizeAnnouncementHtml(parsed.summaryNote)
@@ -678,7 +684,7 @@ export async function saveWeekendBriefingSummary(input: z.infer<typeof summarySc
         tx,
       );
 
-      if (briefing.picUserId && briefing.picUserId !== session.user.id) {
+      if (periodType === "weekend" && briefing.picUserId && briefing.picUserId !== session.user.id) {
         await emitNotification(
           {
             userId: briefing.picUserId,
@@ -712,16 +718,23 @@ export async function saveWeekendBriefingSummary(input: z.infer<typeof summarySc
 }
 
 const setPicSchema = z.object({
-  weekendStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  weekendStartDate: dateSchema,
+  periodType: periodTypeSchema.optional(),
   picUserId: z.string().nullable(),
 });
 
 export async function setWeekendBriefingPic(input: z.infer<typeof setPicSchema>) {
   try {
     const parsed = setPicSchema.parse(input);
-    const session = await requirePermission("jadwalUjian", "view");
-    const { saturday, sunday } = normalizeToWeekendPair(parsed.weekendStartDate);
-    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id);
+    const { session } = await requireLogbookWrite(true);
+    const periodType = parsed.periodType ?? "weekend";
+    if (periodType !== "weekend") throw new Error("PIC hanya untuk weekend.");
+    const { start: saturday, end: sunday } = resolveLogbookPeriod(parsed.weekendStartDate, periodType);
+    if (parsed.picUserId) {
+      const [pic] = await db.select({id: users.id}).from(users).where(and(eq(users.id, parsed.picUserId), eq(users.isActive, true))).limit(1);
+      if (!pic) throw new Error("PIC tidak aktif atau tidak ditemukan.");
+    }
+    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id, periodType);
 
     const picUpdatedAt = new Date();
     const nextPicUserId = parsed.picUserId || null;
@@ -810,7 +823,7 @@ const uploadAttachmentSchema = z.object({
 export async function uploadWeekendAttachment(input: z.infer<typeof uploadAttachmentSchema>) {
   try {
     const parsed = uploadAttachmentSchema.parse(input);
-    const session = await requirePermission("jadwalUjian", "view");
+    const { session } = await requireLogbookWrite();
     enforceUploadRateLimit(session.user.id);
 
     const payload = parseDataUrl(parsed.dataUrl);
@@ -846,7 +859,8 @@ export async function uploadWeekendAttachment(input: z.infer<typeof uploadAttach
 }
 
 const createCommentSchema = z.object({
-  weekendStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  weekendStartDate: dateSchema,
+  periodType: periodTypeSchema.optional(),
   content: z.string().trim().min(1, "Isi catatan tidak boleh kosong.").max(20000),
   parentId: z.string().optional().nullable(),
   attachmentUrl: z.string().optional().nullable(),
@@ -862,9 +876,14 @@ export async function createWeekendComment(input: z.infer<typeof createCommentSc
       return { ok: false as const, error: "Isi catatan tidak boleh kosong." };
     }
 
-    const session = await requirePermission("jadwalUjian", "view");
-    const { saturday, sunday } = normalizeToWeekendPair(parsed.weekendStartDate);
-    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id);
+    const { session } = await requireLogbookWrite();
+    const periodType = parsed.periodType ?? "weekend";
+    const { start: saturday, end: sunday } = resolveLogbookPeriod(parsed.weekendStartDate, periodType);
+    if (parsed.parentId) {
+      const [parent] = await db.select({id: weekendBriefingComments.id}).from(weekendBriefingComments).innerJoin(weekendBriefings, eq(weekendBriefingComments.briefingId, weekendBriefings.id)).where(and(eq(weekendBriefingComments.id, parsed.parentId), eq(weekendBriefings.periodType, periodType), eq(weekendBriefings.weekendStartDate, saturday))).limit(1);
+      if (!parent) throw new Error("Catatan induk tidak berada pada periode ini.");
+    }
+    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id, periodType);
 
     const inserted = await db.transaction(async (tx) => {
       const [commentRow] = await tx
@@ -919,7 +938,7 @@ export async function createWeekendComment(input: z.infer<typeof createCommentSc
               type: "mention" as const,
               title: `Mention di ${briefing.title}`,
               message: `${actorName} menyebut Anda: "${plainText.slice(0, 120)}"`,
-              entitasType: "weekend_briefing",
+              entitasType: periodType === "weekdays" ? "weekday_briefing" : "weekend_briefing",
               entitasId: saturday,
               eventKey: mentionEventKey,
               legacyAlwaysInApp: true,
@@ -956,7 +975,7 @@ export async function createWeekendComment(input: z.infer<typeof createCommentSc
 
 export async function deleteWeekendComment(commentId: string) {
   try {
-    const session = await requirePermission("jadwalUjian", "view");
+    const { session, canManage } = await requireLogbookWrite();
     const [existing] = await db
       .select()
       .from(weekendBriefingComments)
@@ -964,11 +983,8 @@ export async function deleteWeekendComment(commentId: string) {
       .limit(1);
 
     if (!existing) return { ok: false as const, error: "Catatan tidak ditemukan." };
-    const access = await getCurrentUserAccess();
-    const canDeleteAny = Boolean(
-      access?.isSuperAdmin ||
-        access?.capabilities.includes("jadwal_ujian:manage"),
-    );
+
+    const canDeleteAny = canManage;
     if (existing.authorId !== session.user.id && !canDeleteAny) {
       return { ok: false as const, error: "Anda tidak memiliki izin menghapus catatan ini." };
     }
@@ -996,16 +1012,19 @@ export async function deleteWeekendComment(commentId: string) {
 }
 
 const ackSchema = z.object({
-  weekendStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  weekendStartDate: dateSchema,
+  periodType: periodTypeSchema.optional(),
   note: z.string().trim().max(255).optional().nullable(),
 });
 
 export async function acknowledgeWeekendBriefing(input: z.infer<typeof ackSchema>) {
   try {
     const parsed = ackSchema.parse(input);
-    const session = await requirePermission("jadwalUjian", "view");
-    const { saturday, sunday } = normalizeToWeekendPair(parsed.weekendStartDate);
-    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id);
+    const { session } = await requireLogbookWrite();
+    const periodType = parsed.periodType ?? "weekend";
+    if (periodType !== "weekend") throw new Error("Konfirmasi hanya untuk weekend.");
+    const { start: saturday, end: sunday } = resolveLogbookPeriod(parsed.weekendStartDate, periodType);
+    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id, periodType);
 
     if (!briefing.picUserId) {
       return {
@@ -1059,11 +1078,12 @@ export async function acknowledgeWeekendBriefing(input: z.infer<typeof ackSchema
 }
 
 const logbookCreateSchema = z.object({
-  weekendStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  weekendStartDate: dateSchema,
+  periodType: periodTypeSchema.optional(),
+  eventDate: dateSchema,
   eventTime: z
     .string()
-    .regex(/^\d{2}:\d{2}$/)
+    .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/)
     .optional()
     .nullable(),
   lokasi: z.string().trim().max(120).optional().nullable(),
@@ -1084,35 +1104,40 @@ export async function createWeekendLogbookEntry(input: z.infer<typeof logbookCre
       return { ok: false as const, error: "Deskripsi logbook wajib diisi." };
     }
 
-    const session = await requirePermission("jadwalUjian", "view");
-    const { saturday, sunday } = normalizeToWeekendPair(parsed.weekendStartDate);
-    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id);
+    const { session } = await requireLogbookWrite();
+    const periodType = parsed.periodType ?? "weekend";
+    const { start: saturday, end: sunday } = resolveLogbookPeriod(parsed.weekendStartDate, periodType);
+    if (!logbookDateInPeriod(parsed.eventDate, saturday, sunday)) throw new Error("Tanggal kejadian di luar periode.");
+    const briefing = await ensureBriefingExists(saturday, sunday, session.user.id, periodType);
 
-    const [inserted] = await db
-      .insert(weekendLogbookEntries)
-      .values({
-        briefingId: briefing.id,
-        eventDate: parsed.eventDate,
-        eventTime: parsed.eventTime || null,
-        lokasi: parsed.lokasi || null,
-        kelasNama: parsed.kelasNama || null,
-        kategori: parsed.kategori,
-        deskripsi: sanitizedDesc,
-        status: parsed.status,
-        attachmentUrl: parsed.attachmentUrl ?? null,
-        attachmentName: parsed.attachmentName ?? null,
-        createdBy: session.user.id,
-      })
-      .returning();
+    const inserted = await db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(weekendLogbookEntries)
+        .values({
+          briefingId: briefing.id,
+          eventDate: parsed.eventDate,
+          eventTime: parsed.eventTime || null,
+          lokasi: parsed.lokasi || null,
+          kelasNama: parsed.kelasNama || null,
+          kategori: parsed.kategori,
+          deskripsi: sanitizedDesc,
+          status: parsed.status,
+          attachmentUrl: parsed.attachmentUrl ?? null,
+          attachmentName: parsed.attachmentName ?? null,
+          createdBy: session.user.id,
+        })
+        .returning();
 
-    await writeAuditLog({
-      userId: session.user.id,
-      aksi: "WEEKEND_LOGBOOK_CREATED",
-      entitasType: "weekend_briefing",
-      entitasId: briefing.id,
-      detail: {
-        message: `[${parsed.kategori.toUpperCase()}] ${parsed.kelasNama ? `${parsed.kelasNama} — ` : ""}${plainDesc.slice(0, 120)}`,
-      },
+      await writeAuditLog({
+        userId: session.user.id,
+        aksi: "WEEKEND_LOGBOOK_CREATED",
+        entitasType: "weekend_briefing",
+        entitasId: briefing.id,
+        detail: {
+          message: `[${parsed.kategori.toUpperCase()}] ${parsed.kelasNama ? `${parsed.kelasNama} — ` : ""}${plainDesc.slice(0, 120)}`,
+        },
+      }, tx);
+      return inserted;
     });
 
     revalidatePath("/jadwal-ujian/catatan-weekend");
@@ -1135,7 +1160,7 @@ export async function resolveWeekendLogbookFollowup(
 ) {
   try {
     const parsed = resolveFollowupSchema.parse(input);
-    const session = await requirePermission("jadwalUjian", "view");
+    const { session } = await requireLogbookWrite();
 
     const [existing] = await db
       .select()
@@ -1145,25 +1170,29 @@ export async function resolveWeekendLogbookFollowup(
 
     if (!existing) return { ok: false as const, error: "Entri logbook tidak ditemukan." };
 
-    await db
-      .update(weekendLogbookEntries)
-      .set({
-        status: "selesai",
-        followupResolvedAt: new Date(),
-        followupResolvedBy: session.user.id,
-        followupResolutionNote: parsed.resolutionNote?.trim() || "Ditindaklanjuti",
-        updatedAt: new Date(),
-      })
-      .where(eq(weekendLogbookEntries.id, existing.id));
+    await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(weekendLogbookEntries)
+        .set({
+          status: "selesai",
+          followupResolvedAt: new Date(),
+          followupResolvedBy: session.user.id,
+          followupResolutionNote: parsed.resolutionNote?.trim() || "Ditindaklanjuti",
+          updatedAt: new Date(),
+        })
+        .where(and(eq(weekendLogbookEntries.id, existing.id), eq(weekendLogbookEntries.status, "perlu_followup")))
+        .returning({id: weekendLogbookEntries.id});
+      if (!updated) throw new Error("Follow-up sudah selesai.");
 
-    await writeAuditLog({
-      userId: session.user.id,
-      aksi: "WEEKEND_LOGBOOK_RESOLVED",
-      entitasType: "weekend_briefing",
-      entitasId: existing.briefingId,
-      detail: {
-        message: `Menyelesaikan follow-up: ${parsed.resolutionNote?.trim() || existing.deskripsi.slice(0, 100)}`,
-      },
+      await writeAuditLog({
+        userId: session.user.id,
+        aksi: "WEEKEND_LOGBOOK_RESOLVED",
+        entitasType: "weekend_briefing",
+        entitasId: existing.briefingId,
+        detail: {
+          message: `Menyelesaikan follow-up: ${parsed.resolutionNote?.trim() || existing.deskripsi.slice(0, 100)}`,
+        },
+      }, tx);
     });
 
     revalidatePath("/jadwal-ujian/catatan-weekend");
@@ -1178,7 +1207,7 @@ export async function resolveWeekendLogbookFollowup(
 
 export async function deleteWeekendLogbookEntry(entryId: string) {
   try {
-    const session = await requirePermission("jadwalUjian", "view");
+    const { session, canManage } = await requireLogbookWrite();
     const [existing] = await db
       .select()
       .from(weekendLogbookEntries)
@@ -1186,11 +1215,8 @@ export async function deleteWeekendLogbookEntry(entryId: string) {
       .limit(1);
 
     if (!existing) return { ok: false as const, error: "Entri logbook tidak ditemukan." };
-    const access = await getCurrentUserAccess();
-    const canDeleteAny = Boolean(
-      access?.isSuperAdmin ||
-        access?.capabilities.includes("jadwal_ujian:manage"),
-    );
+
+    const canDeleteAny = canManage;
     if (existing.createdBy !== session.user.id && !canDeleteAny) {
       return { ok: false as const, error: "Anda tidak memiliki izin menghapus entri ini." };
     }

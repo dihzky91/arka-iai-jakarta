@@ -299,6 +299,8 @@ export function getNotificationTargetUrl(
       return "/projects";
     case "announcement":
       return `/pengumuman?open=${encodeURIComponent(entitasId)}`;
+    case "weekday_briefing":
+      return `/jadwal-ujian/catatan-weekend?period=weekdays&date=${encodeURIComponent(entitasId)}`;
     case "weekend_briefing":
       return `/jadwal-ujian/catatan-weekend?weekend=${encodeURIComponent(entitasId)}`;
     case "jadwal_ujian":

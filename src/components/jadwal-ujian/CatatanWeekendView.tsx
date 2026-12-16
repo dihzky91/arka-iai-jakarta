@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { formatDistanceToNow } from "date-fns";
@@ -74,7 +74,6 @@ import {
   createWeekendLogbookEntry,
   deleteWeekendComment,
   deleteWeekendLogbookEntry,
-  getWeekendBriefingWorkspace,
   resolveWeekendLogbookFollowup,
   saveWeekendBriefingSummary,
   setWeekendBriefingPic,
@@ -85,6 +84,7 @@ import {
   type WeekendCommentRow,
   type WeekendLogbookRow,
 } from "@/server/actions/jadwal-ujian/catatanWeekend";
+import { type LogbookPeriod } from "@/lib/jadwal-ujian/logbook-period";
 import { buildWeekendReportHtml } from "./catatan-weekend-print";
 
 const KATEGORI_META: Record<
@@ -134,8 +134,7 @@ function shiftIsoDate(iso: string, days: number): string {
 }
 
 function getCurrentTimeHHMM(): string {
-  const now = new Date();
-  return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date());
 }
 
 function renderMentionContent(content: string) {
@@ -195,7 +194,7 @@ function readFileAsDataUrl(file: File): Promise<string> {
 
 function formatAuditActionLabel(aksi: string): string {
   const map: Record<string, string> = {
-    WEEKEND_BRIEFING_CREATED: "Membuat catatan weekend",
+    WEEKEND_BRIEFING_CREATED: "Membuat periode logbook",
     WEEKEND_BRIEFING_UPDATED: "Memperbarui catatan utama",
     WEEKEND_COMMENT_CREATED: "Menambahkan catatan diskusi",
     WEEKEND_COMMENT_REPLY: "Membalas diskusi",
@@ -215,7 +214,9 @@ export function CatatanWeekendView({
   initialData: WeekendBriefingWorkspace;
 }) {
   const router = useRouter();
-  const [data, setData] = useState<WeekendBriefingWorkspace>(initialData);
+  const data = initialData;
+  const isWeekend = data.periodType === "weekend";
+  const periodLabel = isWeekend ? "Weekend" : "Weekdays";
   const [isPending, startTransition] = useTransition();
 
   // Summary note edit state
@@ -244,7 +245,7 @@ export function CatatanWeekendView({
   const [ackNote, setAckNote] = useState("");
 
   // Logbook composer state
-  const [logDate, setLogDate] = useState(initialData.weekendStartDate);
+  const [logDate, setLogDate] = useState(initialData.defaultEventDate);
   const [logTime, setLogTime] = useState(getCurrentTimeHHMM());
   const [logLokasi, setLogLokasi] = useState("");
   const [logKelas, setLogKelas] = useState("__none__");
@@ -261,29 +262,18 @@ export function CatatanWeekendView({
   // Logbook filters & dialogs
   const [logFilterStatus, setLogFilterStatus] = useState<"all" | LogbookStatus>("all");
   const [logFilterKategori, setLogFilterKategori] = useState<"all" | LogbookKategori>("all");
-  const [resolvingEntry, setResolvingEntry] = useState<WeekendLogbookRow | null>(null);
+  const [resolvingEntry, setResolvingEntry] = useState<Pick<WeekendLogbookRow, "id" | "deskripsi"> | null>(null);
   const [resolutionNote, setResolutionNote] = useState("");
   const [deletingCommentId, setDeletingCommentId] = useState<string | null>(null);
   const [deletingLogId, setDeletingLogId] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
 
-  useEffect(() => {
-    setLogDate(data.weekendStartDate);
-  }, [data.weekendStartDate]);
-
-  const refreshWorkspace = (targetDate = data.weekendStartDate) => {
-    startTransition(async () => {
-      const next = await getWeekendBriefingWorkspace(targetDate);
-      setData(next);
-      setSummaryTitle(next.briefing?.title ?? next.defaultTitle);
-      setSummaryNote(next.briefing?.summaryNote ?? "");
-      setLogDate(next.weekendStartDate);
-    });
-  };
-
-  function navigateWeekend(targetSaturday: string) {
-    router.push(`/jadwal-ujian/catatan-weekend?weekend=${targetSaturday}`);
-    refreshWorkspace(targetSaturday);
+  function navigateWeekend(targetDate?: string, type: LogbookPeriod = data.periodType, carry = 1, archive = 1) {
+    const params = new URLSearchParams({ period: type });
+    if (targetDate) params.set("date", targetDate);
+    if (carry > 1) params.set("carry", String(carry));
+    if (archive > 1) params.set("archive", String(archive));
+    startTransition(() => router.push(`/jadwal-ujian/catatan-weekend?${params}`));
   }
 
   const displayTitle = data.briefing?.title ?? data.defaultTitle;
@@ -291,7 +281,7 @@ export function CatatanWeekendView({
     (l) => l.status === "perlu_followup",
   );
   const isCurrentUserPic = Boolean(
-    data.picUser && data.picUser.id === data.currentUserId,
+    isWeekend && data.canWrite && data.picUser && data.picUser.id === data.currentUserId,
   );
   const picAck = data.picUser
     ? data.acks.find((a) => a.userId === data.picUser!.id)
@@ -302,11 +292,11 @@ export function CatatanWeekendView({
     startTransition(async () => {
       const res = await setWeekendBriefingPic({
         weekendStartDate: data.weekendStartDate,
+        periodType: data.periodType,
         picUserId: nextPicUserId === "__none__" ? null : nextPicUserId,
       });
       if (res.ok) {
         toast.success("PIC Staf Admin Weekend diperbarui.");
-        refreshWorkspace();
       } else {
         toast.error(res.error);
       }
@@ -378,13 +368,13 @@ export function CatatanWeekendView({
     startTransition(async () => {
       const res = await saveWeekendBriefingSummary({
         weekendStartDate: data.weekendStartDate,
+        periodType: data.periodType,
         title: summaryTitle,
         summaryNote,
       });
       if (res.ok) {
         toast.success("Catatan utama briefing disimpan.");
         setEditingSummary(false);
-        refreshWorkspace();
       } else {
         toast.error(res.error);
       }
@@ -397,6 +387,7 @@ export function CatatanWeekendView({
     startTransition(async () => {
       const res = await createWeekendComment({
         weekendStartDate: data.weekendStartDate,
+        periodType: data.periodType,
         content: commentText.trim(),
         parentId: replyTo?.id ?? null,
         attachmentUrl: commentAttachment?.url ?? null,
@@ -407,7 +398,6 @@ export function CatatanWeekendView({
         setReplyTo(null);
         setCommentAttachment(null);
         toast.success("Catatan koordinasi ditambahkan.");
-        refreshWorkspace();
       } else {
         toast.error(res.error);
       }
@@ -419,13 +409,13 @@ export function CatatanWeekendView({
     startTransition(async () => {
       const res = await acknowledgeWeekendBriefing({
         weekendStartDate: data.weekendStartDate,
+        periodType: data.periodType,
         note: ackNote,
       });
       if (res.ok) {
         setAckDialogOpen(false);
         setAckNote("");
         toast.success("Konfirmasi siap bertugas tercatat.");
-        refreshWorkspace();
       } else {
         toast.error(res.error);
       }
@@ -441,6 +431,7 @@ export function CatatanWeekendView({
     startTransition(async () => {
       const res = await createWeekendLogbookEntry({
         weekendStartDate: data.weekendStartDate,
+        periodType: data.periodType,
         eventDate: logDate,
         eventTime: logTime || null,
         lokasi: logLokasi.trim() || null,
@@ -456,7 +447,6 @@ export function CatatanWeekendView({
         setLogAttachment(null);
         setLogTime(getCurrentTimeHHMM());
         toast.success("Entri logbook berhasil dicatat.");
-        refreshWorkspace();
       } else {
         toast.error(res.error);
       }
@@ -475,7 +465,6 @@ export function CatatanWeekendView({
         setResolvingEntry(null);
         setResolutionNote("");
         toast.success("Follow-up ditandai selesai.");
-        refreshWorkspace();
       } else {
         toast.error(res.error);
       }
@@ -490,7 +479,6 @@ export function CatatanWeekendView({
       const res = await deleteWeekendComment(target);
       if (res.ok) {
         toast.success("Catatan dihapus.");
-        refreshWorkspace();
       } else {
         toast.error(res.error);
       }
@@ -505,7 +493,6 @@ export function CatatanWeekendView({
       const res = await deleteWeekendLogbookEntry(target);
       if (res.ok) {
         toast.success("Entri logbook dihapus.");
-        refreshWorkspace();
       } else {
         toast.error(res.error);
       }
@@ -580,7 +567,16 @@ export function CatatanWeekendView({
 
   return (
     <div className="space-y-5">
-      {/* Top Weekend Period Bar */}
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-border/60 bg-card p-2 print:hidden">
+        {(["weekdays", "weekend"] as const).map((type) => (
+          <Button key={type} type="button" variant={data.periodType === type ? "default" : "ghost"}
+            aria-pressed={data.periodType === type} aria-label={type === "weekdays" ? "Weekdays (Sen–Jum)" : "Weekend (Sab–Min)"} disabled={isPending} className="min-w-0 px-2"
+            onClick={() => navigateWeekend(data.weekendStartDate, type)}>
+            {type === "weekdays" ? "Weekdays" : "Weekend"} <span className="hidden sm:inline">{type === "weekdays" ? "(Sen–Jum)" : "(Sab–Min)"}</span>
+          </Button>
+        ))}
+      </div>
+      {/* Top Period Bar */}
       <div className="flex flex-col gap-3 rounded-xl border border-border/60 bg-card p-3.5 shadow-sm sm:p-4 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center justify-between gap-2 sm:justify-start">
           <Button
@@ -590,14 +586,14 @@ export function CatatanWeekendView({
             className="h-9 w-9 shrink-0 sm:h-8 sm:w-8"
             onClick={() => navigateWeekend(shiftIsoDate(data.weekendStartDate, -7))}
             disabled={isPending}
-            title="Weekend sebelumnya"
+            title="Minggu sebelumnya"
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <div className="min-w-0 flex-1 px-1 text-center sm:flex-initial sm:text-left">
             <p className="truncate text-sm font-semibold text-foreground">{displayTitle}</p>
             <p className="truncate text-xs text-muted-foreground">
-              Sabtu, {formatTanggal(data.weekendStartDate)} – Minggu,{" "}
+              {formatTanggal(data.weekendStartDate)} –{" "}
               {formatTanggal(data.weekendEndDate)}
             </p>
           </div>
@@ -608,7 +604,7 @@ export function CatatanWeekendView({
             className="h-9 w-9 shrink-0 sm:h-8 sm:w-8"
             onClick={() => navigateWeekend(shiftIsoDate(data.weekendStartDate, 7))}
             disabled={isPending}
-            title="Weekend berikutnya"
+            title="Minggu berikutnya"
           >
             <ChevronRight className="h-4 w-4" />
           </Button>
@@ -616,17 +612,11 @@ export function CatatanWeekendView({
             type="button"
             variant="ghost"
             size="sm"
-            className="hidden h-8 text-xs sm:inline-flex"
-            onClick={() => {
-              router.push("/jadwal-ujian/catatan-weekend");
-              startTransition(async () => {
-                const next = await getWeekendBriefingWorkspace();
-                setData(next);
-              });
-            }}
+            className="h-8 text-xs"
+            onClick={() => navigateWeekend()}
             disabled={isPending}
           >
-            Weekend Ini
+            Minggu Ini
           </Button>
         </div>
 
@@ -690,10 +680,10 @@ export function CatatanWeekendView({
       </div>
 
       {/* Auto-Summary KPI Strip (compact 2x2 on mobile) */}
-      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3 sm:grid-cols-3 lg:grid-cols-4">
         <div className="rounded-xl border border-border/60 bg-card p-3 shadow-sm sm:p-4">
           <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-muted-foreground sm:text-xs">
-            <span className="truncate">Kelas Weekend</span>
+            <span className="truncate">Kelas {periodLabel}</span>
             <CalendarDays className="h-3.5 w-3.5 shrink-0 text-primary sm:h-4 sm:w-4" />
           </div>
           <p className="mt-1 text-xl font-bold tabular-nums text-foreground sm:mt-1.5 sm:text-2xl">
@@ -723,6 +713,7 @@ export function CatatanWeekendView({
           </p>
         </div>
 
+        {isWeekend ? (
         <div className="rounded-xl border border-border/60 bg-card p-3 shadow-sm sm:p-4">
           <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-muted-foreground sm:text-xs">
             <span className="truncate">PIC Weekend</span>
@@ -740,6 +731,7 @@ export function CatatanWeekendView({
           </p>
         </div>
 
+        ) : null}
         <div className="rounded-xl border border-border/60 bg-card p-3 shadow-sm sm:p-4">
           <div className="flex items-center justify-between gap-1 text-[11px] font-medium text-muted-foreground sm:text-xs">
             <span className="truncate">Logbook</span>
@@ -760,11 +752,31 @@ export function CatatanWeekendView({
           </div>
           <p className="mt-0.5 truncate text-[11px] text-muted-foreground sm:mt-1 sm:text-xs">
             {openFollowups.length > 0
-              ? "Perlu tindak lanjut Senin"
+              ? "Perlu tindak lanjut"
               : "Tercatat & terkendali"}
           </p>
         </div>
       </div>
+
+      {(data.carriedFollowups.length > 0 || data.carryPage > 1) && (
+        <section className="space-y-3 rounded-xl border border-amber-300/60 bg-card p-4">
+          <h2 className="flex items-center gap-2 font-semibold"><History className="h-4 w-4 text-amber-600" /> Tindak lanjut periode sebelumnya</h2>
+          {data.carriedFollowups.map((entry) => (
+            <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium break-words">{announcementHtmlToText(entry.deskripsi).slice(0, 240)}</p>
+                <p className="text-xs text-muted-foreground">{formatTanggal(entry.eventDate)} · {entry.kelasNama || entry.createdByName || "Tim Kursus"}</p>
+                <Link href={`/jadwal-ujian/catatan-weekend?period=${data.periodType}&date=${entry.sourceDate}`} className="text-xs text-primary underline">Buka periode asal</Link>
+              </div>
+              {data.canWrite && <Button size="sm" variant="outline" disabled={isPending} onClick={() => { setResolvingEntry(entry); setResolutionNote(""); }}><Check className="h-4 w-4" /> Selesaikan</Button>}
+            </div>
+          ))}
+          <div className="flex justify-between gap-2">
+            <Button size="sm" variant="outline" disabled={isPending || data.carryPage <= 1} onClick={() => navigateWeekend(data.weekendStartDate, data.periodType, data.carryPage - 1, data.archivePage)}>Sebelumnya</Button>
+            <Button size="sm" variant="outline" disabled={isPending || !data.hasMoreCarry} onClick={() => navigateWeekend(data.weekendStartDate, data.periodType, data.carryPage + 1, data.archivePage)}>Berikutnya</Button>
+          </div>
+        </section>
+      )}
 
       {/* Main Content + Right Sidebar */}
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
@@ -829,7 +841,7 @@ export function CatatanWeekendView({
                   ) : null}
                 </div>
                 <span className="truncate sm:hidden">Jadwal</span>
-                <span className="hidden sm:inline">Jadwal Kelas Weekend</span>
+                <span className="hidden sm:inline">Jadwal Kelas {periodLabel}</span>
                 {data.autoSessions.length > 0 ? (
                   <Badge variant="secondary" className="hidden h-5 min-w-5 rounded-full px-1.5 text-[11px] sm:inline-flex">
                     {data.autoSessions.length}
@@ -855,13 +867,13 @@ export function CatatanWeekendView({
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                   Catatan Utama Briefing (Pinned)
                 </h3>
-                {!editingSummary ? (
+                {data.canWrite && !editingSummary ? (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
                     className="h-7 gap-1 px-2 text-xs print:hidden"
-                    onClick={() => setEditingSummary(true)}
+                    onClick={() => { setSummaryTitle(data.briefing?.title ?? data.defaultTitle); setSummaryNote(data.briefing?.summaryNote ?? ""); setEditingSummary(true); }}
                   >
                     <Pencil className="h-3.5 w-3.5" />
                     {data.briefing?.summaryNote ? "Edit" : "Tulis Catatan Utama"}
@@ -880,7 +892,7 @@ export function CatatanWeekendView({
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <Label className="text-xs">Instruksi / Catatan Penting untuk Staf Weekend</Label>
+                    <Label className="text-xs">Instruksi / Catatan Penting untuk Tim Kursus</Label>
                     <HtmlEditor
                       value={summaryNote}
                       onChange={setSummaryNote}
@@ -909,12 +921,13 @@ export function CatatanWeekendView({
                 <RichContent content={data.briefing.summaryNote} />
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Belum ada catatan utama yang disematkan. Klik &ldquo;Tulis Catatan Utama&rdquo; untuk menyematkan instruksi penting weekend ini.
+                  Belum ada catatan utama yang disematkan. Klik &ldquo;Tulis Catatan Utama&rdquo; untuk menyematkan instruksi penting periode ini.
                 </p>
               )}
             </div>
 
             {/* Discussion Composer (INTRA-like familiar flow with @mention + attachment) */}
+            {data.canWrite ? (
             <div className="rounded-xl border border-border/60 bg-card p-5 shadow-sm print:hidden">
               <form onSubmit={handlePostComment} className="space-y-3">
                 {replyTo ? (
@@ -1032,17 +1045,18 @@ export function CatatanWeekendView({
               </form>
             </div>
 
+            ) : null}
             {/* Discussion Feed */}
             <div className="space-y-3">
               {rootComments.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border/70 bg-card/50 p-8 text-center text-sm text-muted-foreground">
-                  Belum ada catatan koordinasi untuk weekend ini.
+                  Belum ada catatan koordinasi untuk periode ini.
                 </div>
               ) : (
                 rootComments.map((comment) => {
                   const replies = repliesByParent.get(comment.id) ?? [];
                   const canDelete =
-                    comment.authorId === data.currentUserId || data.canManage;
+                    data.canWrite && (comment.authorId === data.currentUserId || data.canManage);
                   return (
                     <div
                       key={comment.id}
@@ -1066,6 +1080,7 @@ export function CatatanWeekendView({
                             variant="ghost"
                             size="sm"
                             className="h-7 px-2 text-xs text-muted-foreground"
+                            disabled={!data.canWrite}
                             onClick={() => setReplyTo(comment)}
                           >
                             <Reply className="h-3.5 w-3.5" />
@@ -1119,7 +1134,7 @@ export function CatatanWeekendView({
                                     })}
                                   </span>
                                 </span>
-                                {reply.authorId === data.currentUserId || data.canManage ? (
+                                {data.canWrite && (reply.authorId === data.currentUserId || data.canManage) ? (
                                   <button
                                     type="button"
                                     onClick={() => setDeletingCommentId(reply.id)}
@@ -1157,9 +1172,10 @@ export function CatatanWeekendView({
           {/* TAB 2: BUKU LOGBOOK KEJADIAN */}
           <TabsContent value="logbook" className="mt-0 space-y-4">
             {/* Quick Logbook Entry Form */}
+            {data.canWrite ? (
             <div className="rounded-xl border border-border/60 bg-card p-5 shadow-sm print:hidden">
               <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Catat Entri Logbook Weekend
+                Catat Entri Logbook {periodLabel}
               </h3>
               <form onSubmit={handleAddLogbook} className="space-y-3">
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -1170,12 +1186,9 @@ export function CatatanWeekendView({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value={data.weekendStartDate}>
-                          Sabtu ({formatTanggal(data.weekendStartDate)})
-                        </SelectItem>
-                        <SelectItem value={data.weekendEndDate}>
-                          Minggu ({formatTanggal(data.weekendEndDate)})
-                        </SelectItem>
+                        {Array.from({ length: isWeekend ? 2 : 5 }, (_, i) => shiftIsoDate(data.weekendStartDate, i)).map((date) => (
+                          <SelectItem key={date} value={date}>{new Intl.DateTimeFormat("id-ID", { weekday: "long", timeZone: "UTC" }).format(new Date(date + "T00:00:00Z"))} ({formatTanggal(date)})</SelectItem>
+                        ))}
                       </SelectContent>
                     </Select>
                   </div>
@@ -1322,6 +1335,7 @@ export function CatatanWeekendView({
               </form>
             </div>
 
+            ) : null}
             {/* Filter Bar */}
             <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
               <div className="flex flex-wrap gap-1.5">
@@ -1409,7 +1423,7 @@ export function CatatanWeekendView({
                         </div>
 
                         <div className="flex items-center gap-1 print:hidden">
-                          {isFollowup ? (
+                          {isFollowup && data.canWrite ? (
                             <Button
                               type="button"
                               size="sm"
@@ -1424,7 +1438,7 @@ export function CatatanWeekendView({
                               Selesaikan
                             </Button>
                           ) : null}
-                          {entry.createdBy === data.currentUserId || data.canManage ? (
+                          {data.canWrite && (entry.createdBy === data.currentUserId || data.canManage) ? (
                             <Button
                               type="button"
                               size="icon-sm"
@@ -1556,7 +1570,7 @@ export function CatatanWeekendView({
               </h3>
               {data.activityLogs.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
-                  Belum ada riwayat aktivitas untuk periode weekend ini.
+                  Belum ada riwayat aktivitas untuk periode ini.
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -1590,6 +1604,7 @@ export function CatatanWeekendView({
 
         {/* Right Sidebar: Confirmations & Weekend Archive */}
         <aside className="space-y-4 print:hidden">
+          {isWeekend ? (
           <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
             <h3 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
               PIC Staf Admin Weekend
@@ -1653,13 +1668,14 @@ export function CatatanWeekendView({
             ) : null}
           </div>
 
+          ) : null}
           <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
             <h3 className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Arsip Weekend
+              Arsip {periodLabel}
             </h3>
             {data.recentWeekends.length === 0 ? (
               <p className="text-xs text-muted-foreground">
-                Riwayat periode weekend akan muncul di sini setelah ada catatan pertama.
+                Riwayat periode akan muncul di sini setelah ada catatan pertama.
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -1691,6 +1707,12 @@ export function CatatanWeekendView({
                     </button>
                   );
                 })}
+              </div>
+            )}
+            {(data.hasMoreArchive || data.archivePage > 1) && (
+              <div className="mt-3 flex justify-between gap-2">
+                <Button size="sm" variant="outline" disabled={isPending || data.archivePage <= 1} onClick={() => navigateWeekend(data.weekendStartDate, data.periodType, data.carryPage, data.archivePage - 1)}>Baru</Button>
+                <Button size="sm" variant="outline" disabled={isPending || !data.hasMoreArchive} onClick={() => navigateWeekend(data.weekendStartDate, data.periodType, data.carryPage, data.archivePage + 1)}>Lama</Button>
               </div>
             )}
           </div>
@@ -1815,7 +1837,7 @@ export function CatatanWeekendView({
           <AlertDialogHeader>
             <AlertDialogTitle>Hapus Entri Logbook?</AlertDialogTitle>
             <AlertDialogDescription>
-              Entri logbook ini akan dihapus permanen dari catatan weekend.
+              Entri logbook ini akan dihapus permanen dari logbook periode ini.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
