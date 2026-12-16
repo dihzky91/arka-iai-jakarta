@@ -179,10 +179,10 @@ export function buildWeekendReportHtml(
     <div>
       <div class="org">Ikatan Akuntan Indonesia — Wilayah Jakarta (ARKA)</div>
       <h1>${esc(displayTitle)}</h1>
-      <div class="subtitle">Periode: Sabtu, ${esc(formatTanggal(data.weekendStartDate))} – Minggu, ${esc(formatTanggal(data.weekendEndDate))}</div>
+      <div class="subtitle">Periode: ${esc(formatTanggal(data.weekendStartDate))} – ${esc(formatTanggal(data.weekendEndDate))}</div>
     </div>
     <div class="printed">
-      Dokumen Briefing &amp; Logbook Weekend<br/>
+      Dokumen Briefing &amp; Logbook ${data.periodType === "weekdays" ? "Weekdays" : "Weekend"}<br/>
       Dicetak: ${esc(printedAt)}
     </div>
   </div>
@@ -199,7 +199,7 @@ export function buildWeekendReportHtml(
     <div class="rich">${data.briefing?.summaryNote ? renderBody(data.briefing.summaryNote) : '<p class="muted">Tidak ada catatan utama yang disematkan.</p>'}</div>
   </div>
 
-  <h2>2. Jadwal Kelas &amp; Ujian Weekend</h2>
+  <h2>2. Jadwal Kelas &amp; Ujian</h2>
   <table>
     <thead>
       <tr>
@@ -231,13 +231,12 @@ export function buildWeekendReportHtml(
   <h2>4. Catatan Koordinasi &amp; Diskusi</h2>
   ${commentsHtml}
 
-  <h2>5. Konfirmasi Staf</h2>
-  <ul style="margin:4px 0 0 18px;padding:0;">${ackRows}</ul>
+  ${data.periodType === "weekend" ? `<h2>5. Konfirmasi Staf</h2><ul style="margin:4px 0 0 18px;padding:0;">${ackRows}</ul>` : ""}
 
   <div class="signatures">
     <div class="sig-col">
       <div class="muted">Dilaporkan oleh,</div>
-      <div class="sig-line">Staf Admin Weekend</div>
+      <div class="sig-line">${data.periodType === "weekdays" ? "Tim Kursus" : "Staf Admin Weekend"}</div>
     </div>
     <div class="sig-col">
       <div class="muted">Diketahui / Diterima oleh,</div>

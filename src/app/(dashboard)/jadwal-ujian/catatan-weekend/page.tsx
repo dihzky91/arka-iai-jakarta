@@ -2,25 +2,25 @@ import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { CatatanWeekendView } from "@/components/jadwal-ujian/CatatanWeekendView";
 import { getWeekendBriefingWorkspace } from "@/server/actions/jadwal-ujian/catatanWeekend";
+import { isIsoDate, jakartaToday, logbookPage } from "@/lib/jadwal-ujian/logbook-period";
 
-export const metadata: Metadata = {
-  title: "Catatan Weekend | ARKA",
-};
+export const metadata: Metadata = { title: "Logbook Kursus | ARKA" };
 
-export default async function Page({
-  searchParams,
-}: {
-  searchParams: Promise<{ weekend?: string }>;
+export default async function Page({ searchParams }: {
+  searchParams: Promise<{ weekend?: string; period?: string; date?: string; carry?: string; archive?: string }>;
 }) {
-  const { weekend } = await searchParams;
-  const initialData = await getWeekendBriefingWorkspace(weekend);
-
+  const { weekend, period, date, carry, archive } = await searchParams;
+  const today = jakartaToday();
+  const day = new Date(today + "T00:00:00Z").getUTCDay();
+  const type = weekend !== undefined ? "weekend" : period === "weekdays" || period === "weekend" ? period : day >= 1 && day <= 5 ? "weekdays" : "weekend";
+  const requestedDate = weekend ?? date;
+  const initialData = await getWeekendBriefingWorkspace(
+    requestedDate && isIsoDate(requestedDate) ? requestedDate : undefined,
+    type, logbookPage(carry), logbookPage(archive),
+  );
   return (
-    <PageWrapper
-      title="Catatan & Logbook Weekend"
-      description="Koordinasi briefing staf admin weekend, jadwal kelas Brevet AB, C & BFA, serta buku logbook pelaksanaan akhir pekan."
-    >
-      <CatatanWeekendView initialData={initialData} />
+    <PageWrapper title="Logbook Kursus" description="Catatan koordinasi, jadwal kelas, dan tindak lanjut operasional tim kursus.">
+      <CatatanWeekendView key={`${type}:${initialData.weekendStartDate}`} initialData={initialData} />
     </PageWrapper>
   );
 }

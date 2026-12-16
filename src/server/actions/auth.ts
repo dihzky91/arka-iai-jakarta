@@ -683,3 +683,14 @@ export const getCurrentUserAccess = cache(async (): Promise<{
     capabilities: Array.from(effective),
   };
 });
+
+// Isolated logbook permissions; view is required even for mutations.
+export async function getCourseLogbookAccess() {
+  const session = await requireSession();
+  const access = await getUserAccess(session.user.id);
+  if (!access?.isActive) throw new Error("Forbidden");
+  if (access.isSuperAdmin || access.role === "admin") return { session, canWrite: true, canManage: true };
+  const caps = await getEffectiveUserCapabilities(session.user.id, access);
+  if (!caps.has("course_logbook:view")) throw new Error("Forbidden");
+  return { session, canWrite: caps.has("course_logbook:write") || caps.has("course_logbook:manage"), canManage: caps.has("course_logbook:manage") };
+}
