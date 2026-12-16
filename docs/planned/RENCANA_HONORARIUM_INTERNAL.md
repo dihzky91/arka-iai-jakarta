@@ -420,3 +420,11 @@ Tujuan:
 - Tidak ada migrasi, perubahan RBAC, perubahan nominal/potongan, atau perubahan workflow. Label menggunakan master kelas terkini (bukan snapshot historis); angkatan kosong tidak diada-adakan.
 - Verifikasi: TypeScript, lint file terkait, test unit format/deduplikasi dan test read model berbasis Drizzle proxy. Full test baseline mempunyai 7 kegagalan pada dua file test absensi (mock lama); tidak termasuk scope tugas ini.
 - Uji browser production dan DB production tidak dilakukan; tidak ada operasi mutasi database.
+
+## Checkpoint 16 Desember 2026 — HON-MC-02
+
+- Keputusan PO: maker-checker dua pihak hingga konfirmasi pembayaran. Pengaju tidak boleh memverifikasi atau mencatat pembayaran batch sendiri; verifikator dengan izin bayar boleh mencatat transfer dan menandai batch dibayar tanpa override.
+- Pengecualian pencatatan pembayaran oleh pengaju hanya untuk Super Admin dengan alasan override non-kosong yang tercatat di audit log. Verifikator tidak dianggap melakukan override.
+- Kedua entry point pembayaran memakai service yang sama; server action tetap memerlukan izin RBAC `honorarium:pay`. Validasi nominal, status, referensi, transaksi atomik, dan audit trail tidak diubah.
+- Lock Batch, koreksi pembayaran, reopen, dan pengaturan hak akses tetap mengikuti aturan sebelumnya. Tidak ada migrasi atau perubahan data produksi.
+- Pengujian: verifikator non-Super Admin dapat menyelesaikan batch/transfer parsial, pengaju ditolak termasuk bila non-admin mengirim alasan, override Super Admin diaudit, batch belum diverifikasi ditolak, serta akun verify-only tidak boleh menulis pembayaran.

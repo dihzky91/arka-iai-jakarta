@@ -58,6 +58,8 @@ import {
 import { getAttendanceAccess } from "@/server/actions/auth";
 import { getRoleDashboardData } from "@/server/actions/statistics";
 import { getHonorariumBatchDetail } from "@/server/actions/jadwal-otomatis/honorarium-batch-crud";
+import { markHonorariumBatchPaid } from "@/server/actions/jadwal-otomatis/honorarium-batch-workflow";
+import { recordHonorariumPayment } from "@/server/actions/jadwal-otomatis/honorarium-payments";
 import {
   exportFinanceHonorariumRecapExcel,
   exportHonorariumBatchExcel,
@@ -390,6 +392,18 @@ describe("A2 AF-07 — permissions before geofence writes", () => {
 
 describe("A2 R-02/R-03 — existing Honorarium guards", () => {
   const batchId = "fixture-honorarium-batch";
+
+  it("verifikasi tanpa izin pay tidak boleh mengakses kedua entry point pembayaran", async () => {
+    authenticate({ capabilities: ["honorarium:verify"] });
+    await expect(markHonorariumBatchPaid({
+      batchId, paymentReference: "FIXTURE", paymentAmount: 100, paidDate: DATE,
+    })).rejects.toThrow("Forbidden");
+    await expect(recordHonorariumPayment({
+      batchId, paymentReference: "FIXTURE", amount: 100, paidDate: DATE,
+    })).rejects.toThrow("Forbidden");
+    expect(transaction).not.toHaveBeenCalled();
+    expect(writes()).toHaveLength(0);
+  });
 
   it.each(["honorarium:export", "keuangan:export"] as const)(
     "export-only %s passes PDF audit but neither Excel read guard",
