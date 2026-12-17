@@ -70,7 +70,7 @@ export function AbsenceReportPanel({data}:{data:Data}) {
         {r.actualReturnDate?<p>Kembali bekerja: {r.actualReturnDate}</p>:r.userId===data.userId&&r.status!=="rejected"&&<div className="space-y-1">
           <Label htmlFor={`return-${r.id}`}>Tanggal kembali bekerja</Label>
           <div className="flex flex-wrap gap-2"><Input id={`return-${r.id}`} type="date" max={data.today} value={returns[r.id]??""} onChange={e=>setReturns(prev=>({...prev,[r.id]:e.target.value}))}/>
-          <Button size="sm" disabled={busy||!returns[r.id]} onClick={()=>void run(()=>recordAbsenceReturn(r.id,returns[r.id]),"Tanggal kembali dicatat.")}>Catat kembali</Button></div>
+          <Button size="sm" disabled={busy||!returns[r.id]} onClick={()=>void run(()=>recordAbsenceReturn(r.id,returns[r.id]??""),"Tanggal kembali dicatat.")}>Catat kembali</Button></div>
         </div>}
       </div>}
       {data.canReview&&r.userId!==data.userId&&r.status==="pending"&&<div className="space-y-2 border-t pt-3">
