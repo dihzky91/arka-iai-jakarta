@@ -8,8 +8,8 @@ const isoDate = z
 export const createCutiSchema = z
   .object({
     jenisCuti: z.enum(JENIS_CUTI_VALUES).refine(
-      (value) => value !== "lainnya",
-      { message: "Keperluan pribadi diajukan sebagai cuti tahunan." },
+      (value) => value !== "lainnya" && value !== "sakit",
+      { message: "Keperluan pribadi diajukan sebagai cuti tahunan; sakit dilaporkan melalui Absensi." },
     ),
     tanggalMulai: isoDate,
     tanggalSelesai: isoDate,
@@ -67,3 +67,4 @@ export const cancelCutiSchema = z.object({
 });
 
 export type CancelCutiInput = z.infer<typeof cancelCutiSchema>;
+

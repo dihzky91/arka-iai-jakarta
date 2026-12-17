@@ -40,11 +40,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   createPengajuanCuti,
   getCutiFormOptions,
+  previewEffectiveCutiDates,
   uploadLampiranCuti,
   type CutiFormOptions,
   type CutiUserOption,
 } from "@/server/actions/cuti";
-import { calculateWorkingDays, JENIS_CUTI_OPTIONS } from "@/lib/cuti-utils";
+import { enumerateDates, JENIS_CUTI_OPTIONS } from "@/lib/cuti-utils";
 import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
 
 function formatUserOptionLabel(u: CutiUserOption): string {
@@ -79,9 +80,10 @@ export function CutiForm({
     lampiranNama: "",
   });
 
+  const requestedYear=Number(form.tanggalMulai.slice(0,4)) || new Date().getFullYear();
   useEffect(() => {
     let active = true;
-    const tahun = new Date().getFullYear();
+    const tahun = requestedYear;
     setLoadingOptions(true);
     getCutiFormOptions(tahun)
       .then((res) => {
@@ -96,22 +98,26 @@ export function CutiForm({
     return () => {
       active = false;
     };
-  }, [currentUserId]);
+  }, [currentUserId, requestedYear]);
 
-  const dateCalc = useMemo(() => {
-    if (!form.tanggalMulai || !form.tanggalSelesai) return null;
-    if (form.tanggalSelesai < form.tanggalMulai) {
-      return { invalidOrder: true as const };
-    }
-    return {
-      invalidOrder: false as const,
-      ...calculateWorkingDays(
-        form.tanggalMulai,
-        form.tanggalSelesai,
-        options?.cutiBersamaDates ?? [],
-      ),
-    };
-  }, [form.tanggalMulai, form.tanggalSelesai, options?.cutiBersamaDates]);
+  const [dateCalc,setDateCalc] = useState<{invalidOrder:true}|{invalidOrder:false;workingDays:number;totalCalendarDays:number;weekendDays:number;holidayDays:number}|null>(null);
+  const [checkingDates,setCheckingDates]=useState(false);
+  const [dateError,setDateError]=useState("");
+  useEffect(()=>{
+    let active=true;
+    setDateCalc(null); setDateError("");
+    const {tanggalMulai:start,tanggalSelesai:end}=form;
+    if(!start||!end) {setCheckingDates(false);return;}
+    if(start>end){setDateCalc({invalidOrder:true});setCheckingDates(false);return;}
+    setCheckingDates(true);
+    const timer=setTimeout(()=>{
+      previewEffectiveCutiDates(start,end).then(dates=>{
+        if(active)setDateCalc({invalidOrder:false,workingDays:dates.length,totalCalendarDays:enumerateDates(start,end).length,weekendDays:0,holidayDays:0});
+      }).catch(e=>{if(active)setDateError(e instanceof Error?e.message:"Jadwal belum dapat diverifikasi.");})
+      .finally(()=>{if(active)setCheckingDates(false);});
+    },250);
+    return ()=>{active=false;clearTimeout(timer);};
+  },[form.tanggalMulai,form.tanggalSelesai]);
 
   const workingDays =
     dateCalc && !dateCalc.invalidOrder ? dateCalc.workingDays : 0;
@@ -416,7 +422,7 @@ export function CutiForm({
                   <SelectValue placeholder="Pilih jenis cuti" />
                 </SelectTrigger>
                 <SelectContent>
-                  {JENIS_CUTI_OPTIONS.filter((j) => j.value !== "lainnya").map((j) => (
+                  {JENIS_CUTI_OPTIONS.filter((j) => j.value !== "lainnya" && j.value !== "sakit").map((j) => (
                     <SelectItem key={j.value} value={j.value}>
                       {j.label}
                     </SelectItem>
@@ -466,6 +472,8 @@ export function CutiForm({
             </div>
 
             {/* Rincian Perhitungan Hari Kerja */}
+            {checkingDates && <p className="text-sm text-muted-foreground">Memeriksa jadwal kerja efektif…</p>}
+            {dateError && <p className="text-sm text-destructive">{dateError}</p>}
             {dateCalc && (
               <div
                 className={`flex items-start gap-2.5 rounded-xl border p-3.5 text-sm ${
@@ -479,11 +487,7 @@ export function CutiForm({
                   <p>Tanggal selesai tidak boleh lebih awal dari tanggal mulai.</p>
                 ) : workingDays === 0 ? (
                   <p>
-                    Rentang yang dipilih tidak memiliki hari kerja ({dateCalc.weekendDays} akhir pekan
-                    {dateCalc.holidayDays > 0
-                      ? `, ${dateCalc.holidayDays} cuti bersama`
-                      : ""}
-                    ).
+                    Rentang yang dipilih tidak memiliki hari kerja efektif.
                   </p>
                 ) : (
                   <div>
@@ -898,7 +902,7 @@ export function CutiForm({
               type="submit"
               disabled={
                 submitting ||
-                uploading ||
+                uploading || checkingDates || !!dateError || !dateCalc ||
                 Boolean(saldoWarning) ||
                 Boolean(dateCalc?.invalidOrder) ||
                 (Boolean(dateCalc) && workingDays === 0)
@@ -919,3 +923,4 @@ export function CutiForm({
     </Card>
   );
 }
+

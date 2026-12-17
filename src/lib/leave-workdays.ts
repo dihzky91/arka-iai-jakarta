@@ -53,3 +53,9 @@ export function summarizeLeaveWorkdays(dates: readonly string[], facts: readonly
   }
   return result;
 }
+
+
+/** New requests use their immutable effective dates; historical requests retain their range. */
+export function isCoveredByLeaveSnapshot(workDate:string, range:{start:string;end:string;dates?:readonly string[]|null}) {
+  return range.dates != null ? range.dates.includes(workDate) : range.start <= workDate && range.end >= workDate;
+}

@@ -7,6 +7,7 @@ import {
   eq,
   gte,
   inArray,
+  isNotNull,
   isNull,
   like,
   lte,
@@ -27,9 +28,14 @@ import {
   isOwnCutiAttachmentUrl,
   pendingCutiForApprover,
 } from "@/server/lib/cuti-access";
+import { lockAttendanceDayPairs } from "@/server/lib/attendance-lock";
+import { getEffectiveLeaveWorkDates } from "@/server/lib/leave-workdates";
+import { userHasExplicitCapability } from "@/server/lib/user-capabilities";
 import { HybridStorageProvider } from "@/lib/storage/providers/hybrid";
 import {
+  absenceReports,
   absensiKaryawan,
+  attendanceCorrectionEffective,
   cutiApprovalSteps,
   cutiBersama,
   divisi,
@@ -68,6 +74,7 @@ import { writeAuditLog } from "@/server/lib/audit";
 import { revalidateDashboardTag } from "@/server/actions/statistics";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import {
+  enumerateDates,
   calculateWorkingDays,
   formatIsoDateShortId,
   JENIS_CUTI_LABEL,
@@ -202,7 +209,7 @@ async function generateApprovalCode(tx: DBTransaction, tahun: number): Promise<s
 }
 
 async function lockCutiRequester(tx: DBTransaction, userId: string) {
-  await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("no key update");
 }
 
 async function getHolidayDatesForYears(years: number[], executor: DBTransaction | typeof db = db): Promise<string[]> {
@@ -238,13 +245,14 @@ async function syncApprovedCutiToAbsensi(tx: DBTransaction, params: {
   tanggalMulai: string;
   tanggalSelesai: string;
   approvalCode: string;
+  effectiveWorkDates?: string[] | null;
 }) {
   const startYear = Number(params.tanggalMulai.slice(0, 4));
   const endYear = Number(params.tanggalSelesai.slice(0, 4));
   const holidays = await getHolidayDatesForYears([startYear, endYear], tx);
-  const calc = calculateWorkingDays(params.tanggalMulai, params.tanggalSelesai, holidays);
+  const workDates = params.effectiveWorkDates ?? calculateWorkingDays(params.tanggalMulai, params.tanggalSelesai, holidays).workingDateList;
 
-  if (calc.workingDateList.length === 0) return;
+  if (workDates.length === 0) return;
 
   const absensiStatus: "cuti" | "sakit" =
     params.jenisCuti === "sakit" ? "sakit" : "cuti";
@@ -252,7 +260,7 @@ async function syncApprovedCutiToAbsensi(tx: DBTransaction, params: {
   const catatan = `${jenisLabel} disetujui (${params.approvalCode}) [cuti:${params.cutiId}]`;
 
   await tx.insert(absensiKaryawan).values(
-    calc.workingDateList.map((tanggal) => ({
+    workDates.map((tanggal) => ({
       id: crypto.randomUUID(),
       userId: params.userId,
       tanggal,
@@ -266,7 +274,7 @@ async function syncApprovedCutiToAbsensi(tx: DBTransaction, params: {
     target: [absensiKaryawan.userId, absensiKaryawan.tanggal, absensiKaryawan.sumber],
     targetWhere: sql`user_id IS NOT NULL`,
     set: { status: absensiStatus, catatan, updatedAt: new Date() },
-    setWhere: isNull(absensiKaryawan.jamMasuk),
+    setWhere: and(isNull(absensiKaryawan.jamMasuk), isNull(absensiKaryawan.jamPulang)),
   });
 }
 
@@ -278,6 +286,7 @@ async function removeSyncedCutiAbsensi(tx: DBTransaction, userId: string, cutiId
         eq(absensiKaryawan.userId, userId),
         eq(absensiKaryawan.sumber, "arka"),
         isNull(absensiKaryawan.jamMasuk),
+        isNull(absensiKaryawan.jamPulang),
         like(absensiKaryawan.catatan, `%[cuti:${cutiId}]%`),
       ),
     );
@@ -288,6 +297,7 @@ async function removeSyncedCutiAbsensi(tx: DBTransaction, userId: string, cutiId
 export async function getCutiFormOptions(tahunInput?: number): Promise<CutiFormOptions> {
   const session = await requirePermission("cuti", "view");
   await requirePermission("cuti", "create");
+  if (!await userHasExplicitCapability(session.user.id,"cuti:create")) throw new Error("Tidak memiliki hak cuti.");
   const tahun = tahunInput ?? new Date().getFullYear();
 
   const [config, approvers, colleagueRows, cutiBersamaDates, saldo] =
@@ -416,8 +426,14 @@ export async function uploadLampiranCuti(formData: FormData) {
 
 // ─── CREATE PENGAJUAN CUTI ────────────────────────────────────────────────────
 
+export async function previewEffectiveCutiDates(start: string,end: string) {
+  const session=await requireSession();
+  if (!await userHasExplicitCapability(session.user.id,"cuti:create")) throw new Error("Tidak memiliki hak cuti.");
+  return getEffectiveLeaveWorkDates(session.user.id,start,end);
+}
 export async function createPengajuanCuti(input: unknown) {
   const session = await requirePermission("cuti", "create");
+  if (!await userHasExplicitCapability(session.user.id,"cuti:create")) return {ok:false as const,error:"Tidak memiliki hak cuti."};
 
   const parsed = createCutiSchema.safeParse(input);
   if (!parsed.success) {
@@ -435,9 +451,9 @@ export async function createPengajuanCuti(input: unknown) {
   const endYear = Number(data.tanggalSelesai.slice(0, 4));
 
   // Ambil konfigurasi & hitung hari kerja (Senin-Jumat, kecualikan cuti bersama)
-  const [config, holidays, eligibleApprovers, [requester]] = await Promise.all([
+  if (startYear !== endYear) return {ok:false as const,error:"Ajukan cuti terpisah untuk setiap tahun saldo."};
+  const [config, eligibleApprovers, [requester]] = await Promise.all([
     getKonfigurasiCutiInternal(startYear),
-    getHolidayDatesForYears([startYear, endYear]),
     getEligibleApproverUsers(session.user.id),
     db
       .select({ id: users.id, namaLengkap: users.namaLengkap })
@@ -450,7 +466,10 @@ export async function createPengajuanCuti(input: unknown) {
     return { ok: false as const, error: "Data akun pemohon tidak ditemukan." };
   }
 
-  const calc = calculateWorkingDays(data.tanggalMulai, data.tanggalSelesai, holidays);
+  let workDates: string[];
+  try { workDates = await getEffectiveLeaveWorkDates(session.user.id,data.tanggalMulai,data.tanggalSelesai); }
+  catch(e) { return {ok:false as const,error:e instanceof Error ? e.message : "Jadwal tidak tersedia."}; }
+  const calc = {workingDays:workDates.length,workingDateList:workDates};
   if (calc.workingDays < 1) {
     return {
       ok: false as const,
@@ -552,6 +571,16 @@ export async function createPengajuanCuti(input: unknown) {
   const cutiId = crypto.randomUUID();
   const saved = await db.transaction(async (tx) => {
     await lockCutiRequester(tx, session.user.id);
+    await lockAttendanceDayPairs(tx,enumerateDates(data.tanggalMulai,data.tanggalSelesai).map(workDate=>({userId:session.user.id,workDate})));
+    const [absence] = await tx.select({id:absenceReports.id}).from(absenceReports).where(and(
+      eq(absenceReports.userId,session.user.id),
+      inArray(absenceReports.status,["pending","approved"]),
+      lte(absenceReports.startDate,data.tanggalSelesai),
+      gte(absenceReports.endDate,data.tanggalMulai),
+    )).limit(1);
+    if (absence) return {ok:false as const,error:"Tanggal bertumpang tindih dengan laporan sakit/izin."};
+    const currentDates = await getEffectiveLeaveWorkDates(session.user.id,data.tanggalMulai,data.tanggalSelesai,tx);
+    if (JSON.stringify(currentDates)!==JSON.stringify(workDates)) return {ok:false as const,error:"Jadwal berubah. Perbarui formulir."};
     // Validasi bentrok tanggal (overlap) dengan pengajuan cuti aktif milik user
     const overlapping = await tx
       .select({
@@ -600,6 +629,7 @@ export async function createPengajuanCuti(input: unknown) {
       tanggalMulai: data.tanggalMulai,
       tanggalSelesai: data.tanggalSelesai,
       jumlahHari: calc.workingDays,
+      effectiveWorkDates:workDates,
       alasan: data.alasan,
       status: "diajukan",
       lampiranUrl: data.lampiranUrl || null,
@@ -1085,6 +1115,7 @@ export async function processCutiApproval(input: unknown) {
           tanggalMulai: pengajuanCuti.tanggalMulai,
           tanggalSelesai: pengajuanCuti.tanggalSelesai,
           jumlahHari: pengajuanCuti.jumlahHari,
+          effectiveWorkDates:pengajuanCuti.effectiveWorkDates,
           status: pengajuanCuti.status,
           currentStep: pengajuanCuti.currentStep,
           totalSteps: pengajuanCuti.totalSteps,
@@ -1327,6 +1358,17 @@ export async function processCutiApproval(input: unknown) {
       )).limit(1);
       if (overlap) throw new CutiApprovalConflict("Tanggal bertumpang tindih dengan cuti yang sudah disetujui.");
 
+      if (cuti.effectiveWorkDates?.length) {
+        await lockAttendanceDayPairs(tx,cuti.effectiveWorkDates.map(workDate=>({userId:cuti.userId,workDate})));
+        const [attendanceConflict] = await tx.select({id:absensiKaryawan.id}).from(absensiKaryawan).where(and(
+          eq(absensiKaryawan.userId,cuti.userId),inArray(absensiKaryawan.tanggal,cuti.effectiveWorkDates),
+          inArray(absensiKaryawan.sumber,["arka","manual"]),or(isNotNull(absensiKaryawan.jamMasuk),isNotNull(absensiKaryawan.jamPulang)),
+        )).limit(1);
+        const [correctionConflict] = await tx.select({id:attendanceCorrectionEffective.requestId}).from(attendanceCorrectionEffective).where(and(
+          eq(attendanceCorrectionEffective.userId,cuti.userId),inArray(attendanceCorrectionEffective.workDate,cuti.effectiveWorkDates),
+        )).limit(1);
+        if(attendanceConflict||correctionConflict) throw new CutiApprovalConflict("Cuti bertentangan dengan fakta kehadiran. Selesaikan konflik sebelum menyetujui.");
+      }
       const approvalCode = await generateApprovalCode(tx, Number(getTodayIsoInJakarta(now).slice(0, 4)));
 
       await tx
@@ -1353,6 +1395,7 @@ export async function processCutiApproval(input: unknown) {
         tanggalMulai: cuti.tanggalMulai,
         tanggalSelesai: cuti.tanggalSelesai,
         approvalCode,
+        effectiveWorkDates:cuti.effectiveWorkDates,
       });
 
       notificationsToEmit.push({
@@ -1563,3 +1606,4 @@ export async function cancelPengajuanCuti(input: unknown) {
   revalidateNotificationPaths();
   return result;
 }
+

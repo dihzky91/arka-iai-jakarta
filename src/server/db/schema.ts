@@ -3076,6 +3076,7 @@ export const pengajuanCuti = pgTable(
     tanggalMulai: date("tanggal_mulai").notNull(),
     tanggalSelesai: date("tanggal_selesai").notNull(),
     jumlahHari: integer("jumlah_hari").notNull(),
+    effectiveWorkDates: jsonb("effective_work_dates").$type<string[]>(),
     alasan: text("alasan"),
     status: statusCutiEnum("status").notNull().default("draft"),
     approvalCode: varchar("approval_code", { length: 20 }),
@@ -3108,6 +3109,34 @@ export const pengajuanCuti = pgTable(
     idxCutiDelegasi: index("idx_cuti_delegasi_user_id").on(t.delegasiUserId),
   }),
 );
+
+// Separate non-quota absence reports; dates are immutable after submission.
+export const absenceReports = pgTable("absence_reports", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  kind: text("kind").$type<"sakit" | "izin">().notNull(),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date").notNull(),
+  workDates: jsonb("work_dates").$type<string[]>().notNull(),
+  reason: text("reason").notNull(),
+  status: text("status").$type<"pending" | "approved" | "rejected">().notNull().default("pending"),
+  evidenceRequired: boolean("evidence_required").notNull().default(false),
+  evidenceUrl: text("evidence_url"),
+  evidenceName: text("evidence_name"),
+  actualReturnDate: date("actual_return_date"),
+  evidenceDueDate: date("evidence_due_date"),
+  reviewedBy: text("reviewed_by").references(() => users.id, { onDelete: "restrict" }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewNote: text("review_note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => ({
+  byUser: index("idx_absence_reports_user_dates").on(t.userId, t.startDate, t.endDate),
+  byStatus: index("idx_absence_reports_status").on(t.status),
+  validKind: check("absence_reports_kind_check", sql`${t.kind} in ('sakit','izin')`),
+  validStatus: check("absence_reports_status_check", sql`${t.status} in ('pending','approved','rejected')`),
+  validRange: check("absence_reports_range_check", sql`${t.startDate} <= ${t.endDate}`),
+}));
 
 export const cutiApprovalSteps = pgTable(
   "cuti_approval_steps",
@@ -5173,3 +5202,4 @@ export const googleSheetAccess = pgTable(
 );
 
 export type GoogleSheetAccess = typeof googleSheetAccess.$inferSelect;
+

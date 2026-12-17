@@ -97,6 +97,7 @@ export const CAPABILITIES = [
   "absensi:location_detail",
   "absensi:correction_request",
   "absensi:correction_approve",
+  "absensi:absence_review",
   "absensi:export_self",
   "absensi:export_location",
   "absensi:export_all",
@@ -295,6 +296,7 @@ export const CAPABILITY_GROUPS: Array<{
       "absensi:location_detail",
       "absensi:correction_request",
       "absensi:correction_approve",
+      "absensi:absence_review",
       "absensi:export_self",
       "absensi:export_location",
       "absensi:export_all",
@@ -456,6 +458,7 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   "absensi:location_detail": "Lihat detail lokasi pegawai lain (memerlukan akses rekap semua pegawai)",
   "absensi:correction_request": "Ajukan koreksi absensi sendiri",
   "absensi:correction_approve": "Setujui/tolak koreksi absensi",
+  "absensi:absence_review": "Verifikasi laporan sakit dan izin pegawai",
   "absensi:export_self": "Ekspor Excel absensi sendiri",
   "absensi:export_location": "Ekspor lokasi GPS (memerlukan hak lihat lokasi dan ekspor sesuai cakupan)",
   "absensi:export_all": "Ekspor Excel semua pegawai (perlu akses rekap semua)",
@@ -668,3 +671,4 @@ export const DEFAULT_ROLE_CAPABILITIES: Record<
 export function isCapability(value: string): value is Capability {
   return (CAPABILITIES as readonly string[]).includes(value);
 }
+

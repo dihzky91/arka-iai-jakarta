@@ -1,4 +1,5 @@
 import "server-only";
+import { isCoveredByLeaveSnapshot } from "@/lib/leave-workdays";
 
 import { and, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
@@ -424,7 +425,7 @@ interface ResolverData {
   sharedHolidays: Awaited<ReturnType<typeof loadSharedHolidayMapForDates>>;
   shiftById: Map<string, ShiftDetail>;
   overridesByKey: Map<string, OverrideRow>;
-  cutiByUser: Map<string, Array<{ start: string; end: string }>>;
+  cutiByUser: Map<string, Array<{ start: string; end: string; dates?: string[] | null }>>;
   localLeaveByKey: Map<string, LocalLeaveRow[]>;
   factsByKey: Map<string, ResolverSessionFacts>;
 }
@@ -1088,11 +1089,11 @@ function evaluateScheduleDay(params: EvaluateDayParams): ResolvedAttendanceSched
 }
 
 function hasApprovedFullDayLeave(
-  ranges: ReadonlyArray<{ start: string; end: string }> | undefined,
+  ranges: ReadonlyArray<{ start: string; end: string; dates?: string[] | null }> | undefined,
   workDate: string,
 ): boolean {
   if (!ranges) return false;
-  return ranges.some((r) => r.start <= workDate && r.end >= workDate);
+  return ranges.some((r) => isCoveredByLeaveSnapshot(workDate,r));
 }
 
 /**
@@ -1197,6 +1198,7 @@ async function loadResolverData(params: {
           userId: pengajuanCuti.userId,
           tanggalMulai: pengajuanCuti.tanggalMulai,
           tanggalSelesai: pengajuanCuti.tanggalSelesai,
+          dates:pengajuanCuti.effectiveWorkDates,
         })
         .from(pengajuanCuti)
         .where(
@@ -1265,7 +1267,7 @@ async function loadResolverData(params: {
 
   for (const c of cutiRows) {
     const list = data.cutiByUser.get(c.userId) ?? [];
-    list.push({ start: c.tanggalMulai, end: c.tanggalSelesai });
+    list.push({ start: c.tanggalMulai, end: c.tanggalSelesai, dates:c.dates });
     data.cutiByUser.set(c.userId, list);
   }
 
@@ -1893,3 +1895,4 @@ export async function resolveAttendanceScheduleWithDataOverride(params: {
     purpose: "live",
   });
 }
+

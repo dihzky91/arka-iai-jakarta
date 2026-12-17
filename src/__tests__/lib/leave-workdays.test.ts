@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leaveRangeDates, summarizeLeaveWorkdays, type LeaveWorkdayFact } from "@/lib/leave-workdays";
+import { isCoveredByLeaveSnapshot, leaveRangeDates, summarizeLeaveWorkdays, type LeaveWorkdayFact } from "@/lib/leave-workdays";
 import { isAbsenceReportDateAllowed, isSickEvidenceRequired, sickEvidenceDeadline, getSickEvidenceState } from "@/lib/absence-policy";
 
 const dates = ["2026-12-18", "2026-12-19", "2026-12-20"];
@@ -53,5 +53,15 @@ describe("sick report/evidence policy", () => {
     expect(sickEvidenceDeadline("2026-12-18", ["2026-12-19", "2026-12-20"])).toBeNull();
     expect(getSickEvidenceState({ required: true, hasEvidence: false, dueDate: "2026-12-23", today: "2026-12-24" })).toBe("review_required");
     expect(getSickEvidenceState({ required: true, hasEvidence: true, dueDate: "2026-12-23", today: "2026-12-24" })).toBe("complete");
+  });
+});
+
+
+describe("immutable snapshot coverage",()=>{
+  it("never covers an off date for a new request, retaining legacy range semantics",()=>{
+    const range={start:"2026-12-18",end:"2026-12-20"};
+    expect(isCoveredByLeaveSnapshot("2026-12-19",{...range,dates:["2026-12-18"]})).toBe(false);
+    expect(isCoveredByLeaveSnapshot("2026-12-19",{...range,dates:null})).toBe(true);
+    expect(isCoveredByLeaveSnapshot("2026-12-19",{...range,dates:[]})).toBe(false);
   });
 });

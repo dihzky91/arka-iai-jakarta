@@ -1,4 +1,5 @@
 import "server-only";
+import { isCoveredByLeaveSnapshot } from "@/lib/leave-workdays";
 
 import { and, eq, gte, inArray, lte } from "drizzle-orm";
 import { db, type DB, type DBTransaction } from "@/server/db";
@@ -454,7 +455,7 @@ export async function resolveEffectiveAttendance(
         ),
       ),
     executor
-      .select({ id: pengajuanCuti.id })
+      .select({ id: pengajuanCuti.id, dates:pengajuanCuti.effectiveWorkDates })
       .from(pengajuanCuti)
       .where(
         and(
@@ -495,7 +496,7 @@ export async function resolveEffectiveAttendance(
     workDate,
     schedule,
     rawRows,
-    hasApprovedCuti: cutiRows.length > 0,
+    hasApprovedCuti: cutiRows.some(c=>c.dates ? c.dates.includes(workDate) : true),
     correctionOverlay,
   });
 }
@@ -569,6 +570,7 @@ export async function resolveEffectiveAttendanceBatch(params: {
         userId: pengajuanCuti.userId,
         tanggalMulai: pengajuanCuti.tanggalMulai,
         tanggalSelesai: pengajuanCuti.tanggalSelesai,
+        dates:pengajuanCuti.effectiveWorkDates,
       })
       .from(pengajuanCuti)
       .where(
@@ -608,11 +610,11 @@ export async function resolveEffectiveAttendanceBatch(params: {
 
   const cutiByUser = new Map<
     string,
-    Array<{ start: string; end: string }>
+    Array<{ start: string; end: string; dates?:string[] | null }>
   >();
   for (const c of approvedCutiRows) {
     const list = cutiByUser.get(c.userId) ?? [];
-    list.push({ start: c.tanggalMulai, end: c.tanggalSelesai });
+    list.push({ start: c.tanggalMulai, end: c.tanggalSelesai, dates:c.dates });
     cutiByUser.set(c.userId, list);
   }
 
@@ -641,7 +643,7 @@ export async function resolveEffectiveAttendanceBatch(params: {
 
       const userCuti = cutiByUser.get(userId) ?? [];
       const hasApprovedCuti = userCuti.some(
-        (c) => c.start <= workDate && c.end >= workDate,
+        (c) => isCoveredByLeaveSnapshot(workDate,c),
       );
 
       results.push(
@@ -663,3 +665,4 @@ export async function resolveEffectiveAttendanceBatch(params: {
 
   return results;
 }
+

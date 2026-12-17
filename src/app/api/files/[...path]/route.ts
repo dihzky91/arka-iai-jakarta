@@ -14,10 +14,11 @@ import {
   sanitizeDownloadFileName,
   stripTimestampPrefix,
 } from "@/lib/storage/file-url";
+import { userHasExplicitCapability } from "@/server/lib/user-capabilities";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { getGlobalAccess, getProjectRole } from "@/server/actions/_project-shared";
 import { db } from "@/server/db";
-import { pengajuanCuti } from "@/server/db/schema";
+import { absenceReports, pengajuanCuti } from "@/server/db/schema";
 import { cutiAttachmentFolder, cutiAttachmentVisibleTo, getCutiAttachmentFolderIndex } from "@/server/lib/cuti-access";
 import { canReadDokumenStorageKey } from "@/server/lib/dokumen-acl";
 
@@ -149,6 +150,12 @@ async function authorizeFileAccess(
       return NextResponse.json({ error: "Bad request" }, { status: 400 });
     }
 
+    const evidenceKey = `/api/files/${[...(hosted ? ["hosted"] : []), ...segments].join("/")}`;
+    const [absence] = await db.select({userId:absenceReports.userId}).from(absenceReports).where(eq(absenceReports.evidenceUrl,evidenceKey)).limit(1);
+    if(absence) {
+      const allowed = absence.userId === session.user.id || await userHasExplicitCapability(session.user.id,"absensi:absence_review");
+      return allowed ? null : NextResponse.json({error:"Forbidden"},{status:403});
+    }
     const access = await getCurrentUserAccess();
     const canView = access?.isSuperAdmin || access?.capabilities.includes("cuti:view");
     const canCreate = access?.capabilities.includes("cuti:create");
@@ -358,3 +365,4 @@ export async function GET(
     headers,
   });
 }
+

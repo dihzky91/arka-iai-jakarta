@@ -541,6 +541,9 @@ export function AbsensiManager({
         onSuccess={() => setRefreshKey((key) => key + 1)}
       />
 
+      <Button asChild variant="outline" className="min-h-11 w-full rounded-xl">
+        <Link href="/absensi/ketidakhadiran"><CalendarClock className="size-4" />Lapor Sakit / Izin Tidak Masuk</Link>
+      </Button>
       {(canRequestCorrection || canApproveCorrection || canManageCorrection ||
         canManageAttendanceGroups) && (
         <div role="group" aria-label="Tindakan absensi" className="flex flex-wrap gap-2 [&>*]:min-w-0 [&>*]:flex-[1_1_46%] lg:[&>*]:flex-[1_1_0%]">
@@ -625,3 +628,4 @@ export function AbsensiManager({
     </div>
   );
 }
+
