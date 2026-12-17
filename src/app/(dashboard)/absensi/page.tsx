@@ -21,7 +21,7 @@ export default async function Page({
     searchParams,
   ]);
 
-  const [canRequestCorrection, canApproveCorrection, canManageCorrection] =
+  const [canRequestCorrection, canApproveCorrection, canManageCorrection, canReviewAbsence] =
     await Promise.all([
       userHasExplicitCapability(
         session.user.id,
@@ -32,6 +32,7 @@ export default async function Page({
         "absensi:correction_approve",
       ),
       userHasExplicitCapability(session.user.id, "absensi:manage"),
+      userHasExplicitCapability(session.user.id, "absensi:absence_review"),
     ]);
 
   return (
@@ -52,6 +53,7 @@ export default async function Page({
         canRequestCorrection={canRequestCorrection}
         canApproveCorrection={canApproveCorrection}
         canManageCorrection={canManageCorrection}
+        canReviewAbsence={canReviewAbsence}
       />
     </PageWrapper>
   );

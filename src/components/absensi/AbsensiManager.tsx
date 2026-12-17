@@ -10,9 +10,7 @@ import {
   Calendar,
   CalendarClock,
   CalendarDays,
-  ClipboardList,
   Clock,
-  SlidersHorizontal,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -32,6 +30,7 @@ import {
 import { AbsensiCalendar } from "./AbsensiCalendar";
 import { AbsensiStats } from "./AbsensiStats";
 import { ClockInOutCard } from "./ClockInOutCard";
+import { AttendanceQuickActions } from "./AttendanceQuickActions";
 import type { TodayClockStatus } from "@/server/actions/absensi-clock";
 import {
   listEffectiveAttendance,
@@ -492,7 +491,6 @@ function EffectiveAttendancePanel({
   );
 }
 
-const actionClass = "h-auto min-h-11 gap-1.5 whitespace-normal rounded-xl px-2 py-2 text-center text-xs leading-4 has-[>svg]:px-2 sm:text-sm";
 const tabClass = "h-auto min-h-12 min-w-0 flex-col gap-1 whitespace-normal px-0 text-[11px] leading-4 sm:min-h-10 sm:flex-row sm:gap-2 sm:text-sm";
 
 export function AbsensiManager({
@@ -507,6 +505,7 @@ export function AbsensiManager({
   canRequestCorrection = false,
   canApproveCorrection = false,
   canManageCorrection = false,
+  canReviewAbsence = false,
 }: {
   currentUserId: string;
   initialClockStatus: TodayClockStatus | null;
@@ -519,6 +518,7 @@ export function AbsensiManager({
   canRequestCorrection?: boolean;
   canApproveCorrection?: boolean;
   canManageCorrection?: boolean;
+  canReviewAbsence?: boolean;
 }) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [focusedWorkDate, setFocusedWorkDate] = useState<string | null>(() =>
@@ -541,42 +541,14 @@ export function AbsensiManager({
         onSuccess={() => setRefreshKey((key) => key + 1)}
       />
 
-      <Button asChild variant="outline" className="min-h-11 w-full rounded-xl">
-        <Link href="/absensi/ketidakhadiran"><CalendarClock className="size-4" />Lapor Sakit / Izin Tidak Masuk</Link>
-      </Button>
-      {(canRequestCorrection || canApproveCorrection || canManageCorrection ||
-        canManageAttendanceGroups) && (
-        <div role="group" aria-label="Tindakan absensi" className="flex flex-wrap gap-2 [&>*]:min-w-0 [&>*]:flex-[1_1_46%] lg:[&>*]:flex-[1_1_0%]">
-          {canRequestCorrection && (
-            <Button asChild size="sm" variant="outline" className={actionClass}>
-              <Link href="/absensi/koreksi/baru">
-                <CalendarClock className="size-4" />
-                Ajukan Koreksi
-              </Link>
-            </Button>
-          )}
-          {(canRequestCorrection || canApproveCorrection || canManageCorrection) && (
-            <Button asChild size="sm" variant="outline" className={actionClass}>
-              <Link href="/absensi/koreksi">
-                <ClipboardList className="size-4" />
-                Daftar Koreksi
-              </Link>
-            </Button>
-          )}
-          {canManageAttendanceGroups && (
-            <Button asChild size="sm" variant="default" className={actionClass}>
-              <Link href="/absensi/kelola">
-                <SlidersHorizontal className="size-4" />
-                Kelola Absensi
-              </Link>
-            </Button>
-          )}
-        </div>
-      )}
-
-      {canReadReports && <Button asChild variant="outline" className="min-h-11 w-full rounded-xl">
-        <Link href="/absensi/laporan"><BarChart3 className="size-4" />Laporan Absensi</Link>
-      </Button>}
+      <AttendanceQuickActions
+        canRequestCorrection={canRequestCorrection}
+        canApproveCorrection={canApproveCorrection}
+        canManageCorrection={canManageCorrection}
+        canManageAttendanceGroups={canManageAttendanceGroups}
+        canReadReports={canReadReports}
+        canReviewAbsence={canReviewAbsence}
+      />
 
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList aria-label="Tampilan absensi" className="grid w-full grid-cols-4 gap-1 !h-auto p-1">

@@ -16,9 +16,9 @@ type Data = Awaited<ReturnType<typeof listAbsenceReports>>;
 const statusLabel = {pending:"Menunggu verifikasi",approved:"Terverifikasi",rejected:"Ditolak"};
 const evidenceLabel={optional:"Opsional",complete:"Sudah dilampirkan",pending:"Menunggu surat dokter",review_required:"Melewati tenggat – perlu review"};
 
-export function AbsenceReportPanel({data}:{data:Data}) {
+export function AbsenceReportPanel({data, view="sakit"}:{data:Data; view?:"sakit"|"izin"|"history"|"review"}) {
   const router=useRouter();
-  const [kind,setKind]=useState<"sakit"|"izin">("sakit");
+  const [kind,setKind]=useState<"sakit"|"izin">(view==="izin"?"izin":"sakit");
   const [from,setFrom]=useState(data.today);
   const [to,setTo]=useState(data.today);
   const [reason,setReason]=useState("");
@@ -35,9 +35,16 @@ export function AbsenceReportPanel({data}:{data:Data}) {
     e.preventDefault();
     void run(async()=>{await createAbsenceReport({kind,startDate:from,endDate:to,reason});setReason("");},"Laporan disimpan.");
   }
+  const reviewing = view==="review" && data.canReview;
+  const visibleRows = data.rows.filter(r => reviewing ? r.userId!==data.userId : r.userId===data.userId);
   return <div className="space-y-4">
     <Button asChild variant="outline"><Link href="/absensi">Kembali ke Absensi</Link></Button>
-    <Card><CardHeader><CardTitle>Laporkan ketidakhadiran</CardTitle></CardHeader>
+    <nav aria-label="Tampilan ketidakhadiran" className="flex flex-wrap gap-2">
+      <Button asChild variant={view==="sakit"||view==="izin"?"default":"outline"}><Link href="/absensi/ketidakhadiran?view=sakit">Lapor Sakit / Izin</Link></Button>
+      <Button asChild variant={view==="history"?"default":"outline"}><Link href="/absensi/ketidakhadiran?view=history">Riwayat Laporan</Link></Button>
+      {data.canReview&&<Button asChild variant={reviewing?"default":"outline"}><Link href="/absensi/ketidakhadiran?view=review">Verifikasi</Link></Button>}
+    </nav>
+    {view!=="history"&&!reviewing&&<Card><CardHeader><CardTitle>Laporkan ketidakhadiran</CardTitle></CardHeader>
       <CardContent><form onSubmit={submit} className="space-y-4">
         <div className="grid grid-cols-2 gap-2">
           <Button type="button" variant={kind==="sakit"?"default":"outline"} onClick={()=>setKind("sakit")}>Lapor Sakit</Button>
@@ -51,10 +58,10 @@ export function AbsenceReportPanel({data}:{data:Data}) {
         <Label htmlFor="absence-reason">Keterangan singkat</Label><Textarea id="absence-reason" value={reason} onChange={e=>setReason(e.target.value)} required minLength={3} maxLength={1000} placeholder="Tidak perlu mencantumkan diagnosis medis."/>
         <Button type="submit" disabled={busy}>Kirim laporan</Button>
       </form></CardContent>
-    </Card>
-    <h2 className="font-semibold">{data.canReview?"Laporan & verifikasi":"Laporan saya"}</h2>
-    {!data.rows.length&&<p className="text-sm text-muted-foreground">Belum ada laporan.</p>}
-    {data.rows.map(r=><Card key={r.id}><CardContent className="space-y-3 pt-5">
+    </Card>}
+    <h2 className="font-semibold">{reviewing?"Verifikasi Ketidakhadiran":"Laporan saya"}</h2>
+    {!visibleRows.length&&<p className="text-sm text-muted-foreground">Belum ada laporan.</p>}
+    {visibleRows.map(r=><Card key={r.id}><CardContent className="space-y-3 pt-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div><p className="font-medium">{r.kind==="sakit"?"Sakit":"Izin Tidak Masuk"} · {r.name}</p><p className="text-xs text-muted-foreground">{r.startDate} – {r.endDate} · {r.workDates.length} hari kerja</p></div>
         <Badge variant="outline">{statusLabel[r.status]}</Badge>

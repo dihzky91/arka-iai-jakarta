@@ -38,12 +38,12 @@ function refresh() {
   revalidatePath("/absensi/ketidakhadiran");
   revalidatePath("/absensi/laporan");
 }
-export async function listAbsenceReports() {
+export async function listAbsenceReports(scope?: "mine" | "review") {
   const userId = await activeUser();
   const canReview = await userHasExplicitCapability(userId, "absensi:absence_review");
   const rows = await db.select({ report: absenceReports, name: users.namaLengkap })
     .from(absenceReports).innerJoin(users, eq(absenceReports.userId, users.id))
-    .where(canReview ? undefined : eq(absenceReports.userId, userId))
+    .where(canReview && scope === "review" ? ne(absenceReports.userId, userId) : canReview && scope === undefined ? undefined : eq(absenceReports.userId, userId))
     .orderBy(desc(absenceReports.createdAt)).limit(100);
   const today = getTodayIsoInJakarta(new Date());
   return { userId, canReview, today, rows: rows.map(({report, name}) => ({
