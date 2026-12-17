@@ -6,7 +6,7 @@ import { resolveAttendanceScheduleBatch, type ScheduleExecutor } from "@/server/
 export async function resolveLeaveWorkdays(userId: string, start: string, end: string, executor?: ScheduleExecutor) {
   const dates = leaveRangeDates(start, end);
   const schedules = await resolveAttendanceScheduleBatch({
-    userIds: [userId], dates, executor, purpose: "attendance",
+    userIds: [userId], dates, executor, purpose: "leave",
   });
   return summarizeLeaveWorkdays(dates, Array.from(schedules.values()));
 }

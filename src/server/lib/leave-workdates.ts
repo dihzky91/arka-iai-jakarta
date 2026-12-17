@@ -14,7 +14,7 @@ export async function getEffectiveLeaveWorkDates(userId: string,start: string,en
 /** Deadline counts scheduled days even when the employee has already clocked in. */
 export async function getReturnScheduleDates(userId:string,start:string,end:string,executor?:ScheduleExecutor) {
   const dates=leaveRangeDates(start,end);
-  const schedules=await resolveAttendanceScheduleBatch({userIds:[userId],dates,executor,purpose:"attendance"});
+  const schedules=await resolveAttendanceScheduleBatch({userIds:[userId],dates,executor,purpose:"leave"});
   const workDates:string[]=[];
   for(const date of dates){
     const schedule=schedules.get(`${userId}:${date}`);

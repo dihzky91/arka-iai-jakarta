@@ -7,7 +7,7 @@ import {getCurrentUserAccess} from "@/server/actions/auth";
 
 export async function CoursePauseNotice({from,to,kelasId}:{from?:string;to?:string;kelasId?:string}){
  const access=await getCurrentUserAccess();
- if(!access||(!access.isSuperAdmin&&!access.capabilities.includes("jadwal_pelatihan:view")&&!access.capabilities.includes("jadwal_ujian:view")))return null;
+ if(!access||(!access.isSuperAdmin&&!access.capabilities.includes("jadwal_pelatihan:view")&&!access.capabilities.includes("jadwal_ujian:view")&&!access.capabilities.includes("course_logbook:view")))return null;
  const start=from??getTodayIsoInJakarta(new Date()),end=to??addDaysToIsoDate(start,7);
  const rows=await db.select({id:coursePauses.id,kelasId:coursePauses.kelasId,name:kelasPelatihan.namaKelas,start:coursePauses.startDate,end:coursePauses.endDate}).from(coursePauses).innerJoin(kelasPelatihan,eq(kelasPelatihan.id,coursePauses.kelasId)).where(and(isNull(coursePauses.cancelledAt),ne(kelasPelatihan.status,"cancelled"),kelasId?eq(coursePauses.kelasId,kelasId):undefined,lte(coursePauses.startDate,end),gte(coursePauses.endDate,addDaysToIsoDate(start,-1))));
  if(!rows.length)return null;

@@ -433,7 +433,7 @@ export async function previewEffectiveCutiDates(start: string,end: string) {
   if (!await userHasExplicitCapability(session.user.id,"cuti:create")) return {ok:false as const,error:"Tidak memiliki hak cuti."};
   if (!validOperationalDate(start)||!validOperationalDate(end)||end<start||start.slice(0,4)!==end.slice(0,4)) return {ok:false as const,error:"Rentang tanggal tidak valid atau berbeda tahun saldo."};
   try {return {ok:true as const,dates:await getEffectiveLeaveWorkDates(session.user.id,start,end)};}
-  catch {return {ok:false as const,error:"Jadwal belum lengkap atau bertentangan dengan catatan kehadiran. Hubungi pengelola absensi."};}
+  catch (err) {const message=err instanceof Error?err.message:"";const allowed=["Jadwal kerja belum lengkap. Hubungi pengelola absensi.","Rentang bertumpang tindih dengan kehadiran atau izin yang sudah tercatat.","Rentang tanggal tidak valid atau melebihi 366 hari."];return {ok:false as const,error:allowed.includes(message)?message:"Jadwal belum dapat diverifikasi. Hubungi pengelola absensi."};}
 }
 export async function createPengajuanCuti(input: unknown) {
   const session = await requirePermission("cuti", "create");

@@ -66,7 +66,7 @@ export type ScheduleExecutor = DB | DBTransaction;
  * histori/koreksi. `live` melewati snapshot dan mengevaluasi jadwal efektif
  * terkini (untuk scheduling, preview, dan ekspektasi pulang sesi terbuka).
  */
-export type AttendanceSchedulePurpose = "attendance" | "live";
+export type AttendanceSchedulePurpose = "attendance" | "live" | "leave";
 
 /**
  * Sumber jadwal efektif yang dilaporkan resolver. `snapshot` berarti baris
@@ -834,7 +834,7 @@ function evaluateScheduleDay(params: EvaluateDayParams): ResolvedAttendanceSched
   const facts = data.factsByKey.get(key) ?? EMPTY_SESSION_FACTS;
 
   // 1. Snapshot immutable menang untuk purpose `attendance`.
-  if (purpose === "attendance") {
+  if (purpose !== "live") {
     const snapshot = data.snapshots.get(key);
     if (snapshot) {
       const snapshotSchedule = hydrateFromSnapshotRow(snapshot);
@@ -857,7 +857,8 @@ function evaluateScheduleDay(params: EvaluateDayParams): ResolvedAttendanceSched
     data.membershipsByUser.get(userId) ?? [],
     workDate,
   );
-  const featureEnabled = data.enabledUsers.has(userId);
+  // Leave eligibility is checked by the caller. The rollout controls attendance features, not leave entitlement.
+  const featureEnabled = purpose === "leave" || data.enabledUsers.has(userId);
 
   // 2. Legacy: cohort nonaktif atau tanpa membership.
   if (!featureEnabled || covering.length === 0) {
@@ -1140,7 +1141,7 @@ async function loadResolverData(params: {
     attendanceFactRows,
     correctionOverlayRows,
   ] = await Promise.all([
-      purpose === "attendance"
+      purpose !== "live"
         ? executor
             .select()
             .from(attendanceDaySnapshots)
