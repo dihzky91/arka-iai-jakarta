@@ -1,3 +1,4 @@
+import { CoursePauseNotice } from "@/components/jadwal-otomatis/CoursePauseNotice";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -117,6 +118,7 @@ export default async function Page({ params }: Props) {
           </Link>
         </Button>
       </div>
+      <CoursePauseNotice kelasId={id}/>
       <Tabs defaultValue="ringkasan" className="w-full">
         <TabsList className="mb-4 h-auto w-full flex-wrap justify-start">
           <TabsTrigger value="ringkasan">Ringkasan</TabsTrigger>

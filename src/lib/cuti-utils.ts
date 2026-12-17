@@ -48,7 +48,7 @@ export const JENIS_CUTI_OPTIONS: Array<{
   },
   {
     value: "kematian",
-    label: "Cuti Kematian",
+    label: "Cuti Kedukaan",
     potongSaldo: false,
     hint: "Tidak memotong saldo cuti tahunan",
   },

@@ -316,6 +316,10 @@ export function getNotificationTargetUrl(
         return `/cuti?tab=approval&highlight=${encodeURIComponent(entitasId)}`;
       }
       return `/cuti?tab=mine&highlight=${encodeURIComponent(entitasId)}`;
+    case "partial_absence_review":
+      return "/absensi/ketidakhadiran/izin-jam-kerja?view=review";
+    case "partial_absence":
+      return "/absensi/ketidakhadiran/izin-jam-kerja";
     case "attendance_correction":
       return `/absensi/koreksi/${encodeURIComponent(entitasId)}`;
     case "attendance_reminder":

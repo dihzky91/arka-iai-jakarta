@@ -26,7 +26,9 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { DateInputId } from "@/components/ui/date-input-id";
+import { parseIndonesianDate } from "@/lib/date-input-id";
+import { getTodayIsoInJakarta } from "@/lib/utils";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -80,7 +82,22 @@ export function CutiForm({
     lampiranNama: "",
   });
 
-  const requestedYear=Number(form.tanggalMulai.slice(0,4)) || new Date().getFullYear();
+  const [startDraft,setStartDraft]=useState("");
+  const [endDraft,setEndDraft]=useState("");
+  const [requestedYear,setRequestedYear]=useState(()=>Number(getTodayIsoInJakarta(new Date()).slice(0,4)));
+  const [verifiedRange,setVerifiedRange]=useState("");
+  const rangeKey=form.tanggalMulai+"|"+form.tanggalSelesai;
+  function updateDate(side:"start"|"end",draft:string) {
+    const iso=parseIndonesianDate(draft)??"";
+    if(side==="start") {
+      setStartDraft(draft);
+      if(iso)setRequestedYear(Number(iso.slice(0,4)));
+      setForm(f=>({...f,tanggalMulai:iso}));
+    } else {
+      setEndDraft(draft);
+      setForm(f=>({...f,tanggalSelesai:iso}));
+    }
+  }
   useEffect(() => {
     let active = true;
     const tahun = requestedYear;
@@ -105,22 +122,27 @@ export function CutiForm({
   const [dateError,setDateError]=useState("");
   useEffect(()=>{
     let active=true;
-    setDateCalc(null); setDateError("");
+    setDateCalc(null); setDateError(""); setVerifiedRange("");
     const {tanggalMulai:start,tanggalSelesai:end}=form;
     if(!start||!end) {setCheckingDates(false);return;}
+    if(start.slice(0,4)!==end.slice(0,4)){setDateError("Ajukan cuti terpisah untuk setiap tahun saldo.");setCheckingDates(false);return;}
     if(start>end){setDateCalc({invalidOrder:true});setCheckingDates(false);return;}
     setCheckingDates(true);
     const timer=setTimeout(()=>{
       previewEffectiveCutiDates(start,end).then(dates=>{
-        if(active)setDateCalc({invalidOrder:false,workingDays:dates.length,totalCalendarDays:enumerateDates(start,end).length,weekendDays:0,holidayDays:0});
-      }).catch(e=>{if(active)setDateError(e instanceof Error?e.message:"Jadwal belum dapat diverifikasi.");})
+        if(active){
+          if(!dates.ok){setDateError(dates.error);return;}
+          setDateCalc({invalidOrder:false,workingDays:dates.dates.length,totalCalendarDays:enumerateDates(start,end).length,weekendDays:0,holidayDays:0});
+          setVerifiedRange(start+"|"+end);
+        }
+      }).catch(()=>{if(active)setDateError("Jadwal kerja belum dapat diverifikasi. Coba lagi.");})
       .finally(()=>{if(active)setCheckingDates(false);});
     },250);
     return ()=>{active=false;clearTimeout(timer);};
   },[form.tanggalMulai,form.tanggalSelesai]);
 
   const workingDays =
-    dateCalc && !dateCalc.invalidOrder ? dateCalc.workingDays : 0;
+    dateCalc && !dateCalc.invalidOrder && verifiedRange===rangeKey ? dateCalc.workingDays : 0;
 
   const isTwoSteps = (options?.konfigurasi.jumlahTahapApproval ?? 2) === 2;
   const lockedApproverStep2 = options?.konfigurasi.lockedApproverStep2 ?? null;
@@ -229,6 +251,7 @@ export function CutiForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
+    if (loadingOptions || options?.konfigurasi.tahun !== requestedYear || checkingDates || verifiedRange!==rangeKey) {toast.error("Tunggu pemeriksaan tanggal dan konfigurasi cuti.");return;}
     if (!form.jenisCuti) {
       toast.error("Pilih jenis cuti terlebih dahulu.");
       return;
@@ -287,6 +310,7 @@ export function CutiForm({
         toast.success(
           `Pengajuan cuti (${res.data.jumlahHari} hari kerja) berhasil dikirim ke approver.`,
         );
+        setStartDraft("");setEndDraft("");
         setForm({
           jenisCuti: "",
           tanggalMulai: "",
@@ -312,7 +336,7 @@ export function CutiForm({
     }
   };
 
-  if (loadingOptions) {
+  if (loadingOptions && !options) {
     return (
       <Card className="max-w-3xl">
         <CardHeader>
@@ -342,8 +366,7 @@ export function CutiForm({
       <CardHeader className="border-b border-border/60">
         <CardTitle>Form Pengajuan Cuti</CardTitle>
         <CardDescription>
-          Hari kerja dihitung otomatis Senin–Jumat (Sabtu, Minggu, dan Cuti Bersama tidak
-          memotong saldo). Pengajuan akan melalui{" "}
+          Hari kerja dihitung dari jadwal kerja efektif pegawai. Pengajuan akan melalui{" "}
           <strong>
             {isTwoSteps ? "2 tahap persetujuan" : "1 tahap persetujuan"}
           </strong>
@@ -352,62 +375,11 @@ export function CutiForm({
       </CardHeader>
 
       <CardContent className="pt-6">
-        {/* Saldo Info */}
-        {saldo && (saldo.tahunan || saldo.kompensasi) ? (
-          <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {saldo.tahunan && (
-              <div className="rounded-xl border border-border/60 bg-muted/30 p-3.5">
-                <p className="text-xs text-muted-foreground">Sisa Cuti Tahunan</p>
-                <p className="mt-0.5 text-xl font-semibold">
-                  {saldo.tahunan.sisaCuti}{" "}
-                  <span className="text-sm font-normal text-muted-foreground">
-                    / {saldo.tahunan.kuotaAwal} hari
-                  </span>
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Terpakai: {saldo.tahunan.cutiTerpakai} · Cuti bersama:{" "}
-                  {saldo.tahunan.cutiBersamaTerpakai}
-                  {saldo.tahunan.pendingHari > 0 && (
-                    <span className="font-medium text-blue-600 dark:text-blue-400">
-                      {" "}
-                      · Pending: {saldo.tahunan.pendingHari} hari
-                    </span>
-                  )}
-                </p>
-              </div>
-            )}
-            {saldo.kompensasi && (
-              <div className="rounded-xl border border-border/60 bg-muted/30 p-3.5">
-                <p className="text-xs text-muted-foreground">
-                  Sisa Cuti Kompensasi
-                </p>
-                <p className="mt-0.5 text-xl font-semibold">
-                  {saldo.kompensasi.sisa}{" "}
-                  <span className="text-sm font-normal text-muted-foreground">
-                    / {saldo.kompensasi.kuota} hari
-                  </span>
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  Terpakai: {saldo.kompensasi.terpakai}
-                  {saldo.kompensasi.pendingHari > 0 && (
-                    <span className="font-medium text-blue-600 dark:text-blue-400">
-                      {" "}
-                      · Pending: {saldo.kompensasi.pendingHari} hari
-                    </span>
-                  )}
-                </p>
-              </div>
-            )}
-          </div>
-        ) : (
-          <div className="mb-6 flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <p>
-              Saldo cuti tahun berjalan Anda belum tersedia. Hubungi HRD/Admin untuk
-              melakukan Sync Saldo Karyawan agar dapat mengajukan Cuti Tahunan/Kompensasi.
-            </p>
-          </div>
+        {loadingOptions && <p className="mb-3 text-sm text-muted-foreground" role="status">Memuat konfigurasi cuti tahun {requestedYear}…</p>}
+        {saldo && options?.konfigurasi.tahun===requestedYear && (
+          <p className="mb-3 text-xs text-muted-foreground">Saldo {requestedYear}: tahunan {saldo.tahunan?.sisaCuti??"—"} hari · kompensasi {saldo.kompensasi?.sisa??"—"} hari</p>
         )}
+        {!loadingOptions && !saldo && <p className="mb-3 text-sm text-destructive">Saldo belum tersedia. Hubungi pengelola cuti.</p>}
 
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Jenis & Tanggal */}
@@ -439,35 +411,11 @@ export function CutiForm({
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="tanggalMulai">Tanggal Mulai *</Label>
-                <Input
-                  id="tanggalMulai"
-                  type="date"
-                  value={form.tanggalMulai}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      tanggalMulai: e.target.value,
-                      tanggalSelesai:
-                        !f.tanggalSelesai || f.tanggalSelesai < e.target.value
-                          ? e.target.value
-                          : f.tanggalSelesai,
-                    }))
-                  }
-                  required
-                />
+                <DateInputId id="tanggalMulai" value={startDraft} onChange={v=>updateDate("start",v)} required/>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="tanggalSelesai">Tanggal Selesai *</Label>
-                <Input
-                  id="tanggalSelesai"
-                  type="date"
-                  min={form.tanggalMulai || undefined}
-                  value={form.tanggalSelesai}
-                  onChange={(e) =>
-                    setForm((f) => ({ ...f, tanggalSelesai: e.target.value }))
-                  }
-                  required
-                />
+                <DateInputId id="tanggalSelesai" value={endDraft} min={form.tanggalMulai||undefined} onChange={v=>updateDate("end",v)} required/>
               </div>
             </div>
 
@@ -902,7 +850,7 @@ export function CutiForm({
               type="submit"
               disabled={
                 submitting ||
-                uploading || checkingDates || !!dateError || !dateCalc ||
+                uploading || loadingOptions || options?.konfigurasi.tahun!==requestedYear || checkingDates || verifiedRange!==rangeKey || !!dateError || !dateCalc ||
                 Boolean(saldoWarning) ||
                 Boolean(dateCalc?.invalidOrder) ||
                 (Boolean(dateCalc) && workingDays === 0)

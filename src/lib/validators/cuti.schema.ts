@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { JENIS_CUTI_VALUES } from "@/lib/cuti-utils";
+import { validOperationalDate } from "@/lib/date-input-id";
 
 const isoDate = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD");
+  .refine(validOperationalDate, "Tanggal harus lengkap dan valid");
 
 export const createCutiSchema = z
   .object({

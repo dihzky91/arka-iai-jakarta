@@ -4,7 +4,7 @@ import { getAttendanceQuickActions } from "@/lib/attendance-quick-actions";
 describe("attendance quick actions", () => {
   it("keeps sickness, permission and history accessible independent of cuti RBAC", () => {
     const actions = getAttendanceQuickActions({});
-    expect(actions.absence.map(a => a.id)).toEqual(["sakit", "izin", "history"]);
+    expect(actions.absence.map(a => a.id)).toEqual(["sakit", "izin", "partial", "history"]);
     expect(actions.corrections).toEqual([]);
     expect(actions.other).toEqual([]);
   });
@@ -19,6 +19,6 @@ describe("attendance quick actions", () => {
   it("keeps management, reports and absence verification independent", () => {
     expect(getAttendanceQuickActions({canManageAttendanceGroups:true}).other.map(a=>a.id)).toEqual(["manage"]);
     expect(getAttendanceQuickActions({canReadReports:true}).other.map(a=>a.id)).toEqual(["report"]);
-    expect(getAttendanceQuickActions({canReviewAbsence:true}).other.map(a=>a.id)).toEqual(["review"]);
+    expect(getAttendanceQuickActions({canReviewAbsence:true}).other.map(a=>a.id)).toEqual(["review","partial-review"]);
   });
 });

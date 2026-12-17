@@ -1,7 +1,9 @@
+import { CoursePauseNotice } from "@/components/jadwal-otomatis/CoursePauseNotice";
 import type { Metadata } from "next";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { CatatanWeekendView } from "@/components/jadwal-ujian/CatatanWeekendView";
 import { getWeekendBriefingWorkspace } from "@/server/actions/jadwal-ujian/catatanWeekend";
+import { addDaysToIsoDate } from "@/lib/utils";
 import { isIsoDate, jakartaToday, logbookPage } from "@/lib/jadwal-ujian/logbook-period";
 
 export const metadata: Metadata = { title: "Logbook Kursus | ARKA" };
@@ -20,6 +22,7 @@ export default async function Page({ searchParams }: {
   );
   return (
     <PageWrapper title="Logbook Kursus" description="Catatan koordinasi, jadwal kelas, dan tindak lanjut operasional tim kursus.">
+      <CoursePauseNotice from={initialData.weekendStartDate} to={addDaysToIsoDate(initialData.weekendStartDate,type==="weekdays"?4:1)}/>
       <CatatanWeekendView key={`${type}:${initialData.weekendStartDate}`} initialData={initialData} />
     </PageWrapper>
   );

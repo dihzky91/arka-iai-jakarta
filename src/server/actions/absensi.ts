@@ -25,6 +25,7 @@ import {
   attendancePenugasanSessions as assignment,
   pengajuanPenugasan as task,
   absensiKaryawan,
+  partialAbsenceReports,
   attendanceDaySnapshots,
   attendanceGroupMemberships,
   pengajuanCuti,
@@ -764,7 +765,7 @@ export async function attendanceReport(input: unknown) {
   const correctionsAllowed=full && (mine
     ? await userHasExplicitCapability(access.userId,"absensi:correction_request")
     : access.isSuperAdmin || await userHasExplicitCapability(access.userId,"absensi:correction_approve"));
-  const [result,gps,corrections,sessions]=await Promise.all([
+  const [result,gps,corrections,sessions,partial]=await Promise.all([
     view==="gps"?null:loadEffectiveList({scope,from,to,includeStats:true},true),
     (full || view==="gps") && gpsAllowed?locationData(from,to,mine?access.userId:undefined):null,
     correctionsAllowed?db.select({name:users.namaLengkap,date:correction.workDate,state:correction.state,
@@ -780,6 +781,10 @@ export async function attendanceReport(input: unknown) {
       .where(and(gte(assignment.workDate,from),lte(assignment.workDate,to),eq(users.isActive,true),
         mine?eq(assignment.userId,access.userId):undefined))
       .orderBy(desc(assignment.workDate),asc(users.namaLengkap)):[],
+    full?db.select({name:users.namaLengkap,date:partialAbsenceReports.workDate,kind:partialAbsenceReports.kind,start:partialAbsenceReports.startedAt,end:partialAbsenceReports.returnedAt,status:partialAbsenceReports.status})
+      .from(partialAbsenceReports).innerJoin(users,eq(users.id,partialAbsenceReports.userId))
+      .where(and(gte(partialAbsenceReports.workDate,from),lte(partialAbsenceReports.workDate,to),mine?eq(partialAbsenceReports.userId,access.userId):undefined))
+      .orderBy(desc(partialAbsenceReports.workDate),asc(users.namaLengkap)):[],
   ]);
   const records=result?.rows??[];
   const tables:Record<string,ReportTable>={};
@@ -821,6 +826,7 @@ export async function attendanceReport(input: unknown) {
       for(const r of gps?.table.rows??[])if(["Mulai dinas","Tiba di tujuan","Selesai dinas"].includes(String(r[3])))
         duty.rows.push([r[0]!,r[1]!,r[3]!,r[4]!,r[2]!,"",""]);
       tables["Dinas dan Penugasan"]=duty;
+      tables["Izin Jam Kerja"]={columns:["Pegawai","Tanggal kerja","Jenis","Keluar dilaporkan WIB","Kembali dilaporkan WIB","Status"],rows:partial.map(r=>[r.name,r.date,r.kind==="temporary"?"Keluar sementara":"Pulang lebih awal",stamp(r.start),stamp(r.end),r.status])};
       if(correctionsAllowed)tables["Koreksi"]={columns:["Pegawai","Tanggal kerja","Diajukan WIB","Usulan masuk","Usulan pulang","Status","Diputuskan WIB"],
         rows:corrections.map(c=>[c.name,c.date,stamp(c.created),stamp(c.start),stamp(c.end),c.state,stamp(c.decided)])};
       if(access.view_anomaly)tables["Anomali"]=buildTable(records,dates,"anomaly",now);

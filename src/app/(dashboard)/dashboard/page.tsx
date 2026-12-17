@@ -1,3 +1,4 @@
+import { CoursePauseNotice } from "@/components/jadwal-otomatis/CoursePauseNotice";
 import type { Metadata } from "next";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { getRoleDashboardData, getProjectCentricData } from "@/server/actions/statistics";
@@ -34,12 +35,13 @@ export default async function DashboardPage() {
   ]);
 
   return (
+    <><CoursePauseNotice/>
     <DashboardContent
       data={data}
       projectData={projectData}
       preferences={preferences}
       clockStatus={clockStatus}
       userName={userName}
-    />
+    /></>
   );
 }

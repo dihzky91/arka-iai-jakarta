@@ -5203,3 +5203,37 @@ export const googleSheetAccess = pgTable(
 
 export type GoogleSheetAccess = typeof googleSheetAccess.$inferSelect;
 
+
+
+export const coursePauses = pgTable("course_pauses", {
+  id: text("id").primaryKey(),
+  kelasId: text("kelas_id").notNull().references(() => kelasPelatihan.id),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date").notNull(),
+  reason: text("reason").notNull(),
+  createdBy: text("created_by").notNull().references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  cancelledBy: text("cancelled_by").references(() => users.id),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+}, t => [index("course_pauses_class_dates").on(t.kelasId,t.startDate,t.endDate),
+  check("course_pauses_dates_check", sql`${t.endDate} >= ${t.startDate}`)]);
+
+export const partialAbsenceReports = pgTable("partial_absence_reports", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id),
+  workDate: date("work_date").notNull(),
+  kind: text("kind").$type<"temporary" | "early_departure">().notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  returnedAt: timestamp("returned_at", { withTimezone: true }),
+  reason: text("reason").notNull(),
+  status: text("status").$type<"pending" | "approved" | "rejected">().notNull().default("pending"),
+  reviewedBy: text("reviewed_by").references(() => users.id),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewNote: text("review_note"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("partial_absence_user_date").on(t.userId,t.workDate),
+  index("partial_absence_status_date").on(t.status,t.workDate),
+  check("partial_absence_kind_check", sql`${t.kind} IN ('temporary','early_departure')`),
+  check("partial_absence_status_check", sql`${t.status} IN ('pending','approved','rejected')`),
+  check("partial_absence_times_check", sql`${t.returnedAt} IS NULL OR (${t.kind} = 'temporary' AND ${t.returnedAt} > ${t.startedAt})`)]);

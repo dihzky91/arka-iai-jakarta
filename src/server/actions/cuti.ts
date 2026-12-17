@@ -15,6 +15,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { getTodayIsoInJakarta } from "@/lib/utils";
+import { validOperationalDate } from "@/lib/date-input-id";
 import { revalidatePath } from "next/cache";
 import { db, type DBTransaction } from "@/server/db";
 import {
@@ -298,7 +299,8 @@ export async function getCutiFormOptions(tahunInput?: number): Promise<CutiFormO
   const session = await requirePermission("cuti", "view");
   await requirePermission("cuti", "create");
   if (!await userHasExplicitCapability(session.user.id,"cuti:create")) throw new Error("Tidak memiliki hak cuti.");
-  const tahun = tahunInput ?? new Date().getFullYear();
+  const tahun = tahunInput ?? Number(getTodayIsoInJakarta(new Date()).slice(0,4));
+  if (!Number.isInteger(tahun) || tahun<1900 || tahun>9999) throw new Error("Tahun tidak valid.");
 
   const [config, approvers, colleagueRows, cutiBersamaDates, saldo] =
     await Promise.all([
@@ -428,8 +430,10 @@ export async function uploadLampiranCuti(formData: FormData) {
 
 export async function previewEffectiveCutiDates(start: string,end: string) {
   const session=await requireSession();
-  if (!await userHasExplicitCapability(session.user.id,"cuti:create")) throw new Error("Tidak memiliki hak cuti.");
-  return getEffectiveLeaveWorkDates(session.user.id,start,end);
+  if (!await userHasExplicitCapability(session.user.id,"cuti:create")) return {ok:false as const,error:"Tidak memiliki hak cuti."};
+  if (!validOperationalDate(start)||!validOperationalDate(end)||end<start||start.slice(0,4)!==end.slice(0,4)) return {ok:false as const,error:"Rentang tanggal tidak valid atau berbeda tahun saldo."};
+  try {return {ok:true as const,dates:await getEffectiveLeaveWorkDates(session.user.id,start,end)};}
+  catch {return {ok:false as const,error:"Jadwal belum lengkap atau bertentangan dengan catatan kehadiran. Hubungi pengelola absensi."};}
 }
 export async function createPengajuanCuti(input: unknown) {
   const session = await requirePermission("cuti", "create");

@@ -11,7 +11,7 @@ import { getAttendanceQuickActions, type AttendanceQuickAction, type AttendanceQ
 import { cn } from "@/lib/utils";
 
 const icons: Record<AttendanceQuickActionId, LucideIcon> = {
-  sakit: HeartPulse, izin: CalendarMinus, history: History,
+  sakit: HeartPulse, izin: CalendarMinus, history: History, partial: CalendarClock, "partial-review": ClipboardCheck,
   "correction-new": CalendarClock, "correction-list": ClipboardList,
   report: BarChart3, manage: SlidersHorizontal, review: ClipboardCheck,
 };

@@ -1,3 +1,5 @@
+import { CoursePausePanel } from "@/components/jadwal-otomatis/CoursePausePanel";
+import { listCoursePauses } from "@/server/actions/jadwal-otomatis/course-pauses";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus, Settings } from "lucide-react";
@@ -13,9 +15,10 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const [access, data] = await Promise.all([
+  const [access, data, pauses] = await Promise.all([
     getCurrentUserAccess(),
     listKelasOtomatis(),
+    listCoursePauses(),
   ]);
 
   const canManage =
@@ -47,6 +50,7 @@ export default async function Page() {
     >
       <div className="space-y-5">
         <KelasRingkasan classes={data} />
+        <CoursePausePanel classes={data} rows={pauses} canManage={canManage} />
         <KelasOtomatisTable initialData={data} canManage={canManage} />
       </div>
     </PageWrapper>

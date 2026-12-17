@@ -6,19 +6,20 @@ import {
   Plus,
   ListChecks,
   FileDown,
-  CheckSquare,
   Users,
   Eye,
   Search,
   Settings2,
   Paperclip,
   SlidersHorizontal,
+  Ellipsis,
 } from "lucide-react";
 import { MobileBottomSheet } from "@/components/ui/mobile-bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import {
   Select,
   SelectContent,
@@ -510,10 +511,13 @@ export function CutiManager({
     normalizeInitialTab(initialTab),
   );
   const [refreshKey, setRefreshKey] = useState(0);
+  const [moreOpen,setMoreOpen]=useState(false);
   const [saldo, setSaldo] = useState<SaldoCutiResponse | null>(null);
   const [summary, setSummary] = useState<CutiSummaryCounts | null>(null);
   const [linkedRow, setLinkedRow] = useState<CutiRow | null>(null);
   const [linkError, setLinkError] = useState(false);
+
+  useEffect(()=>{setActiveTab(normalizeInitialTab(initialTab));},[initialTab,highlightId]);
 
   // Resolve notifications by document ID, not by the current paginated list.
   useEffect(() => {
@@ -560,171 +564,60 @@ export function CutiManager({
 
   return (
     <div className="space-y-4">
-      {/* Saldo Widget */}
       {summary?.canCreate && saldo && (saldo.tahunan || saldo.kompensasi) && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {saldo.tahunan && (
-            <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-              <p className="text-sm text-muted-foreground">Cuti Tahunan</p>
-              <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-2xl font-semibold">
-                  {saldo.tahunan.sisaCuti}
-                </span>
-                <span className="text-sm text-muted-foreground">
-                  / {saldo.tahunan.kuotaAwal} hari
-                </span>
-              </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary transition-all"
-                  style={{
-                    width: `${
-                      saldo.tahunan.kuotaAwal > 0
-                        ? Math.min(
-                            100,
-                            (saldo.tahunan.sisaCuti / saldo.tahunan.kuotaAwal) *
-                              100,
-                          )
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Terpakai: {saldo.tahunan.cutiTerpakai} · Cuti bersama:{" "}
-                {saldo.tahunan.cutiBersamaTerpakai}
-                {saldo.tahunan.pendingHari > 0 && (
-                  <span className="font-medium text-blue-600 dark:text-blue-400">
-                    {" "}
-                    · Pending: {saldo.tahunan.pendingHari}
-                  </span>
-                )}
-              </p>
-            </div>
-          )}
-          {saldo.kompensasi && (
-            <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-              <p className="text-sm text-muted-foreground">Cuti Kompensasi</p>
-              <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-2xl font-semibold">
-                  {saldo.kompensasi.sisa}
-                </span>
-                <span className="text-sm text-muted-foreground">
-                  / {saldo.kompensasi.kuota} hari
-                </span>
-              </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-emerald-500 transition-all"
-                  style={{
-                    width: `${
-                      saldo.kompensasi.kuota > 0
-                        ? Math.min(
-                            100,
-                            (saldo.kompensasi.sisa / saldo.kompensasi.kuota) *
-                              100,
-                          )
-                        : 0
-                    }%`,
-                  }}
-                />
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Terpakai: {saldo.kompensasi.terpakai}
-                {saldo.kompensasi.pendingHari > 0 && (
-                  <span className="font-medium text-blue-600 dark:text-blue-400">
-                    {" "}
-                    · Pending: {saldo.kompensasi.pendingHari}
-                  </span>
-                )}
-              </p>
-            </div>
-          )}
-          {saldo.tahunan && (
-            <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-              <p className="text-sm text-muted-foreground">Cuti Bersama</p>
-              <div className="mt-1 flex items-baseline gap-1">
-                <span className="text-2xl font-semibold">
-                  {saldo.tahunan.cutiBersamaTerpakai}
-                </span>
-                <span className="text-sm text-muted-foreground">hari</span>
-              </div>
-              <p className="mt-2 text-xs text-muted-foreground">
-                Memotong saldo cuti tahunan (maksimal sesuai konfigurasi)
-              </p>
-            </div>
-          )}
-        </div>
+        <section aria-label="Saldo cuti" className="rounded-2xl border border-border/60 bg-card p-3.5 shadow-xs sm:p-4">
+          <p className="mb-3 text-sm font-medium">Saldo Cuti</p>
+          <div className="grid grid-cols-2 gap-3">
+            {saldo.tahunan && <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">Tahunan</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums">{saldo.tahunan.sisaCuti} <span className="text-xs font-normal text-muted-foreground">/ {saldo.tahunan.kuotaAwal} hari</span></p>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary" style={{width: saldo.tahunan.kuotaAwal>0?Math.max(0,Math.min(100,saldo.tahunan.sisaCuti/saldo.tahunan.kuotaAwal*100))+"%":"0%"}} /></div>
+              <p className="mt-1 text-xs text-muted-foreground">Terpakai {saldo.tahunan.cutiTerpakai}{saldo.tahunan.pendingHari>0?" · Menunggu "+saldo.tahunan.pendingHari:""}</p>
+            </div>}
+            {saldo.kompensasi && <div className="min-w-0">
+              <p className="text-xs text-muted-foreground">Kompensasi</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums">{saldo.kompensasi.sisa} <span className="text-xs font-normal text-muted-foreground">/ {saldo.kompensasi.kuota} hari</span></p>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-emerald-500" style={{width:saldo.kompensasi.kuota>0?Math.max(0,Math.min(100,saldo.kompensasi.sisa/saldo.kompensasi.kuota*100))+"%":"0%"}} /></div>
+              <p className="mt-1 text-xs text-muted-foreground">Terpakai {saldo.kompensasi.terpakai}{saldo.kompensasi.pendingHari>0?" · Menunggu "+saldo.kompensasi.pendingHari:""}</p>
+            </div>}
+          </div>
+          {saldo.tahunan&&<div className="mt-3 flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs"><span className="text-muted-foreground">Cuti bersama</span><span className="font-medium">{saldo.tahunan.cutiBersamaTerpakai} hari</span></div>}
+        </section>
       )}
 
       <Tabs
-        value={activeTab === "ajukan" && !summary?.canCreate ? "mine" : activeTab}
+        value={(activeTab==="ajukan"&&!summary?.canCreate)||(activeTab==="approval"&&!summary?.canApprove)||(activeTab==="all"&&!summary?.canViewAll)?"mine":activeTab}
         onValueChange={(v) => setActiveTab(v as ActiveTab)}
         className="space-y-4"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <TabsList className="max-md:w-full max-md:flex-nowrap max-md:justify-start max-md:overflow-x-auto md:flex-wrap">
-            <TabsTrigger value="mine">
-              <ListChecks className="mr-1.5 h-4 w-4" />
-              Cuti Saya
-              {summary && summary.myPendingCount > 0 && (
-                <Badge
-                  variant="secondary"
-                  className="ml-1.5 h-5 rounded-full px-1.5 text-[11px]"
-                >
-                  {summary.myPendingCount}
-                </Badge>
-              )}
-            </TabsTrigger>
-
-            <TabsTrigger value="cc">
-              <Users className="mr-1.5 h-4 w-4" />
-              Tembusan
-            </TabsTrigger>
-            {summary?.canApprove && (
-              <TabsTrigger value="approval">
-                <CheckSquare className="mr-1.5 h-4 w-4" />
-                Perlu Persetujuan
-                {summary.pendingMyApprovalCount > 0 && (
-                  <Badge className="ml-1.5 h-5 rounded-full bg-red-600 px-1.5 text-[11px] text-white">
-                    {summary.pendingMyApprovalCount}
-                  </Badge>
-                )}
-              </TabsTrigger>
-            )}
-
-            {summary?.canViewAll && (
-              <TabsTrigger value="all">
-                <Users className="mr-1.5 h-4 w-4" />
-                Semua Pengajuan
-                {summary.totalPendingAll > 0 && (
-                  <Badge
-                    variant="outline"
-                    className="ml-1.5 h-5 rounded-full px-1.5 text-[11px]"
-                  >
-                    {summary.totalPendingAll}
-                  </Badge>
-                )}
-              </TabsTrigger>
-            )}
-
-            {summary?.canCreate && (
-              <TabsTrigger value="ajukan">
-                <Plus className="mr-1.5 h-4 w-4" />
-                Ajukan Cuti
-              </TabsTrigger>
-            )}
-          </TabsList>
-
-          {canManageSaldo && (
-            <Button asChild size="sm" variant="outline">
-              <Link href="/cuti/kelola">
-                <Settings2 className="mr-1.5 h-4 w-4" />
-                Kelola Saldo & Flow
-              </Link>
-            </Button>
-          )}
+        <div className="flex flex-wrap items-center gap-2">
+          {summary?.canCreate&&<Button type="button" onClick={()=>setActiveTab("ajukan")} className="min-h-11 flex-1 md:flex-none" variant={activeTab==="ajukan"?"secondary":"default"}><Plus className="size-4"/>Ajukan Cuti</Button>}
+          {(summary?.canViewAll||canManageSaldo)&&<>
+            <div className="md:hidden">
+              <MobileBottomSheet open={moreOpen} onOpenChange={setMoreOpen} title="Menu Cuti" description="Pengelolaan sesuai hak akses." trigger={<Button type="button" variant="outline" className="size-11" aria-label="Menu Cuti"><Ellipsis className="size-5"/></Button>}>
+                <div className="grid gap-2">
+                  {summary?.canViewAll&&<Button type="button" variant="ghost" className="min-h-11 justify-start" onClick={()=>{setActiveTab("all");setMoreOpen(false);}}><Users className="size-4"/>Semua Pengajuan</Button>}
+                  {canManageSaldo&&<Button variant="ghost" asChild className="min-h-11 justify-start"><Link href="/cuti/kelola" onClick={()=>setMoreOpen(false)}><Settings2 className="size-4"/>Kelola Saldo & Flow</Link></Button>}
+                </div>
+              </MobileBottomSheet>
+            </div>
+            <div className="hidden md:block">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild><Button type="button" variant="outline" className="min-h-11" aria-label="Menu Cuti"><Ellipsis className="size-4"/>Kelola</Button></DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {summary?.canViewAll&&<DropdownMenuItem onSelect={()=>setActiveTab("all")}><Users/>Semua Pengajuan</DropdownMenuItem>}
+                  {canManageSaldo&&<DropdownMenuItem asChild><Link href="/cuti/kelola"><Settings2/>Kelola Saldo & Flow</Link></DropdownMenuItem>}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </>}
         </div>
+        <TabsList className={`grid h-auto w-full gap-1 md:w-fit ${summary?.canApprove?"grid-cols-3":"grid-cols-2"}`}>
+          <TabsTrigger value="mine" className="min-h-11 min-w-0 whitespace-normal px-1 text-xs sm:px-3 sm:text-sm">Cuti Saya{summary&&summary.myPendingCount>0&&<Badge variant="secondary" className="ml-1 px-1 text-[10px]">{summary.myPendingCount}</Badge>}</TabsTrigger>
+          <TabsTrigger value="cc" className="min-h-11 min-w-0 whitespace-normal px-1 text-xs sm:px-3 sm:text-sm">Tembusan</TabsTrigger>
+          {summary?.canApprove&&<TabsTrigger value="approval" className="min-h-11 min-w-0 whitespace-normal px-1 text-xs sm:px-3 sm:text-sm">Persetujuan{summary.pendingMyApprovalCount>0&&<Badge variant="destructive" className="ml-1 px-1 text-[10px]">{summary.pendingMyApprovalCount}</Badge>}</TabsTrigger>}
+        </TabsList>
+        {activeTab==="all"&&summary?.canViewAll&&<p className="text-sm font-medium">Semua Pengajuan</p>}
 
         <TabsContent value="mine">
           <CutiListTable
