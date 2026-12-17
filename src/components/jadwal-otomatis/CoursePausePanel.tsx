@@ -1,22 +1,68 @@
 "use client";
-import {useState} from "react";
-import {useRouter} from "next/navigation";
-import Link from "next/link";
-import {DateInputId} from "@/components/ui/date-input-id";
-import {toast} from "sonner";
-import {Button} from "@/components/ui/button";
-import {parseIndonesianDate} from "@/lib/date-input-id";
-import {addDaysToIsoDate,getTodayIsoInJakarta} from "@/lib/utils";
-import {createCoursePause,cancelCoursePause,listCoursePauses} from "@/server/actions/jadwal-otomatis/course-pauses";
-type KelasOtomatisRow={id:string;namaKelas:string;status:string;programName:string|null;programCode:string|null};
-export function CoursePausePanel({classes,rows,canManage}:{classes:KelasOtomatisRow[];rows:Awaited<ReturnType<typeof listCoursePauses>>;canManage:boolean}){
- const router=useRouter();const [open,setOpen]=useState(false),[ids,setIds]=useState<string[]>([]),[start,setStart]=useState(""),[end,setEnd]=useState(""),[reason,setReason]=useState(""),[busy,setBusy]=useState(false),[warning,setWarning]=useState("");
- const today=getTodayIsoInJakarta(new Date());
- const eligible=classes.filter(c=>c.status==="active"&&(/brevet\s*(ab|c)|\bbfa\b/i.test(c.programName??"")||/^(AB|C|BFA)$/i.test(c.programCode??"")));
- async function save(){const a=parseIndonesianDate(start),b=parseIndonesianDate(end);if(!a||!b||b<a){toast.error("Periksa tanggal jeda.");return;}setBusy(true);try{const r=await createCoursePause({kelasIds:ids,startDate:a,endDate:b,reason,acknowledge:!!warning});if(!r.saved){setWarning(r.conflicts.length+" sesi terjadwal dalam periode ini. Periksa jadwal dan instruktur; sesi tidak akan diubah.");return;}toast.success("Jeda kursus tercatat.");setOpen(false);setWarning("");setIds([]);setStart("");setEnd("");setReason("");router.refresh();}catch(e){toast.error(e instanceof Error?e.message:"Gagal menyimpan.");}finally{setBusy(false);}}
- return <section className="rounded-2xl border bg-card p-4 space-y-3"><div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Jeda Kegiatan Kursus</h2>{canManage&&<Button size="sm" variant="outline" onClick={()=>setOpen(!open)}>{open?"Tutup":"Atur jeda"}</Button>}</div>
- {open&&!eligible.length&&<div className="rounded-xl border border-dashed p-5 text-center space-y-2"><p className="font-medium text-sm">Belum ada kelas aktif</p><p className="text-sm text-muted-foreground">Tambahkan kelas Brevet AB, Brevet C, atau BFA sebelum mengatur jeda kegiatan kursus.</p><Button asChild size="sm" variant="outline"><Link href="/jadwal-otomatis/buat">Buat Kelas</Link></Button></div>}
- {open&&eligible.length>0&&<div className="space-y-3" onChange={()=>setWarning("")}><p className="text-sm font-medium">Pilih kelas kursus</p><div className="max-h-44 overflow-auto space-y-2">{eligible.map(c=><label key={c.id} className="flex gap-2 text-sm"><input type="checkbox" checked={ids.includes(c.id)} onChange={e=>setIds(old=>e.target.checked?[...old,c.id]:old.filter(x=>x!==c.id))}/>{c.namaKelas}</label>)}</div><div className="grid gap-2 sm:grid-cols-2"><div><label className="text-sm" htmlFor="course-pause-start">Tanggal mulai</label><DateInputId id="course-pause-start" value={start} onChange={v=>{setStart(v);setWarning("");}} required/></div><div><label className="text-sm" htmlFor="course-pause-end">Tanggal akhir</label><DateInputId id="course-pause-end" value={end} onChange={v=>{setEnd(v);setWarning("");}} min={parseIndonesianDate(start)??undefined} required/></div></div><input className="w-full rounded border bg-background p-2 text-sm" placeholder="Keterangan jeda" value={reason} onChange={e=>setReason(e.target.value)}/>{warning&&<p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{warning}</p>}<Button disabled={busy||!ids.length||reason.trim().length<3||!parseIndonesianDate(start)||!parseIndonesianDate(end)||(parseIndonesianDate(end)??"")<(parseIndonesianDate(start)??"")} onClick={save}>{warning?"Konfirmasi tanpa mengubah sesi":"Simpan jeda"}</Button></div>}
- {rows.filter(r=>r.endDate>=addDaysToIsoDate(today,-1)).map(r=><div key={r.id} className="flex flex-wrap justify-between gap-2 rounded-lg bg-muted/40 p-3 text-sm"><div><strong>{r.namaKelas}</strong><p>{r.startDate} – {r.endDate} · {today>=r.startDate&&today<=r.endDate?"Sedang jeda":"Jadwal jeda"}</p><p className="text-muted-foreground">Aktif kembali {addDaysToIsoDate(r.endDate,1)} · {r.reason}</p></div>{canManage&&<Button size="sm" variant="ghost" disabled={busy} onClick={async()=>{if(!window.confirm("Batalkan penanda jeda ini?"))return;setBusy(true);try{await cancelCoursePause(r.id);router.refresh();}catch{toast.error("Gagal membatalkan jeda.");}finally{setBusy(false)}}}>Batalkan</Button>}</div>)}
- {!rows.some(r=>r.endDate>=addDaysToIsoDate(today,-1))&&<p className="text-sm text-muted-foreground">Tidak ada jeda aktif atau mendatang.</p>}</section>;
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { DateInputId } from "@/components/ui/date-input-id";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { parseIndonesianDate } from "@/lib/date-input-id";
+import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
+import { createCoursePause, cancelCoursePause, type listCoursePauses } from "@/server/actions/jadwal-otomatis/course-pauses";
+
+type Row = Awaited<ReturnType<typeof listCoursePauses>>[number];
+type Conflicts = Row["conflicts"];
+function dateLabel(iso: string) { return iso.split("-").reverse().join("/"); }
+
+function ConflictList({ conflicts }: { conflicts: Conflicts }) {
+  if (!conflicts.length) return null;
+  return <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm space-y-2">
+    <p className="font-medium">{conflicts.length} sesi terjadwal dalam periode jeda. Jadwal tidak diubah otomatis.</p>
+    <ul className="max-h-44 overflow-auto space-y-1">{conflicts.map(c => <li key={c.kind+c.id}>{dateLabel(c.date)} · {c.className} ({c.kind})</li>)}</ul>
+  </div>;
+}
+
+export function CoursePausePanel({rows,canManage}:{rows:Row[];canManage:boolean}){
+  const router = useRouter();
+  const [open,setOpen] = useState(false), [start,setStart] = useState(""), [end,setEnd] = useState(""),
+    [reason,setReason] = useState(""), [busy,setBusy] = useState(false), [conflicts,setConflicts] = useState<Conflicts>([]);
+  const today = getTodayIsoInJakarta(new Date());
+  const a = parseIndonesianDate(start), b = parseIndonesianDate(end);
+  const valid = !!a && !!b && b >= a && reason.trim().length >= 3 && reason.trim().length <= 300;
+
+  async function save() {
+    if (!valid || !a || !b) return;
+    setBusy(true);
+    try {
+      const r = await createCoursePause({startDate:a,endDate:b,reason,acknowledge:conflicts.length>0});
+      if (!r.saved) {
+        if (r.error) { toast.error(r.error); setConflicts([]); }
+        else setConflicts(r.conflicts);
+        return;
+      }
+      toast.success("Jeda seluruh kursus tercatat.");
+      setOpen(false); setConflicts([]); setStart(""); setEnd(""); setReason(""); router.refresh();
+    } catch { toast.error("Gagal menyimpan jeda. Coba lagi atau hubungi administrator."); }
+    finally { setBusy(false); }
+  }
+
+  return <section className="rounded-2xl border bg-card p-4 space-y-3">
+    <div className="flex items-center justify-between gap-2"><h2 className="font-semibold">Jeda Kegiatan Kursus</h2>{canManage&&<Button size="sm" variant="outline" disabled={busy} onClick={()=>setOpen(!open)}>{open?"Tutup":"Atur jeda"}</Button>}</div>
+    {open&&<div className="space-y-3">
+      <div className="rounded-lg bg-muted/50 p-3 text-sm"><p className="font-medium">Seluruh kelas kursus</p><p className="text-muted-foreground">Brevet AB, Brevet C, BFA</p></div>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <div><label className="text-sm" htmlFor="course-pause-start">Mulai libur</label><DateInputId id="course-pause-start" value={start} onChange={v=>{setStart(v);setConflicts([]);}} required/></div>
+        <div><label className="text-sm" htmlFor="course-pause-end">Terakhir libur</label><DateInputId id="course-pause-end" value={end} onChange={v=>{setEnd(v);setConflicts([]);}} min={a??undefined} required/></div>
+      </div>
+      <div><label className="text-sm" htmlFor="course-pause-reason">Keterangan</label><input id="course-pause-reason" className="w-full rounded border bg-background p-2 text-sm" maxLength={300} value={reason} onChange={e=>{setReason(e.target.value);setConflicts([]);}}/></div>
+      {a&&b&&b>=a&&<p className="rounded-lg bg-muted/50 p-3 text-sm">Aktif kembali <strong>{dateLabel(addDaysToIsoDate(b,1))}</strong></p>}
+      <ConflictList conflicts={conflicts}/>
+      <Button disabled={busy||!valid} onClick={save}>{conflicts.length?"Konfirmasi tanpa mengubah sesi":"Simpan jeda kursus"}</Button>
+    </div>}
+    {rows.map(r=><div key={r.id} className="space-y-2 rounded-lg bg-muted/40 p-3 text-sm">
+      <div className="flex flex-wrap justify-between gap-2"><div><strong>{r.namaKelas??"Seluruh kelas kursus"}</strong><p>{dateLabel(r.startDate)} – {dateLabel(r.endDate)} · {today>=r.startDate&&today<=r.endDate?"Sedang jeda":"Jadwal jeda"}</p><p className="text-muted-foreground">Aktif kembali {dateLabel(addDaysToIsoDate(r.endDate,1))} · {r.reason}</p></div>
+      {canManage&&<Button size="sm" variant="ghost" disabled={busy} onClick={async()=>{if(!window.confirm("Batalkan penanda jeda ini? Jadwal sesi tidak berubah."))return;setBusy(true);try{if(await cancelCoursePause(r.id)){toast.success("Jeda dibatalkan.");router.refresh();}else toast.error("Jeda sudah dibatalkan.");}catch{toast.error("Gagal membatalkan jeda.");}finally{setBusy(false)}}}>Batalkan</Button>}</div>
+      <ConflictList conflicts={r.conflicts}/>
+    </div>)}
+    {!rows.length&&<p className="text-sm text-muted-foreground">Tidak ada jeda aktif atau mendatang.</p>}
+  </section>;
 }

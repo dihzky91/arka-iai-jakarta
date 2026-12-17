@@ -5207,7 +5207,7 @@ export type GoogleSheetAccess = typeof googleSheetAccess.$inferSelect;
 
 export const coursePauses = pgTable("course_pauses", {
   id: text("id").primaryKey(),
-  kelasId: text("kelas_id").notNull().references(() => kelasPelatihan.id),
+  kelasId: text("kelas_id").references(() => kelasPelatihan.id),
   startDate: date("start_date").notNull(),
   endDate: date("end_date").notNull(),
   reason: text("reason").notNull(),

@@ -50,7 +50,7 @@ export default async function Page() {
     >
       <div className="space-y-5">
         <KelasRingkasan classes={data} />
-        <CoursePausePanel classes={data} rows={pauses} canManage={canManage} />
+        <CoursePausePanel rows={pauses} canManage={canManage} />
         <KelasOtomatisTable initialData={data} canManage={canManage} />
       </div>
     </PageWrapper>

@@ -1146,17 +1146,17 @@ export async function getCalendarMonthFeed(
       .orderBy(asc(projectMilestones.targetDate))
       .catch(() => []),
     db.select({id:coursePauses.id,kelasId:coursePauses.kelasId,name:kelasPelatihan.namaKelas,start:coursePauses.startDate,end:coursePauses.endDate})
-      .from(coursePauses).innerJoin(kelasPelatihan,eq(kelasPelatihan.id,coursePauses.kelasId))
-      .where(and(isNull(coursePauses.cancelledAt),ne(kelasPelatihan.status,"cancelled"),lte(coursePauses.startDate,endIso),gte(coursePauses.endDate,addDaysToIsoDate(startIso,-1)))),
+      .from(coursePauses).leftJoin(kelasPelatihan,eq(kelasPelatihan.id,coursePauses.kelasId))
+      .where(and(isNull(coursePauses.cancelledAt),or(isNull(coursePauses.kelasId),ne(kelasPelatihan.status,"cancelled")),lte(coursePauses.startDate,endIso),gte(coursePauses.endDate,addDaysToIsoDate(startIso,-1)))),
 
   ]);
 
   const items: CalendarFeedItem[] = [];
   for (const p of pauseRows) {
-    const common = {sourceId:p.id,category:"kelas_pelatihan" as const,startTime:null,endTime:null,allDay:true,userId:null,isPublic:true,isMine:false,isMyDuty:false,canEdit:false,href:`/jadwal-otomatis/${p.kelasId}`};
-    if(p.end>=startIso)items.push({...common,id:`pause-${p.id}`,title:`Jeda kursus: ${p.name}`,description:"Penanda jeda; sesi tidak diubah otomatis.",startDateIso:p.start,endDateIso:p.end,meta:{badgeText:"Jeda Kursus"}});
+    const common = {sourceId:p.id,category:"kelas_pelatihan" as const,startTime:null,endTime:null,allDay:true,userId:null,isPublic:true,isMine:false,isMyDuty:false,canEdit:false,href:p.kelasId?`/jadwal-otomatis/${p.kelasId}`:"/jadwal-otomatis"};
+    if(p.end>=startIso)items.push({...common,id:`pause-${p.id}`,title:`Jeda kursus: ${p.name??"Seluruh kursus"}`,description:"Penanda jeda; sesi tidak diubah otomatis.",startDateIso:p.start,endDateIso:p.end,meta:{badgeText:"Jeda Kursus"}});
     const resume=addDaysToIsoDate(p.end,1);
-    if(resume>=startIso&&resume<=endIso)items.push({...common,id:`resume-${p.id}`,title:`Aktif kembali: ${p.name}`,description:"Akhir jeda, bukan konfirmasi jadwal sesi.",startDateIso:resume,endDateIso:resume,meta:{badgeText:"Aktif kembali"}});
+    if(resume>=startIso&&resume<=endIso)items.push({...common,id:`resume-${p.id}`,title:`Aktif kembali: ${p.name??"Seluruh kursus"}`,description:"Akhir jeda, bukan konfirmasi jadwal sesi.",startDateIso:resume,endDateIso:resume,meta:{badgeText:"Aktif kembali"}});
   }
 
 
