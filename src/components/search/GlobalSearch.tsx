@@ -50,6 +50,7 @@ export function GlobalSearch({
   userRole,
   userCapabilities,
   isSuperAdmin,
+  logbookViewAllowed,
 }: GlobalSearchProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -78,8 +79,9 @@ export function GlobalSearch({
         userRole,
         userCapabilities,
         isSuperAdmin,
+        logbookViewAllowed,
       }),
-    [userRole, userCapabilities, isSuperAdmin],
+    [userRole, userCapabilities, isSuperAdmin, logbookViewAllowed],
   );
 
   const menuResults = useMemo(() => {

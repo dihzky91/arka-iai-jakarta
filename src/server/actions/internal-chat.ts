@@ -1,6 +1,6 @@
 "use server";
 
-import { and, asc, count, desc, eq, ilike, ne, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/server/db";
 import {
@@ -159,26 +159,33 @@ export async function getChatContacts(): Promise<{
 
 export async function getChatThread(
   peerUserId: string,
+  since?: string,
 ): Promise<ChatMessageItem[]> {
   const session = await requireSession();
   const me = session.user.id;
 
+  // Inclusive timestamp boundary avoids dropping messages sharing a millisecond.
+  // The client deduplicates by ID and periodically reconciles the full window.
+  const cursor = since ? z.string().datetime().parse(since) : null;
   const rows = await db
     .select()
     .from(internalChatMessages)
     .where(
-      or(
-        and(
-          eq(internalChatMessages.senderId, me),
-          eq(internalChatMessages.receiverId, peerUserId),
+      and(
+        or(
+          and(
+            eq(internalChatMessages.senderId, me),
+            eq(internalChatMessages.receiverId, peerUserId),
+          ),
+          and(
+            eq(internalChatMessages.senderId, peerUserId),
+            eq(internalChatMessages.receiverId, me),
+          ),
         ),
-        and(
-          eq(internalChatMessages.senderId, peerUserId),
-          eq(internalChatMessages.receiverId, me),
-        ),
+        cursor ? gte(internalChatMessages.createdAt, new Date(cursor)) : undefined,
       ),
     )
-    .orderBy(desc(internalChatMessages.createdAt))
+    .orderBy(desc(internalChatMessages.createdAt), desc(internalChatMessages.id))
     .limit(80);
 
   const hasUnread = rows.some((r) => r.receiverId === me && !r.isRead);

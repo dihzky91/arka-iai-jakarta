@@ -106,6 +106,7 @@ function CutiListTable({
     return () => clearTimeout(t);
   }, [searchInput]);
 
+  const [loadError, setLoadError] = useState(false);
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
@@ -118,6 +119,10 @@ function CutiListTable({
         pageSize: 20,
       });
       setData(res);
+      setLoadError(false);
+    } catch {
+      setData(null);
+      setLoadError(true);
     } finally {
       setLoading(false);
     }
@@ -133,6 +138,12 @@ function CutiListTable({
     if (match) setDetailRow(match);
   }, [highlightId, data?.rows]);
 
+  if (loadError && !loading) return (
+    <div role="alert" className="rounded-xl border p-4 text-sm">
+      <p>Daftar cuti tidak dapat dimuat. Periksa hak akses atau coba lagi.</p>
+      <Button variant="outline" size="sm" className="mt-2" onClick={() => void fetchData()}>Coba Lagi</Button>
+    </div>
+  );
   const showPemohonColumn = scope !== "mine";
 
   return (

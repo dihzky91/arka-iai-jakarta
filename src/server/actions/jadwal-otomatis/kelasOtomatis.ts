@@ -17,6 +17,8 @@ import {
   classTypes,
   pesertaKelas,
   kelasUjian,
+  certificateBatches,
+  coursePauses,
 } from "@/server/db/schema";
 import { requirePermission } from "@/server/actions/auth";
 import { writeAuditLog } from "@/server/lib/audit";
@@ -608,46 +610,70 @@ export async function updateKelasFinanceContactOverride(input: unknown) {
 export async function deleteKelasOtomatis(id: string) {
   const session = await requirePermission("jadwalPelatihan", "configure");
 
-  const pesertaCount = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(pesertaKelas)
-    .where(eq(pesertaKelas.kelasId, id))
-    .then((r) => r[0]?.count ?? 0);
+  try {
+    const result = await db.transaction(async (tx) => {
+      // Lock the parent before checking references; concurrent FK inserts cannot
+      // race a successful delete. Keep the delete and audit record atomic.
+      const [kelas] = await tx.select({ id: kelasPelatihan.id })
+        .from(kelasPelatihan).where(eq(kelasPelatihan.id, id)).for("update");
+      if (!kelas) return { ok: false as const, error: "Kelas tidak ditemukan." };
 
-  const honorariumCount = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(honorariumItems)
-    .where(eq(honorariumItems.kelasId, id))
-    .then((r) => r[0]?.count ?? 0);
+      const pesertaCount = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(pesertaKelas).where(eq(pesertaKelas.kelasId, id))
+        .then((r) => r[0]?.count ?? 0);
+      const honorariumCount = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(honorariumItems).where(eq(honorariumItems.kelasId, id))
+        .then((r) => r[0]?.count ?? 0);
+      const kelasUjianCount = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(kelasUjian).where(eq(kelasUjian.kelasPelatihanId, id))
+        .then((r) => r[0]?.count ?? 0);
 
-  const kelasUjianCount = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(kelasUjian)
-    .where(eq(kelasUjian.kelasPelatihanId, id))
-    .then((r) => r[0]?.count ?? 0);
+      if (honorariumCount > 0) {
+        return { ok: false as const, error: "Kelas sudah masuk perhitungan honorarium. Hapus permanen diblokir. Gunakan Batalkan Kelas." };
+      }
+      // A NULL kelas_id represents a global pause, not a class dependency.
+      // Historical and cancelled class-specific pauses still retain their FK.
+      const certificateBatchCount = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(certificateBatches).where(eq(certificateBatches.kelasId, id))
+        .then((r) => r[0]?.count ?? 0);
+      const coursePauseCount = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(coursePauses).where(eq(coursePauses.kelasId, id))
+        .then((r) => r[0]?.count ?? 0);
+      if (pesertaCount || kelasUjianCount || certificateBatchCount || coursePauseCount) {
+        return {
+          ok: false as const,
+          error: `Kelas memiliki ${pesertaCount} peserta, ${kelasUjianCount} kelas ujian, ${certificateBatchCount} batch sertifikat, dan ${coursePauseCount} jeda spesifik kelas. Hapus permanen diblokir.`,
+          blockers: { pesertaCount, kelasUjianCount, certificateBatchCount, coursePauseCount },
+        };
+      }
 
-  if (honorariumCount > 0) {
-    return {
-      ok: false as const,
-      error: "Kelas sudah masuk perhitungan honorarium. Hapus permanen diblokir. Gunakan Batalkan Kelas.",
-    };
+      await tx.delete(kelasPelatihan).where(eq(kelasPelatihan.id, id));
+      await writeAuditLog({
+        userId: session.user.id,
+        aksi: "DELETE_KELAS_PELATIHAN",
+        entitasType: "kelas_pelatihan",
+        entitasId: id,
+      }, tx);
+      return { ok: true as const };
+    });
+    if (!result.ok) return result;
+  } catch (error) {
+    // Drizzle may wrap the original PostgreSQL error in cause.
+    let current: unknown = error;
+    for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+      const dbError = current as { code?: unknown; cause?: unknown };
+      if (dbError.code === "23503") {
+        return { ok: false as const, error: "Kelas masih memiliki data terkait. Hapus permanen diblokir." };
+      }
+      current = dbError.cause;
+    }
+    throw error;
   }
-
-  if (pesertaCount > 0 || kelasUjianCount > 0) {
-    return {
-      ok: false as const,
-      error: `Kelas memiliki ${pesertaCount} peserta dan ${kelasUjianCount} kelas ujian terkait. Hapus permanen diblokir.`,
-      blockers: { pesertaCount, kelasUjianCount },
-    };
-  }
-
-  await db.delete(kelasPelatihan).where(eq(kelasPelatihan.id, id));
-  await writeAuditLog({
-    userId: session.user.id,
-    aksi: "DELETE_KELAS_PELATIHAN",
-    entitasType: "kelas_pelatihan",
-    entitasId: id,
-  });
 
   revalidateKelas();
   return { ok: true as const };

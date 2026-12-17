@@ -40,7 +40,11 @@ import {
   type ChatReferenceItem,
 } from "@/server/actions/internal-chat";
 
-const POLL_INTERVAL_MS = 15_000; // Hemat Neon CU & Vercel Free: 15 detik saat tab aktif
+import { getChatPollDelay, mergeChatWindow } from "@/lib/chat-window";
+
+const IDLE_SLOW_MS = 120_000;
+const IDLE_STOP_MS = 300_000;
+const FULL_RECONCILE_MS = 60_000;
 const QUICK_REACTIONS = ["👍", "✅", "🙏"] as const;
 
 function getInitials(name: string): string {
@@ -185,6 +189,9 @@ export function InternalChatView({
   const messageScrollRef = useRef<HTMLDivElement | null>(null);
   const activePeerRef = useRef(selectedPeerId);
   const threadRequestRef = useRef(0);
+  const snapshotRef = useRef<{ peerId: string; rows: ChatMessageItem[] } | null>(null);
+  const lastFullSyncRef = useRef(0);
+  const lastActivityRef = useRef(0);
 
   const selectedPeer = useMemo(
     () => contacts.find((c) => c.id === selectedPeerId) ?? null,
@@ -210,12 +217,17 @@ export function InternalChatView({
     );
   }, [messages, msgSearch]);
 
-  const loadThread = useCallback(async (peerId: string, silent = false) => {
+  const loadThread = useCallback(async (peerId: string, silent = false, incremental = false) => {
     const request = ++threadRequestRef.current;
     if (!silent) setLoadingThread(true);
     try {
-      const rows = await getChatThread(peerId);
+      const previous = snapshotRef.current?.peerId === peerId ? snapshotRef.current.rows : [];
+      const cursor = incremental ? previous[previous.length - 1]?.createdAt : undefined;
+      const fetched = await getChatThread(peerId, cursor);
       if (activePeerRef.current !== peerId || request !== threadRequestRef.current) return;
+      const rows = cursor ? mergeChatWindow(previous, fetched) : fetched;
+      if (!cursor) lastFullSyncRef.current = Date.now();
+      snapshotRef.current = { peerId, rows };
       setMessages(rows);
       const last = rows[rows.length - 1];
       setContacts((prev) =>
@@ -244,16 +256,56 @@ export function InternalChatView({
     }
   }, [messages.length, selectedPeerId, msgSearch, mobileThreadOpen]);
 
-  // Polling hemat CU: hanya jalan saat tab fokus & percakapan terbuka
+  // Poll only an open thread. Reconcile edits, deletions, reactions and read
+  // receipts periodically; between reconciliations fetch the incremental window.
   useEffect(() => {
-    if (!selectedPeerId || (!desktop && !mobileThreadOpen)) return;
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible" && !sending && !loadingThread && !clearing) {
-        void loadThread(selectedPeerId, true);
+    if (!selectedPeerId || (!desktop && !mobileThreadOpen) || sending || loadingThread || clearing) return;
+    if (!lastActivityRef.current) lastActivityRef.current = Date.now();
+    let disposed = false;
+    let running = false;
+    let timer: number | undefined;
+    const stop = () => { if (timer !== undefined) window.clearTimeout(timer); timer = undefined; };
+    const schedule = () => {
+      stop();
+      const idle = Date.now() - lastActivityRef.current;
+      const delay = getChatPollDelay(idle, document.visibilityState === "visible");
+      if (disposed || running || delay === null) return;
+      timer = window.setTimeout(() => { void poll(); }, delay);
+    };
+    const poll = async (forceFull = false) => {
+      stop();
+      if (disposed || running || document.visibilityState !== "visible" || Date.now() - lastActivityRef.current >= IDLE_STOP_MS) return;
+      running = true;
+      try {
+        await loadThread(selectedPeerId, true, !forceFull && Date.now() - lastFullSyncRef.current < FULL_RECONCILE_MS);
+      } finally {
+        running = false;
+        schedule();
       }
-    }, POLL_INTERVAL_MS);
-
-    return () => window.clearInterval(timer);
+    };
+    const activity = () => {
+      const wasIdle = Date.now() - lastActivityRef.current >= IDLE_SLOW_MS;
+      lastActivityRef.current = Date.now();
+      if (wasIdle && document.visibilityState === "visible") void poll(true);
+      else if (timer === undefined) schedule();
+    };
+    const visibility = () => {
+      if (document.visibilityState !== "visible") { stop(); return; }
+      lastActivityRef.current = Date.now();
+      void poll(true);
+    };
+    const events = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    events.forEach(event => window.addEventListener(event, activity, { passive: true }));
+    window.addEventListener("focus", activity);
+    document.addEventListener("visibilitychange", visibility);
+    schedule();
+    return () => {
+      disposed = true;
+      stop();
+      events.forEach(event => window.removeEventListener(event, activity));
+      window.removeEventListener("focus", activity);
+      document.removeEventListener("visibilitychange", visibility);
+    };
   }, [selectedPeerId, loadThread, desktop, mobileThreadOpen, sending, loadingThread, clearing]);
 
   useEffect(() => {
@@ -366,6 +418,8 @@ export function InternalChatView({
           toast.error(res.error);
           return;
         }
+        ++threadRequestRef.current;
+        lastFullSyncRef.current = 0;
         setMessages((prev) =>
           prev.map((m) =>
             m.id === editingMsgId
@@ -408,6 +462,8 @@ export function InternalChatView({
         setReplyTo(replyToSend);
         return;
       }
+      ++threadRequestRef.current;
+      lastFullSyncRef.current = 0;
       setMessages((prev) => [...prev, res.message]);
       const preview =
         res.message.body ||
@@ -439,6 +495,8 @@ export function InternalChatView({
       toast.error(res.error);
       return;
     }
+    ++threadRequestRef.current;
+    lastFullSyncRef.current = 0;
     setMessages((prev) => prev.filter((m) => m.id !== messageId));
     toast.success("Pesan dihapus.");
   }
@@ -449,6 +507,8 @@ export function InternalChatView({
       toast.error(res.error);
       return;
     }
+    ++threadRequestRef.current;
+    lastFullSyncRef.current = 0;
     setMessages((prev) =>
       prev.map((m) =>
         m.id === messageId ? { ...m, reactions: res.reactions } : m,
@@ -470,6 +530,8 @@ export function InternalChatView({
         toast.error("Gagal membersihkan percakapan.");
         return;
       }
+      ++threadRequestRef.current;
+      lastFullSyncRef.current = 0;
       setMessages([]);
       setContacts((prev) =>
         prev.map((c) =>
@@ -532,6 +594,9 @@ export function InternalChatView({
                     if (c.id !== selectedPeerId) {
                       activePeerRef.current = c.id;
                       ++threadRequestRef.current;
+                      lastActivityRef.current = Date.now();
+                      snapshotRef.current = null;
+                      lastFullSyncRef.current = 0;
                       setMessages([]);
                       setLoadingThread(true);
                       setDraft("");

@@ -20,8 +20,9 @@ if (typeof globalThis.WebSocket === "undefined") {
   class SafeWebSocket extends ws {
     constructor(address: string | URL, protocols?: string | string[]) {
       super(address, protocols);
-      this.on("error", (error) => {
-        console.error("[db] WebSocket error:", error);
+      this.on("error", () => {
+        // Never log transport errors: they can contain connection credentials.
+        console.error("[db] WebSocket connection error");
       });
     }
   }
@@ -35,8 +36,9 @@ const pool = new Pool({
   idleTimeoutMillis: 10_000,
 });
 
-pool.on("error", (error) => {
-  console.error("[db] Neon pool error:", error);
+pool.on("error", () => {
+  // Keep the listener, but never serialize driver errors or connection options.
+  console.error("[db] Neon pool connection error");
 });
 
 export const db = drizzle(pool, { schema });

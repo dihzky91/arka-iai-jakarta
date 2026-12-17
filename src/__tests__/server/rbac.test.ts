@@ -50,6 +50,7 @@ vi.mock("@/server/db", () => ({
 }));
 
 import {
+  canViewCourseLogbook,
   getCourseLogbookAccess,
   requireAnyCapability,
   requireCapability,
@@ -316,6 +317,14 @@ describe("Course logbook access", () => {
   it("does not grant ordinary legacy admins write or manage without explicit logbook capabilities", async () => {
     setup(["course_logbook:view", "jadwal_ujian:manage"], [], "admin");
     expect(await getCourseLogbookAccess()).toMatchObject({ canWrite: false, canManage: false });
+  });
+  it("does not show logbook navigation to an ordinary admin without view", async () => {
+    setup(["jadwal_ujian:view"], [], "admin");
+    expect(await canViewCourseLogbook()).toBe(false);
+  });
+  it("shows logbook navigation to an ordinary admin with explicit view", async () => {
+    setup(["course_logbook:view"], [], "admin");
+    expect(await canViewCourseLogbook()).toBe(true);
   });
   it("retains full access for the super admin", async () => {
     setup([], [], "admin", true);

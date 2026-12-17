@@ -25,6 +25,7 @@ interface DashboardShellProps {
   userRole: NavRole | null;
   userCapabilities: Capability[];
   isSuperAdmin: boolean;
+  logbookViewAllowed?: boolean;
   userName?: string | null;
   userId?: string;
   userAvatarUrl?: string | null;
@@ -41,6 +42,7 @@ export function DashboardShell({
   userRole,
   userCapabilities,
   isSuperAdmin,
+  logbookViewAllowed,
   userName,
   userId,
   userAvatarUrl,
@@ -80,6 +82,7 @@ export function DashboardShell({
         userRole={userRole}
         userCapabilities={userCapabilities}
         isSuperAdmin={isSuperAdmin}
+        logbookViewAllowed={logbookViewAllowed}
         mobileOpen={mobileSidebarOpen}
         onMobileOpenChange={setMobileSidebarOpen}
         onOpenSearch={() => setSearchOpen(true)}
@@ -121,6 +124,7 @@ export function DashboardShell({
       userRole={userRole}
       userCapabilities={userCapabilities}
       isSuperAdmin={isSuperAdmin}
+      logbookViewAllowed={logbookViewAllowed}
     />
     </>
   );

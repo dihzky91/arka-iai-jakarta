@@ -6,11 +6,15 @@ import { getWeekendBriefingWorkspace } from "@/server/actions/jadwal-ujian/catat
 import { addDaysToIsoDate } from "@/lib/utils";
 import { isIsoDate, jakartaToday, logbookPage } from "@/lib/jadwal-ujian/logbook-period";
 
+import { canViewCourseLogbook } from "@/server/actions/auth";
+import { AccessDenied } from "@/components/layout/AccessDenied";
+
 export const metadata: Metadata = { title: "Logbook Kursus | ARKA" };
 
 export default async function Page({ searchParams }: {
   searchParams: Promise<{ weekend?: string; period?: string; date?: string; carry?: string; archive?: string }>;
 }) {
+  if (!await canViewCourseLogbook()) return <AccessDenied />;
   const { weekend, period, date, carry, archive } = await searchParams;
   const today = jakartaToday();
   const day = new Date(today + "T00:00:00Z").getUTCDay();

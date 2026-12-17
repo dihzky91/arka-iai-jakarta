@@ -70,12 +70,14 @@ export interface NavigationAccess {
   userRole?: NavRole | null;
   userCapabilities: readonly Capability[];
   isSuperAdmin: boolean;
+  logbookViewAllowed?: boolean;
 }
 
 export function getVisibleNavigationSections({
   userRole,
   userCapabilities,
   isSuperAdmin,
+  logbookViewAllowed,
 }: NavigationAccess): NavigationSection[] {
   const capabilities = new Set(userCapabilities);
 
@@ -84,7 +86,9 @@ export function getVisibleNavigationSections({
       ...section,
       items: section.items.filter(
         (item) =>
-          isSuperAdmin ||
+          (item.requiredCapability === "course_logbook:view" && logbookViewAllowed !== undefined)
+            ? logbookViewAllowed
+            : isSuperAdmin ||
           (item.requiredCapability
             ? capabilities.has(item.requiredCapability) ||
               item.fallbackCapabilities?.some((capability) =>

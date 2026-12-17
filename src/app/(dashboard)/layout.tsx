@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
 import { normalizeSafeInternalPath } from "@/lib/notifications";
-import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
+import { canViewCourseLogbook, getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { countUnreadAnnouncements } from "@/server/actions/announcements";
 import { countUnreadDisposisi } from "@/server/actions/disposisi";
 import { countUnreadChatMessages } from "@/server/actions/internal-chat";
@@ -53,6 +53,7 @@ export default async function DashboardLayout({
     systemIdentity,
     colorTheme,
     userAvatarUrl,
+    logbookViewAllowed,
   ] = await Promise.all([
     countUnreadDisposisi(),
     countUnreadAnnouncements(),
@@ -60,6 +61,7 @@ export default async function DashboardLayout({
     getSystemSettings(),
     getUserColorTheme(),
     getMyAvatarUrl(),
+    canViewCourseLogbook(),
   ]);
 
   // Ambil pathname dari header agar SSR match dengan client hydration
@@ -76,6 +78,7 @@ export default async function DashboardLayout({
       userRole={userRole as "admin" | "staff" | "pejabat" | "viewer" | null}
       userCapabilities={access?.capabilities ?? []}
       isSuperAdmin={access?.isSuperAdmin ?? false}
+      logbookViewAllowed={logbookViewAllowed}
       userName={session.user.name}
       userId={session.user.id}
       userAvatarUrl={userAvatarUrl}
