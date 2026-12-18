@@ -1,0 +1,1569 @@
+{
+ "overflow": [],
+ "touch": [
+  {
+   "vp": 320,
+   "qs": "?profile=staff&clock=in&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 320,
+   "qs": "?profile=admin&clock=done&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 320,
+   "qs": "?profile=staff&data=empty&required=0",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 360,
+   "qs": "?profile=staff&clock=in&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 360,
+   "qs": "?profile=admin&clock=done&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 360,
+   "qs": "?profile=staff&data=empty&required=0",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 390,
+   "qs": "?profile=staff&clock=in&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 390,
+   "qs": "?profile=admin&clock=done&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 390,
+   "qs": "?profile=staff&data=empty&required=0",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 414,
+   "qs": "?profile=staff&clock=in&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 414,
+   "qs": "?profile=admin&clock=done&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 414,
+   "qs": "?profile=staff&data=empty&required=0",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 768,
+   "qs": "?profile=staff&clock=in&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 768,
+   "qs": "?profile=admin&clock=done&banner=1",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 768,
+   "qs": "?profile=staff&data=empty&required=0",
+   "small": [
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    }
+   ]
+  },
+  {
+   "vp": 1024,
+   "qs": "?profile=staff&clock=in&banner=1",
+   "small": [
+    {
+     "t": "BUTTON",
+     "txt": "Install Sekarang",
+     "w": 120,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Nanti",
+     "w": 49,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Tutup banner install",
+     "w": 22,
+     "h": 22
+    },
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    },
+    {
+     "t": "A",
+     "txt": "ARKAIAI Jakarta",
+     "w": 97,
+     "h": 36
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Perkecil sidebar",
+     "w": 29,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Cari cepat...Ctrl K",
+     "w": 239,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Utama",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Dashboard",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Pengumuman3",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Chat Internal",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Projects",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Buka notifikasi",
+     "w": 32,
+     "h": 32
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Menu akun Budi Santoso",
+     "w": 150,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ringkasan",
+     "w": 115,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 132,
+     "h": 21
+    },
+    {
+     "t": "A",
+     "txt": "Buka kalender",
+     "w": 102,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat semua",
+     "w": 89,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat Projects",
+     "w": 86,
+     "h": 14
+    }
+   ]
+  },
+  {
+   "vp": 1024,
+   "qs": "?profile=admin&clock=done&banner=1",
+   "small": [
+    {
+     "t": "BUTTON",
+     "txt": "Install Sekarang",
+     "w": 120,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Nanti",
+     "w": 49,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Tutup banner install",
+     "w": 22,
+     "h": 22
+    },
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    },
+    {
+     "t": "A",
+     "txt": "ARKAIAI Jakarta",
+     "w": 97,
+     "h": 36
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Perkecil sidebar",
+     "w": 29,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Cari cepat...Ctrl K",
+     "w": 239,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Utama",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Dashboard",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Pengumuman3",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Chat Internal",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Projects",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Persuratan2",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Sertifikat & Kegiatan",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Program & Ujian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Keuangan",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Buka notifikasi",
+     "w": 32,
+     "h": 32
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Menu akun Budi Santoso",
+     "w": 150,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ringkasan",
+     "w": 115,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Persuratan",
+     "w": 117,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 132,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Sertifikat",
+     "w": 106,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Keuangan",
+     "w": 112,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ujian",
+     "w": 82,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Analitik Persuratan",
+     "w": 164,
+     "h": 21
+    },
+    {
+     "t": "A",
+     "txt": "Lihat detail",
+     "w": 82,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "vp": 1024,
+   "qs": "?profile=staff&data=empty&required=0",
+   "small": [
+    {
+     "t": "BUTTON",
+     "txt": "Install Sekarang",
+     "w": 120,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Nanti",
+     "w": 49,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Tutup banner install",
+     "w": 22,
+     "h": 22
+    },
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    },
+    {
+     "t": "A",
+     "txt": "ARKAIAI Jakarta",
+     "w": 97,
+     "h": 36
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Perkecil sidebar",
+     "w": 29,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Cari cepat...Ctrl K",
+     "w": 239,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Utama",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Dashboard",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Pengumuman3",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Chat Internal",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Projects",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Buka notifikasi",
+     "w": 32,
+     "h": 32
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Menu akun Budi Santoso",
+     "w": 150,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ringkasan",
+     "w": 115,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 132,
+     "h": 21
+    },
+    {
+     "t": "A",
+     "txt": "Buka kalender",
+     "w": 102,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat semua",
+     "w": 89,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat Projects",
+     "w": 86,
+     "h": 14
+    }
+   ]
+  },
+  {
+   "vp": 1280,
+   "qs": "?profile=staff&clock=in&banner=1",
+   "small": [
+    {
+     "t": "BUTTON",
+     "txt": "Install Sekarang",
+     "w": 120,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Nanti",
+     "w": 49,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Tutup banner install",
+     "w": 22,
+     "h": 22
+    },
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    },
+    {
+     "t": "A",
+     "txt": "ARKAIAI Jakarta",
+     "w": 97,
+     "h": 36
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Perkecil sidebar",
+     "w": 29,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Cari cepat...Ctrl K",
+     "w": 239,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Utama",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Dashboard",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Pengumuman3",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Chat Internal",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Projects",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Buka notifikasi",
+     "w": 32,
+     "h": 32
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Menu akun Budi Santoso",
+     "w": 150,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ringkasan",
+     "w": 115,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 132,
+     "h": 21
+    },
+    {
+     "t": "A",
+     "txt": "Buka kalender",
+     "w": 102,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat semua",
+     "w": 89,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat Projects",
+     "w": 86,
+     "h": 14
+    }
+   ]
+  },
+  {
+   "vp": 1280,
+   "qs": "?profile=admin&clock=done&banner=1",
+   "small": [
+    {
+     "t": "BUTTON",
+     "txt": "Install Sekarang",
+     "w": 120,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Nanti",
+     "w": 49,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Tutup banner install",
+     "w": 22,
+     "h": 22
+    },
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    },
+    {
+     "t": "A",
+     "txt": "ARKAIAI Jakarta",
+     "w": 97,
+     "h": 36
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Perkecil sidebar",
+     "w": 29,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Cari cepat...Ctrl K",
+     "w": 239,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Utama",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Dashboard",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Pengumuman3",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Chat Internal",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Projects",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Persuratan2",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Sertifikat & Kegiatan",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Program & Ujian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Keuangan",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Buka notifikasi",
+     "w": 32,
+     "h": 32
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Menu akun Budi Santoso",
+     "w": 150,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ringkasan",
+     "w": 115,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Persuratan",
+     "w": 117,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 132,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Sertifikat",
+     "w": 106,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Keuangan",
+     "w": 112,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ujian",
+     "w": 82,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Analitik Persuratan",
+     "w": 164,
+     "h": 21
+    },
+    {
+     "t": "A",
+     "txt": "Lihat detail",
+     "w": 82,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "vp": 1280,
+   "qs": "?profile=staff&data=empty&required=0",
+   "small": [
+    {
+     "t": "BUTTON",
+     "txt": "Install Sekarang",
+     "w": 120,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Nanti",
+     "w": 49,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Tutup banner install",
+     "w": 22,
+     "h": 22
+    },
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    },
+    {
+     "t": "A",
+     "txt": "ARKAIAI Jakarta",
+     "w": 97,
+     "h": 36
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Perkecil sidebar",
+     "w": 29,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Cari cepat...Ctrl K",
+     "w": 239,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Utama",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Dashboard",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Pengumuman3",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Chat Internal",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Projects",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Buka notifikasi",
+     "w": 32,
+     "h": 32
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Menu akun Budi Santoso",
+     "w": 150,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ringkasan",
+     "w": 115,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 132,
+     "h": 21
+    },
+    {
+     "t": "A",
+     "txt": "Buka kalender",
+     "w": 102,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat semua",
+     "w": 89,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat Projects",
+     "w": 86,
+     "h": 14
+    }
+   ]
+  },
+  {
+   "vp": 1440,
+   "qs": "?profile=staff&clock=in&banner=1",
+   "small": [
+    {
+     "t": "BUTTON",
+     "txt": "Install Sekarang",
+     "w": 120,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Nanti",
+     "w": 49,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Tutup banner install",
+     "w": 22,
+     "h": 22
+    },
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    },
+    {
+     "t": "A",
+     "txt": "ARKAIAI Jakarta",
+     "w": 97,
+     "h": 36
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Perkecil sidebar",
+     "w": 29,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Cari cepat...Ctrl K",
+     "w": 239,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Utama",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Dashboard",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Pengumuman3",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Chat Internal",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Projects",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Buka notifikasi",
+     "w": 32,
+     "h": 32
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Menu akun Budi Santoso",
+     "w": 150,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ringkasan",
+     "w": 115,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 132,
+     "h": 21
+    },
+    {
+     "t": "A",
+     "txt": "Buka kalender",
+     "w": 102,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat semua",
+     "w": 89,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat Projects",
+     "w": 86,
+     "h": 14
+    }
+   ]
+  },
+  {
+   "vp": 1440,
+   "qs": "?profile=admin&clock=done&banner=1",
+   "small": [
+    {
+     "t": "BUTTON",
+     "txt": "Install Sekarang",
+     "w": 120,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Nanti",
+     "w": 49,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Tutup banner install",
+     "w": 22,
+     "h": 22
+    },
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    },
+    {
+     "t": "A",
+     "txt": "ARKAIAI Jakarta",
+     "w": 97,
+     "h": 36
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Perkecil sidebar",
+     "w": 29,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Cari cepat...Ctrl K",
+     "w": 239,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Utama",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Dashboard",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Pengumuman3",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Chat Internal",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Projects",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Persuratan2",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Sertifikat & Kegiatan",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Program & Ujian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Keuangan",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Buka notifikasi",
+     "w": 32,
+     "h": 32
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Menu akun Budi Santoso",
+     "w": 150,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ringkasan",
+     "w": 115,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Persuratan",
+     "w": 117,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 132,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Sertifikat",
+     "w": 106,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Keuangan",
+     "w": 112,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ujian",
+     "w": 82,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Analitik Persuratan",
+     "w": 164,
+     "h": 21
+    },
+    {
+     "t": "A",
+     "txt": "Lihat detail",
+     "w": 82,
+     "h": 18
+    }
+   ]
+  },
+  {
+   "vp": 1440,
+   "qs": "?profile=staff&data=empty&required=0",
+   "small": [
+    {
+     "t": "BUTTON",
+     "txt": "Install Sekarang",
+     "w": 120,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Nanti",
+     "w": 49,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Tutup banner install",
+     "w": 22,
+     "h": 22
+    },
+    {
+     "t": "A",
+     "txt": "Lewati ke konten utama",
+     "w": 1,
+     "h": 1
+    },
+    {
+     "t": "A",
+     "txt": "ARKAIAI Jakarta",
+     "w": 97,
+     "h": 36
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Perkecil sidebar",
+     "w": 29,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Cari cepat...Ctrl K",
+     "w": 239,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Utama",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Dashboard",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Pengumuman3",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "A",
+     "txt": "Chat Internal",
+     "w": 218,
+     "h": 30
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Projects",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "A",
+     "txt": "Kalender",
+     "w": 242,
+     "h": 35
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Buka notifikasi",
+     "w": 32,
+     "h": 32
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Menu akun Budi Santoso",
+     "w": 150,
+     "h": 29
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Ringkasan",
+     "w": 115,
+     "h": 21
+    },
+    {
+     "t": "BUTTON",
+     "txt": "Kepegawaian",
+     "w": 132,
+     "h": 21
+    },
+    {
+     "t": "A",
+     "txt": "Buka kalender",
+     "w": 102,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat semua",
+     "w": 89,
+     "h": 18
+    },
+    {
+     "t": "A",
+     "txt": "Lihat Projects",
+     "w": 86,
+     "h": 14
+    }
+   ]
+  }
+ ],
+ "collide": [],
+ "axe": [],
+ "fxs": {
+  "320": [
+   "NAV.mx-[max(12px,env(safe-area-inset-left,0px),env(saf"
+  ],
+  "360": [
+   "NAV.mx-[max(12px,env(safe-area-inset-left,0px),env(saf"
+  ],
+  "390": [
+   "NAV.mx-[max(12px,env(safe-area-inset-left,0px),env(saf"
+  ],
+  "414": [
+   "NAV.mx-[max(12px,env(safe-area-inset-left,0px),env(saf"
+  ],
+  "768": [
+   "NAV.mx-[max(12px,env(safe-area-inset-left,0px),env(saf"
+  ],
+  "1024": [
+   "DIV.max-w-md rounded-2xl border border-border bg-backg",
+   "ASIDE.fixed top-0 left-0 z-20 hidden h-screen shrink-0 s",
+   "A.fixed bottom-6 right-6 z-40 hidden lg:flex h-13 w-"
+  ],
+  "1280": [
+   "DIV.max-w-md rounded-2xl border border-border bg-backg",
+   "ASIDE.fixed top-0 left-0 z-20 hidden h-screen shrink-0 s",
+   "A.fixed bottom-6 right-6 z-40 hidden lg:flex h-13 w-"
+  ],
+  "1440": [
+   "DIV.max-w-md rounded-2xl border border-border bg-backg",
+   "ASIDE.fixed top-0 left-0 z-20 hidden h-screen shrink-0 s",
+   "A.fixed bottom-6 right-6 z-40 hidden lg:flex h-13 w-"
+  ]
+ }
+}
