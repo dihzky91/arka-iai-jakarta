@@ -550,6 +550,16 @@ export function AbsensiManager({
         canReviewAbsence={canReviewAbsence}
       />
 
+      {!canReadReports ? (
+        // CP-09C (QA-I2): tanpa hak baca rekap, jangan memanggil server action rekap
+        // (akan ditolak Forbidden dan tercatat sebagai error di log server).
+        <p
+          role="status"
+          className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground"
+        >
+          Rekap absensi tidak tersedia untuk peran Anda. Clock In/Out tetap dapat digunakan.
+        </p>
+      ) : (
       <Tabs value={activeTab} onValueChange={setActiveTab}>
         <TabsList aria-label="Tampilan absensi" className="grid w-full grid-cols-4 gap-1 !h-auto p-1">
           <TabsTrigger value="effective" className={tabClass} aria-label="Rekap Efektif">
@@ -597,6 +607,7 @@ export function AbsensiManager({
           <AbsensiStats refreshKey={refreshKey} />
         </TabsContent>
       </Tabs>
+      )}
     </div>
   );
 }

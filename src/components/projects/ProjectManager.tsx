@@ -954,7 +954,7 @@ export function ProjectManager({
             value={filters.type}
             onValueChange={(value) => fetchProjects({ type: value as Filters["type"], page: 1 })}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full" aria-label="Filter tipe project">
               <SelectValue placeholder="Semua tipe" />
             </SelectTrigger>
             <SelectContent>
@@ -971,7 +971,7 @@ export function ProjectManager({
             value={filters.labelId}
             onValueChange={(value) => fetchProjects({ labelId: value, page: 1 })}
           >
-            <SelectTrigger className="w-full">
+            <SelectTrigger className="w-full" aria-label="Filter label project">
               <SelectValue placeholder="Semua label" />
             </SelectTrigger>
             <SelectContent>
@@ -988,7 +988,7 @@ export function ProjectManager({
             value={filters.sortBy}
             onValueChange={(value) => fetchProjects({ sortBy: value as ProjectSortBy, page: 1 })}
           >
-            <SelectTrigger className="col-span-2 w-full lg:col-span-1">
+            <SelectTrigger className="col-span-2 w-full lg:col-span-1" aria-label="Urutkan project">
               <div className="flex items-center gap-1.5 truncate">
                 <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <SelectValue placeholder="Urutkan" />

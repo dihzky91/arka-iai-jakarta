@@ -222,7 +222,9 @@ export function ProjectDetail({
   initialPplSummary,
   initialLoadedTabs = ["overview", "members", "activity"],
   defaultTab = "overview",
+  canDuplicate = false,
 }: {
+  canDuplicate?: boolean;
   project: ProjectDetailRow;
   currentUserId: string;
   initialMembers: ProjectMemberRow[];
@@ -732,10 +734,12 @@ export function ProjectDetail({
                 {userCanManage ? (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onSelect={() => setDuplicateDialogOpen(true)}>
-                      <Copy className="h-4 w-4" />
-                      Duplikat Project
-                    </DropdownMenuItem>
+                    {canDuplicate ? (
+                      <DropdownMenuItem onSelect={() => setDuplicateDialogOpen(true)}>
+                        <Copy className="h-4 w-4" />
+                        Duplikat Project
+                      </DropdownMenuItem>
+                    ) : null}
                     <DropdownMenuItem onSelect={handleToggleTemplate}>
                       <Bookmark className="h-4 w-4" />
                       {isTemplate ? "Nonaktifkan Template" : "Jadikan Template"}

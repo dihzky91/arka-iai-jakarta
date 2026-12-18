@@ -32,6 +32,7 @@ import { eq, and, gte, lte, desc, asc, or, inArray, ne, isNotNull, isNull } from
 import { nanoid } from "nanoid";
 import { addDaysToIsoDate, parseIsoDateTimeInJakarta } from "@/lib/utils";
 import { requireSession, requirePermission, getCurrentUserAccess } from "./auth";
+import { projectVisibilityCondition } from "@/server/lib/project-visibility";
 
 export interface CalendarEventInput {
   title: string;
@@ -47,6 +48,7 @@ export interface CalendarEventInput {
 }
 
 export async function createCalendarEvent(input: CalendarEventInput): Promise<CalendarEvent> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   const result = await db
     .insert(calendarEvents)
     .values({
@@ -79,21 +81,27 @@ export async function getCalendarEvents(options?: {
   eventType?: string;
   includePublic?: boolean;
 }): Promise<CalendarEvent[]> {
-  await requireSession();
+  const session = await requireSession();
+  const viewerId = session.user.id;
   const conditions: ReturnType<typeof eq>[] = [];
 
-  if (options?.userId) {
-    if (options.includePublic) {
-      conditions.push(
-        or(
-          eq(calendarEvents.userId, options.userId),
-          eq(calendarEvents.isPublic, true)
-        ) as ReturnType<typeof eq>
-      );
-    } else {
-      conditions.push(eq(calendarEvents.userId, options.userId));
-    }
+  // CP-09A: userId dari klien tidak dipercaya. Agenda pribadi hanya untuk pemiliknya;
+  // pengguna lain hanya mendapat agenda publik milik userId yang diminta.
+  if (!options?.userId || options.userId === viewerId) {
+    conditions.push(
+      (options?.includePublic === false
+        ? eq(calendarEvents.userId, viewerId)
+        : or(eq(calendarEvents.userId, viewerId), eq(calendarEvents.isPublic, true))) as ReturnType<typeof eq>,
+    );
+  } else {
+    conditions.push(
+      and(eq(calendarEvents.userId, options.userId), eq(calendarEvents.isPublic, true)) as ReturnType<typeof eq>,
+    );
   }
+  // Baris sinkronisasi project (lama) tidak boleh keluar lewat jalur ini.
+  conditions.push(
+    or(isNull(calendarEvents.entitasType), ne(calendarEvents.entitasType, "project")) as ReturnType<typeof eq>,
+  );
 
   if (options?.startDate) {
     conditions.push(gte(calendarEvents.startDate, options.startDate));
@@ -142,7 +150,8 @@ export async function updateCalendarEvent(
   input: Partial<CalendarEventInput>,
   userId: string
 ): Promise<CalendarEvent> {
-  await requireSession();
+  const session = await requireSession();
+  if (userId !== session.user.id) throw new Error("Forbidden");
   const updateData: Partial<typeof calendarEvents.$inferInsert> = {};
 
   if (input.title !== undefined) updateData.title = input.title;
@@ -170,7 +179,8 @@ export async function updateCalendarEvent(
 }
 
 export async function deleteCalendarEvent(eventId: string, userId: string): Promise<void> {
-  await requireSession();
+  const session = await requireSession();
+  if (userId !== session.user.id) throw new Error("Forbidden");
   await db
     .delete(calendarEvents)
     .where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.userId, userId)));
@@ -185,6 +195,7 @@ export async function syncDisposisiDeadline(
   batasWaktu: Date,
   userId: string
 ): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   // Check if event already exists
   const existing = await db
     .select()
@@ -232,6 +243,7 @@ export async function syncSuratKeluarEvent(
   status: string,
   userId: string
 ): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   const eventTitle = `Surat Keluar: ${perihal}`;
 
   // Check if event already exists
@@ -286,6 +298,7 @@ export async function syncUjianEvent(
   pengawasNama: string[],
   adminJagaNama: string[],
 ): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   const title = `Ujian: ${mataPelajaran.join(", ")} - ${namaKelas}`;
   const startDate = parseIsoDateTimeInJakarta(tanggalUjian, jamMulai);
   const endDate = parseIsoDateTimeInJakarta(tanggalUjian, jamSelesai);
@@ -327,6 +340,7 @@ export async function syncUjianEvent(
 }
 
 export async function removeUjianEvent(ujianId: string): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   await db
     .delete(calendarEvents)
     .where(
@@ -345,6 +359,7 @@ export async function syncPenugasanPengawasEvent(
   jamSelesai: string,
   userId?: string | null,
 ): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   const title = `Pengawas: ${pengawasNama} — ${mataPelajaran.join(", ")}`;
   const startDate = parseIsoDateTimeInJakarta(tanggalUjian, jamMulai);
   const endDate = parseIsoDateTimeInJakarta(tanggalUjian, jamSelesai);
@@ -390,6 +405,7 @@ export async function syncPenugasanPengawasEvent(
 }
 
 export async function removePenugasanPengawasEvent(penugasanId: string): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   await db
     .delete(calendarEvents)
     .where(
@@ -408,6 +424,7 @@ export async function syncAdminJagaEvent(
   jamSelesai: string,
   userId?: string | null,
 ): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   const title = `Admin Jaga: ${pengawasNama} — ${mataPelajaran.join(", ")}`;
   const startDate = parseIsoDateTimeInJakarta(tanggalUjian, jamMulai);
   const endDate = parseIsoDateTimeInJakarta(tanggalUjian, jamSelesai);
@@ -453,6 +470,7 @@ export async function syncAdminJagaEvent(
 }
 
 export async function removeAdminJagaEvent(adminJagaId: string): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   await db
     .delete(calendarEvents)
     .where(
@@ -471,6 +489,7 @@ export async function syncJadwalAdminJagaEvent(
   materi: string,
   userId?: string | null,
 ): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   const title = `Admin Jaga: ${pengawasNama} — ${materi}`;
   const startDate = parseIsoDateTimeInJakarta(tanggal, jamMulai ?? "17:15");
   const endDate = parseIsoDateTimeInJakarta(tanggal, jamSelesai ?? "21:30");
@@ -516,6 +535,7 @@ export async function syncJadwalAdminJagaEvent(
 }
 
 export async function removeJadwalAdminJagaEvent(jadwalId: string): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   await db
     .delete(calendarEvents)
     .where(
@@ -653,7 +673,8 @@ export async function getUpcomingDeadlines(
   userId: string,
   daysAhead: number = 7
 ): Promise<CalendarEvent[]> {
-  await requireSession();
+  const session = await requireSession();
+  if (userId !== session.user.id) throw new Error("Forbidden");
   const now = new Date();
   const future = new Date();
   future.setDate(now.getDate() + daysAhead);
@@ -680,6 +701,7 @@ export async function syncProjectToCalendar(
   startDate: Date,
   endDate: Date,
 ): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   const existing = await db
     .select()
     .from(calendarEvents)
@@ -718,6 +740,7 @@ export async function syncProjectToCalendar(
 }
 
 export async function removeProjectCalendarEvent(projectId: string): Promise<void> {
+  await requireSession(); // CP-09A: server action terekspos; wajib sesi
   await db
     .delete(calendarEvents)
     .where(
@@ -773,6 +796,26 @@ export interface CalendarFeedItem {
     kelasNama?: string | null;
   };
 }
+
+type ProjectCalendarRow = {
+  id: string;
+  title: string;
+  startDate: string | null;
+  endDate: string | null;
+  lokasi: string | null;
+  waktuMulai: string | null;
+  waktuSelesai: string | null;
+  status: (typeof projects.$inferSelect)["status"];
+};
+
+type MilestoneCalendarRow = {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  title: string;
+  targetDate: string | null;
+  isCompleted: boolean;
+};
 
 export interface CalendarMonthFeedResult {
   monthKey: string;
@@ -894,6 +937,10 @@ export async function getCalendarMonthFeed(
       access?.capabilities.includes("cuti:approve"),
   );
 
+  // Visibilitas project: butuh projects:view; non-admin hanya project yang ia ikuti.
+  const projectsAdmin = Boolean(access?.isSuperAdmin);
+  const canViewProjects = projectsAdmin || Boolean(access?.capabilities.includes("projects:view"));
+
   const monthKey = `${year}-${String(month).padStart(2, "0")}`;
   const { startIso, endIso } = computeMonthGridIsoRange(year, month);
   const startTs = parseIsoDateTimeInJakarta(startIso, "00:00");
@@ -934,6 +981,9 @@ export async function getCalendarMonthFeed(
             eq(calendarEvents.userId, userId),
             eq(calendarEvents.isPublic, true),
           ),
+          // Baris sinkronisasi project lama (public) tidak boleh bocor ke non-anggota;
+          // project dibaca dari sumber 9/10 dengan otorisasi keanggotaan.
+          or(isNull(calendarEvents.entitasType), ne(calendarEvents.entitasType, "project")),
           gte(calendarEvents.startDate, startTs),
           lte(calendarEvents.startDate, endTs),
         ),
@@ -1117,8 +1167,8 @@ export async function getCalendarMonthFeed(
       .orderBy(asc(makeupSessions.scheduledDate), asc(makeupSessions.timeSlotStart))
       .catch(() => []),
 
-    // 9. Projects (overlapping month window, non-template) — PUBLIC
-    db
+    // 9. Projects (overlapping month window, non-template) — hanya anggota project / admin RBAC
+    !canViewProjects ? Promise.resolve([] as ProjectCalendarRow[]) : db
       .select({
         id: projects.id,
         title: projects.title,
@@ -1136,13 +1186,14 @@ export async function getCalendarMonthFeed(
           isNotNull(projects.startDate),
           lte(projects.startDate, endIso),
           or(gte(projects.endDate, startIso), gte(projects.startDate, startIso)),
+          projectVisibilityCondition(userId, projectsAdmin),
         ),
       )
       .orderBy(asc(projects.startDate))
       .catch(() => []),
 
-    // 10. Project Milestones in month window — PUBLIC
-    db
+    // 10. Project Milestones in month window — mengikuti hak akses project induk
+    !canViewProjects ? Promise.resolve([] as MilestoneCalendarRow[]) : db
       .select({
         id: projectMilestones.id,
         projectId: projectMilestones.projectId,
@@ -1159,6 +1210,7 @@ export async function getCalendarMonthFeed(
           isNotNull(projectMilestones.targetDate),
           gte(projectMilestones.targetDate, startIso),
           lte(projectMilestones.targetDate, endIso),
+          projectVisibilityCondition(userId, projectsAdmin),
         ),
       )
       .orderBy(asc(projectMilestones.targetDate))

@@ -1,0 +1,199 @@
+/**
+ * CP-09A — isolasi project/milestone/agenda pada SQL nyata (PostgreSQL lokal sementara, BUKAN Neon).
+ * Kebijakan PO: project internal hanya untuk owner/anggota dan administrator RBAC; milestone mengikuti
+ * project induk; agenda pribadi hanya untuk pemiliknya. Dilewati bila `DV06_LOCAL_PG_URL` kosong.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import * as schema from "@/server/db/schema";
+
+import { assertDv06Database, validateDv06LocalUrl } from "./dv06-local-db";
+
+const url = validateDv06LocalUrl(process.env.DV06_LOCAL_PG_URL, process.env.DV06_ALLOW_DESTRUCTIVE_TESTS);
+const run = url ? describe : describe.skip;
+
+const h = vi.hoisted(() => ({
+  n: { v: 0 },
+  dbRef: { db: null as unknown },
+  who: { id: "cp09-a", isSuperAdmin: false, capabilities: ["calendar:view", "projects:view"] as string[], role: "staff" as string | null },
+}));
+
+vi.mock("next/cache", () => ({
+  unstable_cache: <T extends (...a: never[]) => unknown>(fn: T) => fn,
+  revalidatePath: vi.fn(), revalidateTag: vi.fn(), updateTag: vi.fn(),
+}));
+vi.mock("@/server/db", () => ({ get db() { return h.dbRef.db; } }));
+vi.mock("@/server/actions/auth", () => ({
+  getSession: vi.fn(async () => ({ user: { id: h.who.id } })),
+  requireSession: vi.fn(async () => ({ user: { id: h.who.id } })),
+  requireCapability: vi.fn(async () => ({ user: { id: h.who.id } })),
+  requirePermission: vi.fn(async () => ({ user: { id: h.who.id } })),
+  getCurrentUserAccess: vi.fn(async () => ({ ...h.who, roleId: null })),
+}));
+
+const P1 = "09000000-0000-4000-8000-000000000001"; // A = member
+const P2 = "09000000-0000-4000-8000-000000000002"; // A = owner
+const P3 = "09000000-0000-4000-8000-000000000003"; // B saja (privat bagi A)
+const TITLE = { [P1]: "CP09 PROJ-ALPHA", [P2]: "CP09 PROJ-BETA", [P3]: "CP09 PROJ-RAHASIA" };
+
+function monthNow() {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric", month: "2-digit" }).formatToParts(new Date());
+  return { year: Number(parts.find((p) => p.type === "year")!.value), month: Number(parts.find((p) => p.type === "month")!.value) };
+}
+
+run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
+  let pool: Pool;
+  const { year, month } = monthNow();
+  const day = (d: number) => `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: url });
+    await assertDv06Database(pool, url!);
+    const q = pool.query.bind(pool) as (...a: unknown[]) => unknown;
+    (pool as unknown as { query: unknown }).query = (...a: unknown[]) => { h.n.v += 1; return q(...a); };
+    h.dbRef.db = drizzle(pool, { schema });
+    const ids = ["cp09-a", "cp09-b", "cp09-admin", "cp09-noview"];
+    await pool.query("delete from calendar_events where id like 'cp09-%'");
+    await pool.query("delete from project_timesheets where project_id = any($1)", [[P1, P2, P3]]);
+    await pool.query("delete from project_milestones where project_id = any($1)", [[P1, P2, P3]]);
+    await pool.query("delete from project_members where project_id = any($1)", [[P1, P2, P3]]);
+    await pool.query("delete from projects where id = any($1)", [[P1, P2, P3]]);
+    await pool.query("delete from users where id = any($1)", [ids]);
+    for (const id of ids) {
+      await pool.query("insert into users (id, nama_lengkap, email) values ($1,$2,$3)", [id, `Pengguna ${id}`, `${id}@example.test`]);
+    }
+    await pool.query("update users set role='admin' where id='cp09-admin'");
+    for (const [id, title] of Object.entries(TITLE)) {
+      await pool.query(
+        "insert into projects (id, title, type, created_by, start_date, end_date, lokasi, is_template) values ($1,$2,'Workshop','cp09-b',$3,$4,$5,false)",
+        [id, title, day(10), day(12), `LOKASI-${title}`],
+      );
+      await pool.query("insert into project_milestones (project_id, title, target_date) values ($1,$2,$3)", [id, `MS ${title}`, day(11)]);
+      await pool.query(
+        "insert into project_timesheets (project_id, user_id, start_time, end_time, duration_minutes) values ($1,'cp09-b', now() - interval '2 hour', now() - interval '1 hour', 60)",
+        [id],
+      );
+    }
+    await pool.query("insert into project_members (project_id, user_id, role, added_by) values ($1,'cp09-a','member','cp09-b'),($2,'cp09-a','owner','cp09-b'),($3,'cp09-b','owner','cp09-b'),($1,'cp09-noview','member','cp09-b')", [P1, P2, P3]);
+    // Agenda pribadi A dan B, plus baris sinkronisasi project lama (public) milik P3.
+    const ev = (id: string, title: string, userId: string | null, pub: boolean, entType: string | null, entId: string | null) =>
+      pool.query(
+        "insert into calendar_events (id, title, event_type, start_date, all_day, user_id, is_public, entitas_type, entitas_id) values ($1,$2,'other',$3,true,$4,$5,$6,$7)",
+        [id, title, `${day(10)} 03:00:00`, userId, pub, entType, entId],
+      );
+    await ev("cp09-ev-a", "CP09 AGENDA-PRIBADI-A", "cp09-a", false, null, null);
+    await ev("cp09-ev-b", "CP09 AGENDA-PRIBADI-B", "cp09-b", false, null, null);
+    await ev("cp09-ev-pub", "CP09 AGENDA-PUBLIK", null, true, null, null);
+    await ev("cp09-ev-legacy", "Project: CP09 PROJ-RAHASIA", null, true, "project", P3);
+  });
+  afterAll(async () => { await pool?.end(); });
+
+  const as = (id: string, over: Partial<typeof h.who> = {}) => {
+    h.who = { id, isSuperAdmin: false, capabilities: ["calendar:view", "projects:view"], role: "staff", ...over };
+  };
+  async function feedText() {
+    const { getCalendarMonthFeed } = await import("@/server/actions/calendar");
+    h.n.v = 0;
+    const feed = await getCalendarMonthFeed(year, month);
+    return { text: JSON.stringify(feed), statements: h.n.v };
+  }
+
+  it("anggota/owner hanya melihat project dan milestone miliknya di kalender", async () => {
+    as("cp09-a");
+    const { text } = await feedText();
+    expect(text).toContain("CP09 PROJ-ALPHA");
+    expect(text).toContain("CP09 PROJ-BETA");
+    expect(text).toContain("MS CP09 PROJ-ALPHA");
+    expect(text).not.toContain("RAHASIA"); // judul, milestone, lokasi, baris sinkronisasi lama
+    expect(text).toContain("CP09 AGENDA-PUBLIK");
+    expect(text).toContain("CP09 AGENDA-PRIBADI-A");
+    expect(text).not.toContain("CP09 AGENDA-PRIBADI-B");
+  });
+
+  it("pemilik project lain hanya melihat project-nya sendiri; agenda pribadi tidak tertukar", async () => {
+    as("cp09-b");
+    const { text } = await feedText();
+    expect(text).toContain("CP09 PROJ-RAHASIA");
+    expect(text).not.toContain("CP09 PROJ-ALPHA");
+    expect(text).not.toContain("CP09 PROJ-BETA");
+    expect(text).toContain("CP09 AGENDA-PRIBADI-B");
+    expect(text).not.toContain("CP09 AGENDA-PRIBADI-A");
+  });
+
+  it("administrator RBAC (role admin) mengikuti mekanisme existing: melihat seluruh project", async () => {
+    as("cp09-admin", { isSuperAdmin: true, capabilities: [], role: "admin" });
+    const { text } = await feedText();
+    for (const t of Object.values(TITLE)) expect(text).toContain(t);
+  });
+
+  it("anggota tanpa capability projects:view tidak menerima project/milestone sama sekali (dan tanpa query-nya)", async () => {
+    as("cp09-noview", { capabilities: ["calendar:view"] });
+    const viewer = await feedText();
+    expect(viewer.text).not.toContain("CP09 PROJ-");
+    as("cp09-a");
+    const member = await feedText();
+    // Dua query project/milestone tidak dijalankan untuk pengguna tanpa hak lihat.
+    expect(member.statements - viewer.statements).toBe(2);
+  });
+
+  it("getCalendarEvents: userId dari klien tidak membuka agenda pribadi orang lain; baris project lama tersaring", async () => {
+    as("cp09-a");
+    const { getCalendarEvents } = await import("@/server/actions/calendar");
+    const mine = (await getCalendarEvents()).map((e) => e.title);
+    expect(mine).toContain("CP09 AGENDA-PRIBADI-A");
+    expect(mine).not.toContain("CP09 AGENDA-PRIBADI-B");
+    expect(mine).not.toContain("Project: CP09 PROJ-RAHASIA");
+    const spoof = (await getCalendarEvents({ userId: "cp09-b", includePublic: true })).map((e) => e.title);
+    expect(spoof).not.toContain("CP09 AGENDA-PRIBADI-B");
+  });
+
+  it("update/delete/deadline dengan userId milik orang lain ditolak", async () => {
+    as("cp09-a");
+    const { updateCalendarEvent, deleteCalendarEvent, getUpcomingDeadlines } = await import("@/server/actions/calendar");
+    await expect(updateCalendarEvent("cp09-ev-b", { title: "x" }, "cp09-b")).rejects.toThrow("Forbidden");
+    await expect(deleteCalendarEvent("cp09-ev-b", "cp09-b")).rejects.toThrow("Forbidden");
+    await expect(getUpcomingDeadlines("cp09-b")).rejects.toThrow("Forbidden");
+    const { rows } = await pool.query("select title from calendar_events where id='cp09-ev-b'");
+    expect(rows[0]?.title).toBe("CP09 AGENDA-PRIBADI-B");
+  });
+
+  it("timesheet global dan laporan project hanya memuat project yang boleh dilihat; laporan = 1 statement", async () => {
+    as("cp09-a");
+    const { listGlobalTimesheets, getGlobalTimesheetSummary, getProjectsReport } = await import("@/server/actions/project-global");
+    const ts = await listGlobalTimesheets();
+    expect(ts.map((r) => r.projectTitle).sort()).toEqual(["CP09 PROJ-ALPHA", "CP09 PROJ-BETA"]);
+    const sum = await getGlobalTimesheetSummary();
+    expect(sum.byProject.map((r) => r.projectTitle)).not.toContain("CP09 PROJ-RAHASIA");
+    h.n.v = 0;
+    const report = await getProjectsReport();
+    const reportStatements = h.n.v;
+    expect(report.map((r) => r.title).filter((t) => t.startsWith("CP09")).sort()).toEqual(["CP09 PROJ-ALPHA", "CP09 PROJ-BETA"]);
+    expect(reportStatements).toBeLessThanOrEqual(2); // sebelumnya 1 + 3 per project (N+1)
+    as("cp09-admin", { isSuperAdmin: true, capabilities: [], role: "admin" });
+    const all = await getProjectsReport();
+    expect(all.filter((r) => r.title.startsWith("CP09")).length).toBe(3);
+  });
+
+  it("pencarian referensi chat tidak membocorkan project non-anggota", async () => {
+    as("cp09-a");
+    const { searchChatReferences } = await import("@/server/actions/internal-chat");
+    const found = await searchChatReferences("CP09 PROJ");
+    const titles = found.filter((r) => r.category === "Project").map((r) => r.title).sort();
+    expect(titles).toEqual(["CP09 PROJ-ALPHA", "CP09 PROJ-BETA"]);
+    as("cp09-noview", { capabilities: ["calendar:view"] });
+    expect((await searchChatReferences("CP09 PROJ")).filter((r) => r.category === "Project")).toEqual([]);
+  });
+
+  it("daftar undangan massal tidak memuat direktori pegawai bagi pengguna tanpa project yang dikelola", async () => {
+    as("cp09-noview");
+    const { getBulkInviteOptions } = await import("@/server/actions/project-core");
+    const res = await getBulkInviteOptions();
+    expect(res.users).toEqual([]);
+    expect(res.projects).toEqual([]);
+    as("cp09-a");
+    const owner = await getBulkInviteOptions();
+    expect(owner.users.length).toBeGreaterThan(0);
+    expect(owner.projects.map((p) => p.title)).toEqual(["CP09 PROJ-BETA"]);
+  });
+});

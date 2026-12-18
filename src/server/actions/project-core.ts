@@ -691,6 +691,12 @@ export async function getBulkInviteOptions(): Promise<BulkInviteOptionsResult> {
           .orderBy(sql`${projects.startDate} desc nulls last`, desc(projects.createdAt)),
   ]);
 
+  // CP-09C (QA-I3): daftar pegawai aktif + email hanya untuk pengguna yang memang bisa
+  // mengundang (admin RBAC atau owner/manager sedikitnya satu project).
+  if (!access.isAdmin && manageableProjectRows.length === 0) {
+    return { users: [], projects: [], canAssignOwnerAny: false };
+  }
+
   const projectIds = manageableProjectRows.map((row) => row.id);
   const membershipRows = projectIds.length
     ? await db

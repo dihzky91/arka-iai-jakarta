@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import { PageWrapper } from "@/components/layout/PageWrapper";
+import { isForbiddenError } from "@/lib/forbidden-error";
 import { Button } from "@/components/ui/button";
 import { FinanceBatchList } from "@/components/keuangan/FinanceBatchList";
 import { HonorariumHubTabs } from "@/components/keuangan/HonorariumHubTabs";
@@ -36,14 +38,20 @@ export default async function Page({
 }) {
   const params = searchParams ? await searchParams : {};
   const status = parseStatus(params.status);
-  const batchPage = await listHonorariumBatchesPage({
-    financeOnly: true,
-    status,
-    page: 1,
-    pageSize: 10,
-    sortBy: "submittedAt",
-    sortDir: "asc",
-  });
+  let batchPage: Awaited<ReturnType<typeof listHonorariumBatchesPage>>;
+  try {
+    batchPage = await listHonorariumBatchesPage({
+      financeOnly: true,
+      status,
+      page: 1,
+      pageSize: 10,
+      sortBy: "submittedAt",
+      sortDir: "asc",
+    });
+  } catch (error) {
+    if (isForbiddenError(error)) return <AccessDenied />;
+    throw error;
+  }
 
   return (
     <PageWrapper

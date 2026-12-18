@@ -1,4 +1,5 @@
 import { betterAuth } from "better-auth";
+import { previewDeploymentOrigins } from "@/server/lib/preview-origins";
 import { APIError } from "better-auth/api";
 import { eq } from "drizzle-orm";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
@@ -41,6 +42,7 @@ export const auth = betterAuth({
     "https://*.devtunnels.ms",
     ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
     ...(process.env.NEXT_PUBLIC_APP_URL ? [process.env.NEXT_PUBLIC_APP_URL] : []),
+    ...previewDeploymentOrigins(),
   ],
 
   generateId: () => crypto.randomUUID(),
