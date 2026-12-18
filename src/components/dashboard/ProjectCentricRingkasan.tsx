@@ -7,6 +7,7 @@ import {
   ClipboardList,
 } from "lucide-react";
 import { MetricCard } from "@/components/dashboard/MetricCard";
+import { useHasCapability } from "@/components/dashboard/DashboardContext";
 import { ProjectsOverviewWidget } from "@/components/dashboard/ProjectsOverviewWidget";
 import { TasksOverviewWidget } from "@/components/dashboard/TasksOverviewWidget";
 import { MyTasksWidget } from "@/components/dashboard/MyTasksWidget";
@@ -29,6 +30,8 @@ export function ProjectCentricRingkasan({
   const showTasksOverview = isVisible("tasks_overview");
   const showMyTasks = isVisible("my_tasks");
   const showUpcomingEvents = isVisible("upcoming_events");
+  const canViewCalendar = useHasCapability(["calendar:view"]);
+  const canViewAnnouncements = useHasCapability(["announcement:view"]);
 
   return (
     <div className="space-y-6">
@@ -37,9 +40,9 @@ export function ProjectCentricRingkasan({
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard
             compact
-            label="Terlambat"
+            label="Task Terlambat"
             value={String(data.overdueTasks)}
-            hint="task melewati deadline"
+            hint="Pribadi · melewati deadline"
             icon={AlertTriangle}
             tone="red"
           />
@@ -47,29 +50,33 @@ export function ProjectCentricRingkasan({
             compact
             label="Task Saya"
             value={String(data.myOpenTasks)}
-            hint="belum selesai"
+            hint="Pribadi · belum selesai"
             href="/projects"
             icon={ClipboardList}
             tone="blue"
           />
-          <MetricCard
-            compact
-            label="Event Hari Ini"
-            value={String(data.eventsToday)}
-            hint="agenda hari ini"
-            href="/kalender"
-            icon={CalendarDays}
-            tone="emerald"
-          />
-          <MetricCard
-            compact
-            label="Belum Dibaca"
-            value={String(data.unreadAnnouncements)}
-            hint="pengumuman baru"
-            href="/pengumuman"
-            icon={Bell}
-            tone="amber"
-          />
+          {canViewCalendar && (
+            <MetricCard
+              compact
+              label="Agenda Hari Ini"
+              value={String(data.eventsToday)}
+              hint="Sesuai akses kalender Anda"
+              href="/kalender"
+              icon={CalendarDays}
+              tone="emerald"
+            />
+          )}
+          {canViewAnnouncements && (
+            <MetricCard
+              compact
+              label="Pengumuman Baru"
+              value={String(data.unreadAnnouncements)}
+              hint="Belum dibaca / butuh konfirmasi"
+              href="/pengumuman"
+              icon={Bell}
+              tone="amber"
+            />
+          )}
         </div>
       )}
 

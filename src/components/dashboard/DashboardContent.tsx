@@ -6,11 +6,16 @@ import { id } from "date-fns/locale";
 import {
   Award,
   Banknote,
+  Briefcase,
+  CalendarDays,
   CalendarOff,
+  CheckSquare,
   FileText,
+  FolderKanban,
   Inbox,
   Mail,
   Send,
+  Settings,
   Timer,
   UserCheck,
   Users,
@@ -36,6 +41,10 @@ import {
   resolveVisibleWidgets,
   type UserWidgetPreference,
 } from "@/lib/dashboard-widgets";
+import {
+  resolveDashboardQuickActions,
+  type QuickActionIconKey,
+} from "@/lib/dashboard-quick-actions";
 import type {
   RoleDashboardData,
   RecentSuratMasukItem,
@@ -170,14 +179,15 @@ function RingkasanTab({
           visibleKeys={visibleKeys}
         />
 
-        {/* Quick Actions sidebar */}
+        {/* Quick Actions */}
         {visibleKeys.has("quick_actions") && (
-          <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
-            <div />
-            <div className="space-y-4">
-              <QuickActionsCard data={data} />
-            </div>
-          </div>
+          <QuickActionsCard
+            capabilities={capabilities}
+            isSuperAdmin={isSuperAdmin}
+            hasActiveAttendance={
+              clockStatus !== null || Boolean(data.kepegawaian?.attendanceScope)
+            }
+          />
         )}
       </div>
     );
@@ -185,30 +195,56 @@ function RingkasanTab({
 
   // Ordered metric cards according to user's sortOrder
   const metricCardsMap: Record<string, React.ReactNode> = {
-    metric_persuratan: data.persuratan ? (
-      <MetricCard
-        key="metric_persuratan"
-        heroLayout
-        label="Surat Masuk"
-        value={String(data.persuratan.suratMasukBaru)}
-        hint={`${data.persuratan.suratMasukDiproses} sedang diproses`}
-        href="/surat-masuk"
-        icon={Inbox}
-        tone="blue"
-      />
-    ) : null,
-    metric_kepegawaian: data.kepegawaian ? (
-      <MetricCard
-        key="metric_kepegawaian"
-        heroLayout
-        label="Kepegawaian"
-        value={String(data.kepegawaian.absensiHadirHariIni)}
-        hint={`${data.kepegawaian.attendanceScope === "mine" ? "Hadir sendiri" : "Karyawan hadir"} · ${data.kepegawaian.cutiMenungguApproval} pengajuan cuti`}
-        href="/dashboard?tab=kepegawaian"
-        icon={Users}
-        tone="emerald"
-      />
-    ) : null,
+    metric_persuratan:
+      data.persuratan && data.persuratan.canSuratMasuk ? (
+        <MetricCard
+          key="metric_persuratan"
+          heroLayout
+          label="Surat Masuk"
+          value={String(data.persuratan.suratMasukBaru)}
+          hint={`${data.persuratan.suratMasukDiproses} sedang diproses`}
+          href="/surat-masuk"
+          icon={Inbox}
+          tone="blue"
+        />
+      ) : null,
+    metric_kepegawaian:
+      data.kepegawaian && data.kepegawaian.attendanceScope !== null ? (
+        <MetricCard
+          key="metric_kepegawaian"
+          heroLayout
+          label={
+            data.kepegawaian.attendanceScope === "all"
+              ? "Hadir Hari Ini"
+              : "Kehadiran Saya"
+          }
+          value={
+            data.kepegawaian.attendanceScope === "all"
+              ? String(data.kepegawaian.absensiHadirHariIni)
+              : data.kepegawaian.absensiHadirHariIni > 0
+                ? "Hadir"
+                : "Belum"
+          }
+          hint={
+            data.kepegawaian.attendanceScope === "all"
+              ? `Seluruh pegawai${
+                  data.kepegawaian.cutiScope === "approval"
+                    ? ` · ${data.kepegawaian.cutiMenungguApproval} cuti menunggu`
+                    : ""
+                }`
+              : `Absensi pribadi${
+                  data.kepegawaian.cutiScope === "mine"
+                    ? ` · ${data.kepegawaian.ownCutiMenunggu ?? 0} cuti diajukan`
+                    : data.kepegawaian.cutiScope === "approval"
+                      ? ` · ${data.kepegawaian.cutiMenungguApproval} cuti menunggu approval`
+                      : ""
+                }`
+          }
+          href="/dashboard?tab=kepegawaian"
+          icon={Users}
+          tone="emerald"
+        />
+      ) : null,
     metric_sertifikat: data.sertifikat ? (
       <MetricCard
         key="metric_sertifikat"
@@ -273,7 +309,13 @@ function RingkasanTab({
 
           {showQuickActions && (
             <div>
-              <QuickActionsCard data={data} />
+              <QuickActionsCard
+                capabilities={capabilities}
+                isSuperAdmin={isSuperAdmin}
+                hasActiveAttendance={
+                  clockStatus !== null || Boolean(data.kepegawaian?.attendanceScope)
+                }
+              />
             </div>
           )}
         </div>
@@ -362,24 +404,37 @@ function AntreanPersuratanCard({ items }: { items: RecentSuratMasukItem[] }) {
 
 // ─── Quick Actions Card ───────────────────────────────────────────────────────
 
-function QuickActionsCard({ data }: { data: RoleDashboardData }) {
-  const actions: { href: string; label: string; icon: LucideIcon }[] = [];
+const QUICK_ACTION_ICONS: Record<QuickActionIconKey, LucideIcon> = {
+  inbox: Inbox,
+  send: Send,
+  mail: Mail,
+  file_text: FileText,
+  timer: Timer,
+  calendar_off: CalendarOff,
+  check_square: CheckSquare,
+  briefcase: Briefcase,
+  folder_kanban: FolderKanban,
+  award: Award,
+  banknote: Banknote,
+  calendar_days: CalendarDays,
+  users: Users,
+  settings: Settings,
+};
 
-  if (data.persuratan) {
-    actions.push({ href: "/surat-masuk", label: "Catat surat masuk", icon: Inbox });
-    actions.push({ href: "/surat-keluar", label: "Buat surat keluar", icon: Send });
-    actions.push({ href: "/disposisi", label: "Buka disposisi", icon: Mail });
-  }
-  if (data.kepegawaian) {
-    actions.push({ href: "/absensi", label: "Cek absensi", icon: Timer });
-    actions.push({ href: "/cuti", label: "Pengajuan cuti", icon: CalendarOff });
-  }
-  if (data.sertifikat) {
-    actions.push({ href: "/sertifikat/kegiatan", label: "Kelola kegiatan", icon: Award });
-  }
-  if (data.keuangan) {
-    actions.push({ href: "/keuangan/honorarium", label: "Proses honorarium", icon: Banknote });
-  }
+function QuickActionsCard({
+  capabilities,
+  isSuperAdmin,
+  hasActiveAttendance,
+}: {
+  capabilities: Parameters<typeof resolveDashboardQuickActions>[0]["capabilities"];
+  isSuperAdmin: boolean;
+  hasActiveAttendance: boolean;
+}) {
+  const actions = resolveDashboardQuickActions({
+    capabilities,
+    isSuperAdmin,
+    hasActiveAttendance,
+  });
 
   if (actions.length === 0) return null;
 
@@ -389,17 +444,22 @@ function QuickActionsCard({ data }: { data: RoleDashboardData }) {
         <UserCheck className="h-4 w-4 text-muted-foreground" />
         <h3 className="text-sm font-medium text-foreground">Aksi Cepat</h3>
       </div>
-      <div className="space-y-0.5">
-        {actions.map((action) => (
-          <Link
-            key={action.href}
-            href={action.href}
-            className="flex items-center gap-3 rounded-lg px-2 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
-          >
-            <action.icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-            {action.label}
-          </Link>
-        ))}
+      <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-1">
+        {actions.map((action) => {
+          const ActionIcon = QUICK_ACTION_ICONS[action.iconKey];
+          return (
+            <Link
+              key={action.id}
+              href={action.href}
+              className="flex min-h-11 items-center gap-3 rounded-xl px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+            >
+              <ActionIcon className="h-4 w-4 shrink-0 text-primary/80" />
+              <span className="truncate font-medium text-foreground">
+                {action.label}
+              </span>
+            </Link>
+          );
+        })}
       </div>
     </section>
   );

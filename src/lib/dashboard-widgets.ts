@@ -16,7 +16,7 @@ export interface DashboardWidgetDef {
  */
 export const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   // Project-centric widgets
-  { key: "quick_stats", label: "Statistik Cepat", category: "project", mode: "project", alwaysVisible: true },
+  { key: "quick_stats", label: "Statistik Cepat", category: "project", mode: "project", requiredCapability: "projects:view", alwaysVisible: true },
   { key: "projects_overview", label: "Projects Overview", category: "project", mode: "project", requiredCapability: "projects:view" },
   { key: "tasks_overview", label: "Semua Task", category: "project", mode: "project", requiredCapability: "projects:view" },
   { key: "my_tasks", label: "Task Saya", category: "project", mode: "project", requiredCapability: "projects:view" },
@@ -30,7 +30,7 @@ export const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   { key: "antrean_persuratan", label: "Antrean Persuratan", category: "persuratan", mode: "admin", requiredCapability: "surat_masuk:view" },
 
   // General widgets
-  { key: "clock_in_out", label: "Absensi Harian (Clock In/Out)", category: "kepegawaian", mode: "both" },
+  { key: "clock_in_out", label: "Absensi Harian (Clock In/Out)", category: "kepegawaian", mode: "both", requiredCapability: "absensi:view" },
   { key: "quick_actions", label: "Aksi Cepat", category: "general", mode: "both" },
 ];
 
