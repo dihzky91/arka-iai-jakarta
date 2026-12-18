@@ -1,0 +1,226 @@
+[
+ {
+  "vp": 320,
+  "u": "/dashboard",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 320,
+  "u": "/projects",
+  "over": false,
+  "axe": [
+   "button-name:3"
+  ]
+ },
+ {
+  "vp": 320,
+  "u": "/pengumuman",
+  "over": false,
+  "axe": [
+   "color-contrast:2"
+  ]
+ },
+ {
+  "vp": 320,
+  "u": "/surat-masuk",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 360,
+  "u": "/dashboard",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 360,
+  "u": "/projects",
+  "over": false,
+  "axe": [
+   "button-name:3"
+  ]
+ },
+ {
+  "vp": 360,
+  "u": "/pengumuman",
+  "over": false,
+  "axe": [
+   "color-contrast:2"
+  ]
+ },
+ {
+  "vp": 360,
+  "u": "/surat-masuk",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 390,
+  "u": "/dashboard",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 390,
+  "u": "/projects",
+  "over": false,
+  "axe": [
+   "button-name:3"
+  ]
+ },
+ {
+  "vp": 390,
+  "u": "/pengumuman",
+  "over": false,
+  "axe": [
+   "color-contrast:2"
+  ]
+ },
+ {
+  "vp": 390,
+  "u": "/surat-masuk",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 414,
+  "u": "/dashboard",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 414,
+  "u": "/projects",
+  "over": false,
+  "axe": [
+   "button-name:3"
+  ]
+ },
+ {
+  "vp": 414,
+  "u": "/pengumuman",
+  "over": false,
+  "axe": [
+   "color-contrast:2"
+  ]
+ },
+ {
+  "vp": 414,
+  "u": "/surat-masuk",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 768,
+  "u": "/dashboard",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 768,
+  "u": "/projects",
+  "over": false,
+  "axe": [
+   "button-name:3"
+  ]
+ },
+ {
+  "vp": 768,
+  "u": "/pengumuman",
+  "over": false,
+  "axe": [
+   "color-contrast:2"
+  ]
+ },
+ {
+  "vp": 768,
+  "u": "/surat-masuk",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 1024,
+  "u": "/dashboard",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 1024,
+  "u": "/projects",
+  "over": false,
+  "axe": [
+   "button-name:3"
+  ]
+ },
+ {
+  "vp": 1024,
+  "u": "/pengumuman",
+  "over": false,
+  "axe": [
+   "color-contrast:2"
+  ]
+ },
+ {
+  "vp": 1024,
+  "u": "/surat-masuk",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 1280,
+  "u": "/dashboard",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 1280,
+  "u": "/projects",
+  "over": false,
+  "axe": [
+   "button-name:3"
+  ]
+ },
+ {
+  "vp": 1280,
+  "u": "/pengumuman",
+  "over": false,
+  "axe": [
+   "color-contrast:2"
+  ]
+ },
+ {
+  "vp": 1280,
+  "u": "/surat-masuk",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 1440,
+  "u": "/dashboard",
+  "over": false,
+  "axe": []
+ },
+ {
+  "vp": 1440,
+  "u": "/projects",
+  "over": false,
+  "axe": [
+   "button-name:3"
+  ]
+ },
+ {
+  "vp": 1440,
+  "u": "/pengumuman",
+  "over": false,
+  "axe": [
+   "color-contrast:2"
+  ]
+ },
+ {
+  "vp": 1440,
+  "u": "/surat-masuk",
+  "over": false,
+  "axe": []
+ }
+]
