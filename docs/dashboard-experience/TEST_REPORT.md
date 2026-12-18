@@ -378,3 +378,7 @@ Perangkat fisik iOS/Android; Safari/WebKit dan Firefox (hanya Chromium); PWA sta
 Residual dari review CP-04B tetap: >40 item multi-hari berlangsung dalam satu sumber terpotong; diselesaikan sebelum UAT final.
 
 Artefak: `screenshots/dv05/{before,after,themes}/` (390 dan 1280, bagian atas dan bawah), `dv05-harness/`.
+
+## CP-06 / DV-06 Verifikasi akhir
+
+Rincian lengkap, matriks AC-01..18, benchmark, audit sembilan kegagalan baseline, dan "belum diuji" ada di [FINAL_REPORT.md](./FINAL_REPORT.md). Ringkas: Vitest 873 lulus / 4 gagal baseline (identik di `main`) / 40 dilewati; integrasi SQL nyata 11/11 (PostgreSQL 16 lokal); `tsc` 9 baseline, 0 baru; ESLint 0 pada berkas yang diubah (1 error pra-ada di `attendance-workbook.ts`); build sukses; bundle `/dashboard` 669.304 B (17 chunk, 0 `recharts`).

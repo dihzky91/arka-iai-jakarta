@@ -6,7 +6,7 @@ import type { MetricTone } from "@/components/dashboard/MetricCard";
 const TONE_STYLES: Record<MetricTone, { bg: string; fg: string; ring: string }> = {
   primary: {
     bg: "bg-primary/10",
-    fg: "text-primary",
+    fg: "text-primary-text",
     ring: "ring-primary/10",
   },
   emerald: {

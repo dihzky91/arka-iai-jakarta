@@ -57,3 +57,8 @@ Review `ab1ad62f1ead1172e7170fc13a42158dd3eca8c3` (63/63 tes terfokus PASS) mene
 ## CP-05 / DV-05 (menunggu review independen)
 
 Pengujian responsif 8 viewport, 12 tema, reduced motion, offline/resume sintetis, DnD drawer; tujuh temuan DV05-01..07 diremediasi (overflow, tabrakan banner PWA–chat, touch target, format tanggal agenda, reduced motion, kontras primary, dvh). Hasil nyata dan daftar "belum diuji" ada di [TEST_REPORT.md](./TEST_REPORT.md#cp-05--dv-05-responsif-tema-aksesibilitas-motion). Kontras sisa pada token palet butuh keputusan desain. Berhenti di CP-05; DV-06 belum dimulai.
+
+
+## CP-06 / DV-06 (menunggu review independen akhir)
+
+Audit DV-01..05, verifikasi SQL nyata pada PostgreSQL lokal sementara (bukan Neon), tes DV-05 deterministik, token `--primary-text`, target sentuh tablet (`pointer-coarse`), lima tes baseline diperbaiki (baseline 9 → 4 gagal), benchmark sebelum/sesudah. Rekomendasi: **GO bersyarat ke staging/UAT, HOLD production** — lihat [FINAL_REPORT.md](./FINAL_REPORT.md). Tidak ada perubahan DB bersama, deployment, kredensial, atau merge ke `main`.

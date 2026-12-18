@@ -19,9 +19,20 @@ vi.mock("@/lib/env", () => ({
 }));
 vi.mock("@/server/actions/auth", () => ({ getSession, getCurrentUserAccess }));
 vi.mock("@/server/actions/_project-shared", () => ({ getGlobalAccess: vi.fn(), getProjectRole: vi.fn() }));
-vi.mock("@/server/db", () => ({
-  db: { select: () => ({ from: () => ({ where: () => ({ limit: findAttachment }) }) }) },
-}));
+// Route memeriksa laporan ketidakhadiran (absenceReports) lebih dulu; query itu tidak boleh
+// menghabiskan mock lampiran cuti, jadi dipisah berdasarkan tabel.
+vi.mock("@/server/db", async () => {
+  const { absenceReports } = await import("@/server/db/schema");
+  return {
+    db: {
+      select: () => ({
+        from: (table: unknown) => ({
+          where: () => ({ limit: (n: number) => (table === absenceReports ? Promise.resolve([]) : findAttachment(n)) }),
+        }),
+      }),
+    },
+  };
+});
 
 const key = ["hosted", "test", "cuti-lampiran", "owner", "izin.pdf"];
 

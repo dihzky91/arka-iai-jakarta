@@ -91,7 +91,7 @@ export function KeuanganWidget({
           </div>
           <Link
             href="/keuangan/honorarium"
-            className="inline-flex shrink-0 items-center gap-1 max-lg:min-h-[44px] text-xs font-medium text-primary hover:underline sm:text-sm"
+            className="inline-flex shrink-0 items-center gap-1 max-lg:min-h-[44px] pointer-coarse:min-h-[44px] text-xs font-medium text-primary-text hover:underline sm:text-sm"
           >
             Lihat semua
             <ArrowRight className="h-3.5 w-3.5" />

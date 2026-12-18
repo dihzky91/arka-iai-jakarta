@@ -13,7 +13,7 @@ export type MetricTone =
   | "indigo";
 
 const TONE_STYLES: Record<MetricTone, { bg: string; fg: string }> = {
-  primary: { bg: "bg-primary/10", fg: "text-primary" },
+  primary: { bg: "bg-primary/10", fg: "text-primary-text" },
   emerald: { bg: "bg-emerald-50 dark:bg-emerald-950/30", fg: "text-emerald-600 dark:text-emerald-400" },
   amber: { bg: "bg-amber-50 dark:bg-amber-950/30", fg: "text-amber-600 dark:text-amber-400" },
   blue: { bg: "bg-blue-50 dark:bg-blue-950/30", fg: "text-blue-600 dark:text-blue-400" },

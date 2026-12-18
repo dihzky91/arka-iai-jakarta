@@ -192,3 +192,7 @@ Detail lengkap baseline vs `CP-01` tercatat di [TEST_REPORT.md](./TEST_REPORT.md
 Perubahan: komponen dashboard (`DashboardActivityList`, `DashboardSection`, `DashboardTabs`, widget Kepegawaian/Keuangan/ProjectsOverview, `DashboardCustomizeDrawer`, `MetricCard`, `TodayAgendaWidget`), `PwaInstallPrompt`, `NotificationBell`, `ui/skeleton`, token tema di `styles/globals.css` (emerald/amber/teal/solarized). Tidak ada perubahan DB, env, konfigurasi deployment, RBAC, atau logika absensi.
 Penting: root font-size 14,4px, jadi utilitas rem Tailwind (`min-h-11`) bukan 44px; gunakan `min-h-[44px]`.
 Harness pengujian ada di `dv05-harness/` (README di dalamnya); bukan route aplikasi. Item terbuka: kontras `text-primary` lintas tema (keputusan desain), validasi PWA/perangkat nyata, WebKit/Firefox, persistensi preferensi dengan DB, residual multi-hari CP-04B sebelum UAT final.
+
+## CP-06 — Final verification
+
+Baca [FINAL_REPORT.md](./FINAL_REPORT.md). Tes integrasi SQL nyata: `src/__tests__/integration/*` (dilewati tanpa `DV06_LOCAL_PG_URL`; hanya host lokal; jalankan `--no-file-parallelism`). Database lokal dibuat dengan `drizzle-kit push` terhadap PostgreSQL lokal sementara — jangan arahkan ke Neon. Item terbuka untuk agent berikutnya: perbaiki 4 tes absensi basi (R-01), UAT perangkat, ukur Neon staging, keputusan PO R-03..R-06.

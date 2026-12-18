@@ -41,7 +41,7 @@ export function TodayAgendaWidget({ agenda }: { agenda: DashboardAgenda }) {
     <section aria-label="Agenda Hari Ini" className="h-full rounded-[24px] border border-border/60 bg-card p-4 shadow-sm">
       <div className="mb-2 flex items-center justify-between gap-2">
         <h2 className="text-sm font-medium">Agenda Hari Ini</h2>
-        <Link href="/kalender" className="inline-flex min-h-[44px] items-center text-xs font-medium text-primary">
+        <Link href="/kalender" className="inline-flex min-h-[44px] items-center text-xs font-medium text-primary-text">
           Buka kalender
         </Link>
       </div>

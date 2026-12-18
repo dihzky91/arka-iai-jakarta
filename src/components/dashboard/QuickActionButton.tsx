@@ -25,7 +25,7 @@ export function QuickActionButton({
         className,
       )}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary transition-transform group-hover:scale-105">
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary-text transition-transform group-hover:scale-105">
         <Icon className="h-4 w-4" />
       </span>
       <span className="min-w-0">

@@ -15,6 +15,10 @@
   --mobile-nav-logo-rise: 12px;
   --mobile-nav-clearance: calc(var(--mobile-nav-height) + var(--mobile-nav-bottom) + var(--mobile-nav-logo-rise) + 20px);
 
+  /* DV-06: teks beraksen (tautan/ikon kecil) memakai primary yang digelapkan/diterangkan ke arah foreground
+     agar terbaca pada semua preset tanpa mengubah hue tema; --primary untuk fill tetap tidak berubah. */
+  --primary-text: color-mix(in oklab, var(--primary) 52%, var(--foreground));
+
   --background: hsl(210 40% 98%); /* slate-50 */
   --foreground: hsl(222.2 47.4% 11.2%); /* slate-900 */
   --surface: hsl(0 0% 100%);
@@ -111,6 +115,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-primary-text: var(--primary-text);
   --color-surface: var(--surface);
   --color-surface-strong: var(--surface-strong);
   --color-muted: var(--muted);
@@ -324,7 +329,7 @@
   --border: hsl(180 15% 20%);
   --input: hsl(180 15% 20%);
   --primary: hsl(174 72% 40%);
-  --primary-foreground: hsl(0 0% 100%);
+  --primary-foreground: hsl(180 20% 7%);
   --secondary: hsl(180 15% 16%);
   --secondary-foreground: hsl(180 10% 95%);
   --accent: hsl(180 15% 16%);
@@ -420,7 +425,7 @@
   --border: hsl(217.2 32.6% 22%);
   --input: hsl(217.2 32.6% 22%);
   --primary: hsl(215 20% 55%);
-  --primary-foreground: hsl(0 0% 100%);
+  --primary-foreground: hsl(222.2 47.4% 7%);
   --secondary: hsl(217.2 32.6% 17.5%);
   --secondary-foreground: hsl(210 40% 98%);
   --accent: hsl(217.2 32.6% 17.5%);

@@ -38,7 +38,7 @@ export function DashboardActivityList({
         {detailHref ? (
           <Link
             href={detailHref}
-            className="inline-flex shrink-0 items-center gap-1 max-lg:min-h-[44px] max-lg:px-1 text-xs font-medium text-primary hover:underline sm:text-sm"
+            className="inline-flex shrink-0 items-center gap-1 max-lg:min-h-[44px] pointer-coarse:min-h-[44px] max-lg:px-1 text-xs font-medium text-primary-text hover:underline sm:text-sm"
           >
             {detailLabel}
             <ArrowRight className="h-3.5 w-3.5" />

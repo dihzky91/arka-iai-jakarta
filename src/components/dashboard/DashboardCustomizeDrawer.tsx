@@ -215,7 +215,7 @@ export function DashboardCustomizeDrawer({
             <Button
               onClick={handleSave}
               disabled={!hasChanges || isPending}
-              className="flex-1 max-lg:min-h-[44px]"
+              className="flex-1 max-lg:min-h-[44px] pointer-coarse:min-h-[44px]"
             >
               {isPending ? "Menyimpan..." : "Simpan"}
             </Button>
@@ -223,7 +223,7 @@ export function DashboardCustomizeDrawer({
               variant="outline"
               onClick={handleReset}
               disabled={isPending}
-              className="gap-2 max-lg:min-h-[44px]"
+              className="gap-2 max-lg:min-h-[44px] pointer-coarse:min-h-[44px]"
             >
               <RotateCcw className="h-4 w-4" />
               Reset

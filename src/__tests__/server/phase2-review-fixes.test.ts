@@ -347,12 +347,11 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
             from: (table: unknown) => ({
               where: () => {
                 if (table === users) {
-                  return {
-                    for: () => {
-                      userLockCalls += 1;
-                      return Promise.resolve([{ id: "u-1", isActive: true }]);
-                    },
+                  const lock = () => {
+                    userLockCalls += 1;
+                    return Promise.resolve([{ id: "u-1", isActive: true }]);
                   };
+                  return { for: lock, orderBy: () => ({ for: lock }) };
                 }
                 if (table === attendanceGroups) {
                   return { limit: () => Promise.resolve([{ id: "grp-C", archivedAt: null }]) };
@@ -514,7 +513,10 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
             from: (table: unknown) => ({
               where: () => {
                 if (table === users) {
-                  return { for: () => Promise.resolve([{ id: "u-1", isActive: true }]) };
+                  {
+                  const lock = () => Promise.resolve([{ id: "u-1", isActive: true }]);
+                  return { for: lock, orderBy: () => ({ for: lock }) };
+                }
                 }
                 if (table === attendanceGroups) {
                   return {
@@ -536,10 +538,11 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
                   });
                 }
                 if (table === attendanceDaySnapshots) {
-                  return {
-                    limit: () =>
-                      Promise.resolve(hasSnapshot ? [{ workDate: "2026-12-11" }] : []),
-                  };
+                  // Kode kini membaca snapshot sebagai daftar (tanpa .limit) dan menyertakan userId.
+                  const rows = hasSnapshot ? [{ userId: "u-1", workDate: "2026-12-11" }] : [];
+                  return Object.assign(Promise.resolve(rows), {
+                    limit: () => Promise.resolve(rows),
+                  });
                 }
                 return { limit: () => Promise.resolve([]) };
               },
@@ -1235,7 +1238,10 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
             }),
             where: () => {
               if (table === users) {
-                return { for: () => Promise.resolve([{ id: "u-1", isActive: true }]) };
+                {
+                  const lock = () => Promise.resolve([{ id: "u-1", isActive: true }]);
+                  return { for: lock, orderBy: () => ({ for: lock }) };
+                }
               }
               if (table === attendanceGroups) {
                 return {

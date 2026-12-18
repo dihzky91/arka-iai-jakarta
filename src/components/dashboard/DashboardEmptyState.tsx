@@ -21,7 +21,7 @@ export function DashboardEmptyState({
         className,
       )}
     >
-      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/10 text-primary-text">
         <Icon className="h-5 w-5" />
       </div>
       <h3 className="mt-3 text-sm font-medium text-foreground">{title}</h3>

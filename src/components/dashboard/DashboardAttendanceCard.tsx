@@ -97,9 +97,9 @@ export function DashboardAttendanceCard({
       <CardHeader className="gap-1 px-4 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Clock className="size-4 text-primary" aria-hidden="true" />
+            <Clock className="size-4 text-primary-text" aria-hidden="true" />
             <CardTitle className="text-base">Absensi Harian</CardTitle>
-            <Badge variant={state === "working" ? "default" : "secondary"}>{stateLabel}</Badge>
+            <Badge variant={state === "working" ? "default" : "secondary"} className={state === "working" ? "text-primary-text" : undefined}>{stateLabel}</Badge>
           </div>
           <p className="text-sm font-semibold tabular-nums">
             {now === null ? "—" : formatNowWib(new Date(now))}{" "}
@@ -201,7 +201,7 @@ export function DashboardAttendanceCard({
             {managed?.linkedPenugasan && (
               <p className="break-words text-xs text-muted-foreground">
                 Penugasan{" "}
-                <Link href="/lembur" className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">
+                <Link href="/lembur" className="inline-flex min-h-11 items-center font-medium text-primary-text underline underline-offset-4">
                   {managed.linkedPenugasan.kode}
                 </Link>{" "}
                 · {managed.linkedPenugasan.judulKegiatan} ({managed.linkedPenugasan.jamMulai}–{managed.linkedPenugasan.jamSelesai} WIB)
