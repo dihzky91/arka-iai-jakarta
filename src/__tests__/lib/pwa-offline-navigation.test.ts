@@ -31,7 +31,7 @@ describe("CP-08C PWA offline safety", () => {
   it("returns a generic no-store offline page only on network failure", async () => {
     fetchMock.mockRejectedValue(new Error("network offline"));
     const { request, respondWith } = send("/dashboard?private=secret");
-    const response: Response = await respondWith.mock.calls[0][0];
+    const response: Response = await respondWith.mock.calls[0]![0];
     expect(fetchMock).toHaveBeenCalledWith(request, { cache: "no-store" });
     expect(response.status).toBe(503);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -47,12 +47,12 @@ describe("CP-08C PWA offline safety", () => {
       const serverResponse = new Response("server", { status });
       fetchMock.mockResolvedValue(serverResponse);
       const { respondWith } = send("/dashboard");
-      expect(await respondWith.mock.calls[0][0]).toBe(serverResponse);
+      expect(await respondWith.mock.calls[0]![0]).toBe(serverResponse);
     }
     expect(cacheMock.open).not.toHaveBeenCalled();
   });
   it("does not intercept API, RSC or mutation requests", () => {
-    for (const [path, method, mode] of [["/api/auth/session", "GET", "navigate"], ["/dashboard?_rsc=x", "GET", "cors"], ["/dashboard", "POST", "navigate"], ["https://other.test/", "GET", "navigate"]]) {
+    for (const [path, method, mode] of [["/api/auth/session", "GET", "navigate"], ["/dashboard?_rsc=x", "GET", "cors"], ["/dashboard", "POST", "navigate"], ["https://other.test/", "GET", "navigate"]] as const) {
       expect(send(path, method, mode).respondWith).not.toHaveBeenCalled();
     }
     expect(fetchMock).not.toHaveBeenCalled();

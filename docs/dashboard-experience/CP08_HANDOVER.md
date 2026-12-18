@@ -19,3 +19,13 @@ SW cache v3; same-origin GET document navigation network-only with no-store, gen
 - VM service-worker tests 3/3 pass; node --check SW and diff check pass. ESLint test pass, sw.js ignored by existing lint config.
 - Actual installation, offline reload, reconnect, and multi-account browser checks still open. No deployment or fixture mutation in CP-08A/B/C.
 - Safe handoff point: CP-08D prepare isolated staging synthetic data and preview for exact remote HEAD; inspect target and protect against real external actions. CP-08E Claude QA and PO gate. Production HOLD.
+
+## CP-08D — Staging fixtures and deployment preparation
+Full local Vitest 895 PASS / 42 skipped / 0 failed (109 files passed), 19 Dec WIB. Corrected strict indexing diagnostics in new VM test; latest typecheck only 9 baseline leave-workdays TS2345, 0 new; no app behavior changed by test typing fix.
+Staging-only transaction verified 19 Dec WIB against dedicated arka-pengembangan project (floral-bonus-20395395). All rows prefixed cp08- / CP08 QA; five existing cp07 accounts unchanged. No external notifications/payment/files were sent. No production operations.
+- Calendar: 49 (45 public ongoing, two public new starts H+1/H+2, one private staff, one private approver). Date basis 2026-12-19 WIB. On 19 Dec staff must see new starts in Upcoming even at high volume and only their own private event. Approver's private event not visible to staff. Do not expect original relative dates on later days.
+- 2 announcements, one marked read by staff; staff should have one fewer unread fixture than approver; both granted announcement:view.
+- 2 surat_masuk synthetic records, correspondence/superadmin only.
+- 2 honorarium batch headers (draft + dikirim_ke_keuangan), no items, no actual payments; proves list/status and authorization, not nonzero nominal accuracy. Nonzero financial amount fixture/AC-11 and broader business data remain open.
+- 3 projects: staff member on CP08 QA Project member (no edit/delete), owner on CP08 QA Project owner (existing owner rights), no membership in CP08 QA Project privat admin (must not appear for staff). Four project membership rows verified. Exact project IDs 08000000-0000-4000-8000-000000000001/2/3. Superadmin sees all.
+- No staging DB cleanup until explicit PO approval; do not alter preexisting data. CP-08E independent staging QA, physical PWA tests, actual consumption metrics and production gate remain open.
