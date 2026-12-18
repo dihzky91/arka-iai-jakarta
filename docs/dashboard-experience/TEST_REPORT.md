@@ -334,3 +334,47 @@ Query lanjutan berjalan paralel setelah ronde pertama, sehingga kasus volume tin
 
 **Batas yang tersisa.** Bila satu sumber memiliki lebih dari 40 agenda multi-hari yang sedang berlangsung, daftar mendatang untuk sumber itu terbatas pada 40 pertama ditambah yang mulai besok; hitungan hari ini tetap ditandai "N+". Predikat SQL query lanjutan diverifikasi pada teks SQL yang dirender dan perilaku DB ditiru oleh mock; belum dijalankan di PostgreSQL nyata. Browser dan PWA belum diuji.
 
+
+## CP-05 / DV-05 Responsif, tema, aksesibilitas, motion
+
+Metode: harness lokal sementara (`dv05-harness/`, halaman server dengan data sintetis, tanpa DB, bukan route yang di-commit) memakai komponen dashboard asli; Chromium headless via Playwright. Seluruh hasil di bawah adalah hasil run nyata pada emulasi browser, **bukan** perangkat fisik.
+
+### Matriks yang dijalankan
+| Area | Cakupan | Hasil |
+|---|---|---|
+| Viewport | 320, 360, 390, 414, 768, 1024, 1280, 1440 × (staff+clock in+banner PWA, admin+clock done, staff data kosong tanpa wajib absen) | Sebelum: overflow horizontal pada 320–414 (daftar Task Saya/Event Mendatang, judul panjang melebarkan grid). Sesudah: 0 overflow, `scrollWidth == innerWidth` di seluruh 24 kombinasi |
+| Tabrakan elemen fixed | bottom nav, banner PWA, tombol chat (bounding box) | Sebelum: banner PWA desktop (x 862–1265, y 772–885) menimpa tombol chat (x 1211–1258, y 831–878). Sesudah: banner berakhir y 820 < chat y 831 → tidak bertabrakan. Mobile: elemen terakhir (bawah 705px) di atas bottom nav (atas 756px) pada scroll akhir 390×844 |
+| Touch target ≥44px (<1024px) | semua a/button/tab/input terlihat | Sebelum: tab 31px, tautan "Lihat semua/Buka kalender/Lihat Projects/Lihat detail" 14px, Aksi Cepat & lonceng 40px (root font 14,4px membuat `min-h-11` = 40px), tombol banner PWA 32px, Simpan/Reset drawer 32px, hit area switch 42px. Sesudah: seluruh target ≥44px kecuali skip-link sr-only 1×1 |
+| 12 tema × 390 & 1280 | axe-core `color-contrast`, `data-theme` + kelas `dark` terverifikasi (8 terang, 4 gelap: pine/kimbie/midnight/obsidian) | Lihat di bawah |
+| Reduced motion | `emulateMedia reducedMotion=reduce` 390px | 0 animasi CSS berjalan pada konten; kode: `MotionConfig reducedMotion="user"` pada tab, `useReducedMotion` pada MetricCard, skeleton `motion-reduce:animate-none` di semua ukuran (sebelumnya hanya `max-md`) |
+| Drawer personalisasi | DnD keyboard (Space+Arrow) dan mouse di 390 & 1280 | Urutan berubah pada keduanya (verifikasi `dnd.js`); handle 44px |
+| Offline / resume | `context.setOffline(true)` + event `visibilitychange`/`focus`/`online` | Halaman yang sudah termuat tetap utuh, tanpa overflow, 5 widget tetap; reload saat offline gagal `ERR_INTERNET_DISCONNECTED` (tidak ada fallback offline halaman — lihat Belum diuji) |
+
+### Temuan dan remediasi
+| ID | Temuan | Perbaikan |
+|---|---|---|
+| DV05-01 | Overflow horizontal 320–414px: `grid` tanpa `grid-cols-1` pada `DashboardActivityList` menjadikan track `auto` selebar judul `truncate` | `grid grid-cols-1` |
+| DV05-02 | Banner install PWA desktop menimpa tombol chat | Offset bawah +4,5rem di `lg` |
+| DV05-03 | Target sentuh <44px (daftar di atas); `min-h-11` ≠ 44px | Nilai px eksplisit `max-lg:min-h-[44px]`, switch `after:-inset-y-[14px]`, lonceng `size-[44px]`, banner PWA tombol 44px di <lg |
+| DV05-04 | "Berlangsung hingga 2026-12-20" format ISO | Diformat `20 Des` (id-ID, UTC aman) |
+| DV05-05 | Reduced motion tidak dihormati (framer-motion tab/hover, skeleton desktop) | lihat tabel |
+| DV05-06 | Teks putih di atas primary cerah: emerald 2,93:1, amber 2,13:1, teal 2,95:1, solarized 3,13:1; solarized muted-foreground 3,5:1 | `--primary-foreground` gelap (≥5,7:1) untuk emerald/amber/teal/solarized; solarized foreground/muted-foreground digelapkan |
+| DV05-07 | `max-h-[85vh]` drawer tidak mengikuti viewport dinamis iOS | `85dvh` |
+
+### Kontras tema — sisa (tidak diperbaiki, butuh keputusan desain)
+Setelah perbaikan DV05-06, axe masih melaporkan pada 390px: 0–3 node per tema, 4–21 pada 1280px (solarized paling banyak, terutama teks sidebar `/55` opasitas dan `kbd`). Pola sisa: teks `text-primary` di atas tint `bg-primary/12` (ocean 4,36:1; emerald/amber/teal/solarized 2,6–1,9:1) dan tautan `text-primary` di atas putih untuk primary cerah (amber 2,13:1, emerald 2,92:1), teks sidebar berkapasitas rendah. Ini token palet lintas-aplikasi; diserahkan ke review sebagai keputusan desain (mis. token `--primary-text` terpisah). Rincian per tema: `dv05-harness/themes.json`.
+
+### Bundle
+`/dashboard` 17 chunk, 668.842 byte (CP-04B: 667.412; +1,4 KB untuk `MotionConfig`/`useReducedMotion`), 0 chunk `recharts`.
+
+### Gate
+- Fokus: `dashboard-dv05-responsive.test.tsx` 6/6 PASS.
+- Full Vitest: 864 passed / 29 skipped / 9 failed (baseline pra-ada: `cuti-files` 2, `phase2-clock-effective-rbac` 1, `phase2-review-fixes` 6); tidak ada regresi baru.
+- `tsc --noEmit`: 9 error TS2345 baseline di `leave-workdays.test.ts`, tidak ada tambahan.
+- ESLint pada file yang diubah: bersih. `npm run build`: sukses. `git diff --check`: bersih.
+
+### Belum diuji (tidak diklaim PASS)
+Perangkat fisik iOS/Android; Safari/WebKit dan Firefox (hanya Chromium); PWA standalone (`display-mode: standalone`), safe-area `env()` nyata (notch/home indicator), service worker/fallback offline, perilaku resume app nyata (hanya event sintetis); drag sentuh nyata (TouchSensor delay 150ms; hanya keyboard dan mouse); persistensi preferensi ke database (server action butuh DB; hanya logika UI/urutan); transisi tab melalui navigasi server dengan RBAC/data nyata (harness satu halaman; hanya pewarnaan/kode); loading skeleton `loading.tsx` ditinjau lewat kode, belum direkam sebagai tangkapan layar; bawaan tablet 1024px berpointer sentuh memakai layout desktop (target <44px di ≥1024px, risiko dicatat); kontras selain pengecekan axe otomatis; screenshot "sebelum" diambil dari stash perubahan DV-05 pada harness yang sama (bukan checkpoint DV-04 terpisah).
+Residual dari review CP-04B tetap: >40 item multi-hari berlangsung dalam satu sumber terpotong; diselesaikan sebelum UAT final.
+
+Artefak: `screenshots/dv05/{before,after,themes}/` (390 dan 1280, bagian atas dan bawah), `dv05-harness/`.

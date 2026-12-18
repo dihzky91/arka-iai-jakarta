@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { cn } from "@/lib/utils";
 
 export type MetricTone =
@@ -48,6 +48,8 @@ export function MetricCard({
   className,
 }: MetricCardProps) {
   const styles = TONE_STYLES[tone];
+  const reduceMotion = useReducedMotion();
+  const hoverLift = reduceMotion ? undefined : { y: -4 };
 
   const baseClasses = cn(
     "group relative block h-full overflow-hidden rounded-[24px] border border-border/60 bg-card text-card-foreground shadow-sm transition-all duration-300",
@@ -150,7 +152,7 @@ export function MetricCard({
 
   if (href) {
     return (
-      <motion.div whileHover={{ y: -4 }} className="h-full">
+      <motion.div whileHover={hoverLift} className="h-full">
         <Link href={href} className={baseClasses}>
           {content}
           {watermark}
@@ -160,7 +162,7 @@ export function MetricCard({
   }
 
   return (
-    <motion.div whileHover={{ y: -4 }} className={baseClasses}>
+    <motion.div whileHover={hoverLift} className={baseClasses}>
       {content}
       {watermark}
     </motion.div>

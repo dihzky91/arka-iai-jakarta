@@ -337,7 +337,7 @@ function QuickActionsCard({ actions }: { actions: ReturnType<typeof resolveDashb
             <Link
               key={action.id}
               href={action.href}
-              className="flex min-h-11 items-center gap-3 rounded-xl px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
+              className="flex min-h-[44px] items-center gap-3 rounded-xl px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
             >
               <ActionIcon className="h-4 w-4 shrink-0 text-primary/80" />
               <span className="truncate font-medium text-foreground">

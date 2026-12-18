@@ -186,3 +186,9 @@ Detail lengkap baseline vs `CP-01` tercatat di [TEST_REPORT.md](./TEST_REPORT.md
 
 `fetchAgendaRows` menjalankan satu query lanjutan (mulai besok s/d H+7, `LIMIT 40`) hanya untuk sumber yang penuh oleh baris hari ini dan hanya bila Event Mendatang tampil. Statement agenda: 11 pada volume normal, maksimum 22. Perubahan builder query wajib menjaga dua mode (`window` dan `future`) dengan predikat RBAC yang sama. Kunci cache `agenda-cp04b-v3`.
 
+
+## CP-05 — DV-05 (untuk reviewer dan agent berikutnya)
+
+Perubahan: komponen dashboard (`DashboardActivityList`, `DashboardSection`, `DashboardTabs`, widget Kepegawaian/Keuangan/ProjectsOverview, `DashboardCustomizeDrawer`, `MetricCard`, `TodayAgendaWidget`), `PwaInstallPrompt`, `NotificationBell`, `ui/skeleton`, token tema di `styles/globals.css` (emerald/amber/teal/solarized). Tidak ada perubahan DB, env, konfigurasi deployment, RBAC, atau logika absensi.
+Penting: root font-size 14,4px, jadi utilitas rem Tailwind (`min-h-11`) bukan 44px; gunakan `min-h-[44px]`.
+Harness pengujian ada di `dv05-harness/` (README di dalamnya); bukan route aplikasi. Item terbuka: kontras `text-primary` lintas tema (keputusan desain), validasi PWA/perangkat nyata, WebKit/Firefox, persistensi preferensi dengan DB, residual multi-hari CP-04B sebelum UAT final.

@@ -5,9 +5,15 @@ import { CalendarDays } from "lucide-react";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 import type { DashboardAgenda } from "@/server/lib/dashboard-agenda";
 
+function formatShortDate(iso: string) {
+  const [y, m, d] = iso.split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: "UTC" });
+}
+
 function describeTime(item: DashboardAgenda["today"][number], today: string) {
   if (item.endDate > item.startDate && item.startDate <= today) {
-    return item.startDate < today ? `Berlangsung hingga ${item.endDate}` : `Hingga ${item.endDate}`;
+    return item.startDate < today ? `Berlangsung hingga ${formatShortDate(item.endDate)}` : `Hingga ${formatShortDate(item.endDate)}`;
   }
   if (item.allDay || !item.startTime) return "Sepanjang hari";
   return item.endTime ? `${item.startTime}–${item.endTime}` : item.startTime;

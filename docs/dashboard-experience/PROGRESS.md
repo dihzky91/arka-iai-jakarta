@@ -52,3 +52,8 @@ Review `ab1ad62f1ead1172e7170fc13a42158dd3eca8c3` (63/63 tes terfokus PASS) mene
 
 **Re-review CP-04B (`36f1973`).** REV-01 dan REV-03 diterima; REV-02 residual (kuota hari ini menghabiskan agenda besok dari sumber yang sama) diremediasi dengan query lanjutan terbatas per sumber yang penuh. Lihat [laporan](./TEST_REPORT.md#remediasi-residual-cp04b-rev-02). Menunggu final review.
 
+
+
+## CP-05 / DV-05 (menunggu review independen)
+
+Pengujian responsif 8 viewport, 12 tema, reduced motion, offline/resume sintetis, DnD drawer; tujuh temuan DV05-01..07 diremediasi (overflow, tabrakan banner PWA–chat, touch target, format tanggal agenda, reduced motion, kontras primary, dvh). Hasil nyata dan daftar "belum diuji" ada di [TEST_REPORT.md](./TEST_REPORT.md#cp-05--dv-05-responsif-tema-aksesibilitas-motion). Kontras sisa pada token palet butuh keputusan desain. Berhenti di CP-05; DV-06 belum dimulai.

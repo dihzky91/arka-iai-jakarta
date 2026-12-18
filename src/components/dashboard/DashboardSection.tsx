@@ -45,7 +45,7 @@ export function DashboardSection({
         {detailHref && (
           <Link
             href={detailHref}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/10 sm:text-sm"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 max-lg:min-h-[44px] text-xs font-medium text-primary transition-colors hover:bg-primary/10 sm:text-sm"
           >
             {detailLabel}
             <ArrowRight className="h-3.5 w-3.5" />

@@ -176,7 +176,7 @@ export function DashboardCustomizeDrawer({
           <span className="hidden sm:inline">Atur Tampilan</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] overflow-hidden sm:max-w-md">
+      <DialogContent className="max-h-[85dvh] overflow-hidden sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Atur Tampilan Dashboard</DialogTitle>
           <DialogDescription>
@@ -215,7 +215,7 @@ export function DashboardCustomizeDrawer({
             <Button
               onClick={handleSave}
               disabled={!hasChanges || isPending}
-              className="flex-1"
+              className="flex-1 max-lg:min-h-[44px]"
             >
               {isPending ? "Menyimpan..." : "Simpan"}
             </Button>
@@ -223,7 +223,7 @@ export function DashboardCustomizeDrawer({
               variant="outline"
               onClick={handleReset}
               disabled={isPending}
-              className="gap-2"
+              className="gap-2 max-lg:min-h-[44px]"
             >
               <RotateCcw className="h-4 w-4" />
               Reset
@@ -289,7 +289,7 @@ function SortableWidgetItem({
           checked={widget.visible}
           onCheckedChange={() => onToggle(widget.key)}
           aria-label={`Tampilkan ${widget.label}`}
-          className="relative shrink-0 after:absolute after:-inset-3"
+          className="relative shrink-0 after:absolute after:-inset-x-3 after:-inset-y-[14px]"
         />
       )}
     </div>

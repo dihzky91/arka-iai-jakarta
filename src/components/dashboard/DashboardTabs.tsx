@@ -1,7 +1,7 @@
 "use client";
 
 import { useSearchParams, usePathname, useRouter } from "next/navigation";
-import { motion } from "framer-motion";
+import { MotionConfig, motion } from "framer-motion";
 import {
   Tabs,
   TabsList,
@@ -106,6 +106,7 @@ export function DashboardTabs({
   }
 
   return (
+    <MotionConfig reducedMotion="user">
     <Tabs
       value={activeTab}
       onValueChange={onTabChange}
@@ -118,7 +119,7 @@ export function DashboardTabs({
           <TabsTrigger
             key={tab.value}
             value={tab.value}
-            className="flex-none gap-2 rounded-xl px-4 py-2.5 text-sm font-normal text-muted-foreground transition-all hover:bg-primary/10 hover:text-primary data-[state=active]:bg-primary data-[state=active]:font-medium data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
+            className="flex-none gap-2 rounded-xl px-4 py-2.5 max-lg:min-h-[44px] text-sm font-normal text-muted-foreground transition-all hover:bg-primary/10 hover:text-primary data-[state=active]:bg-primary data-[state=active]:font-medium data-[state=active]:text-primary-foreground data-[state=active]:shadow-sm"
           >
             <tab.icon className="h-4 w-4" />
             {tab.label}
@@ -146,5 +147,6 @@ export function DashboardTabs({
         </TabsContent>
       ))}
     </Tabs>
+    </MotionConfig>
   );
 }

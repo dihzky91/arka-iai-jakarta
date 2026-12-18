@@ -181,7 +181,7 @@ export function NotificationBell({ userId }: NotificationBellProps) {
   return (
     <DropdownMenu open={open} onOpenChange={handleOpenChange}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" className="relative max-lg:size-11" aria-label="Buka notifikasi">
+        <Button variant="ghost" size="icon" className="relative max-lg:size-[44px]" aria-label="Buka notifikasi">
           <Bell className="h-5 w-5 max-lg:!size-[22px]" />
           {unreadCount > 0 && (
             <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-medium text-white">

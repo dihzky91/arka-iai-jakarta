@@ -1,0 +1,92 @@
+// HARNESS SEMENTARA DV-05 (tidak untuk produksi, tidak di-commit sebagai route).
+// Merender komponen dashboard asli dengan data sintetis tanpa database.
+import { DashboardShell } from "@/components/layout/DashboardShell";
+import { DashboardProvider } from "@/components/dashboard/DashboardContext";
+import { DashboardContent } from "@/components/dashboard/DashboardContent";
+import { CompactCoursePauseBanner } from "@/components/jadwal-otomatis/CoursePauseNotice";
+import type { Capability } from "@/lib/rbac/capabilities";
+import type { RoleDashboardData, ProjectCentricData } from "@/server/actions/statistics";
+import type { TodayClockStatus } from "@/server/actions/absensi-clock";
+import type { DashboardTab } from "@/lib/dashboard-fetch-plan";
+import { resolveVisibleWidgets } from "@/lib/dashboard-widgets";
+
+export const dynamic = "force-dynamic";
+void CompactCoursePauseBanner;
+
+const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+const plus = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const agendaItem = (i: number, title: string, s: string, e: string, time: string | null) => ({
+  id: `calendar_event:${i}`, source: "calendar_event" as const, title, startDate: s, endDate: e,
+  startTime: time, endTime: null, allDay: !time, href: null,
+});
+
+const STAFF_CAPS: Capability[] = ["projects:view", "calendar:view", "absensi:view", "cuti:view", "announcement:view"];
+const ADMIN_CAPS: Capability[] = [...STAFF_CAPS, "surat_masuk:view", "surat_keluar:view", "disposisi:view", "sertifikat:view", "keuangan:view", "jadwal_ujian:view", "pegawai:view", "cuti:approve", "absensi:report_all"];
+
+const adminData = {
+  persuratan: { canSuratMasuk: true, canSuratKeluar: true, disposisiScope: "all", suratMasukBaru: 12, suratMasukDiproses: 5, suratKeluarReview: 3, suratKeluarArsip: 40, disposisiAktif: 7, disposisiBelumDibaca: 2 },
+  kepegawaian: { attendanceScope: "all", absensiHadirHariIni: 31, absensiHadirTepatWaktuHariIni: 26, absensiDinasLuarHariIni: 2, absensiTerlambatHariIni: 3, absensiAlphaHariIni: 1, cutiScope: "approver", cutiMenungguApproval: 4, cutiDisetujuiBulanIni: 9, ownCutiMenunggu: 0, ownCutiDisetujuiBulanIni: 1, saldoCutiScope: "own", ownSisaCutiTahunan: 8 },
+  sertifikat: { kegiatanAktif: 3, totalPeserta: 120, kegiatanByKategori: [{ kategori: "PPL", count: 2 }], kegiatanTerbaru: [] },
+  keuangan: { batchDraft: 1, batchDikirimKeuangan: 2, batchDiprosesKeuangan: 1, batchDibayar: 5, batchLocked: 0, totalNominalDibayar: 12500000 },
+  stats: null, statistikUjian: { totalHariIni: 2, totalMingguIni: 6, totalBulanIni: 18, totalPengawasAktif: 9 },
+  unreadAnnouncements: 3, recentSuratMasuk: [], recentDisposisi: [], pendingCuti: [], pendingBatches: [],
+} as unknown as RoleDashboardData;
+
+const long = "Rapat koordinasi persiapan ujian sertifikasi nasional bersama seluruh divisi dan narasumber eksternal";
+function projectData(mode: string): ProjectCentricData {
+  const full = mode !== "empty";
+  const items = [
+    agendaItem(1, "Rapat Tim Mingguan", today, today, "09:00"),
+    agendaItem(2, long, today, today, "13:30"),
+    { ...agendaItem(3, "Cuti Tahunan", plus(-1), plus(2), null), source: "cuti" as const },
+    { ...agendaItem(4, "Pelatihan CPA (Sesi 3)", plus(1), plus(1), "08:00"), source: "class_session" as const },
+    { ...agendaItem(5, "Project: Seminar Nasional", plus(3), plus(5), null), source: "project" as const },
+  ];
+  return {
+    overdueTasks: full ? 2 : 0, myOpenTasks: full ? 6 : 0, eventsToday: full ? 3 : 0, unreadAnnouncements: full ? 3 : 0,
+    projectStats: { open: full ? 4 : 0, completed: full ? 7 : 0, hold: 0, totalProgress: full ? 62 : 0 },
+    taskStats: { todo: full ? 3 : 0, inProgress: full ? 2 : 0, done: full ? 11 : 0, overdue: full ? 2 : 0 },
+    myTasks: full ? [
+      { id: "t1", title: "Menyusun materi ujian CPA modul 4", projectId: "p1", projectTitle: "Ujian Sertifikasi 2026", status: "todo", dueDate: plus(-1), isOverdue: true },
+      { id: "t2", title: long, projectId: "p2", projectTitle: "Seminar Nasional", status: "in_progress", dueDate: plus(3), isOverdue: false },
+    ] : [],
+    agenda: full ? { today: items.slice(0, 3), upcoming: items.slice(2), todayCount: 3, todayCountExact: true } : { today: [], upcoming: [], todayCount: 0, todayCountExact: true },
+    upcomingEvents: [],
+  } as ProjectCentricData;
+}
+
+function clock(state: string): TodayClockStatus | null {
+  if (state === "none") return null;
+  const config = { id: 1, namaLokasi: "Kantor IAI Jakarta", officeLat: -6.2, officeLng: 106.8, radiusMeter: 100, wajibGpsWfo: false, weekdayJamMasuk: "08:00", weekdayJamPulang: "17:00", weekendJamMasuk: "08:00", weekendJamPulang: "13:00", toleransiTerlambatMenit: 15, locations: [] };
+  const record = state === "in" ? { id: "r", jamMasuk: new Date().toISOString(), jamPulang: null, status: "hadir", modeKerja: "wfo" as const, keterlambatanMenit: 0 }
+    : state === "done" ? { id: "r", jamMasuk: new Date(Date.now() - 9 * 3600e3).toISOString(), jamPulang: new Date().toISOString(), status: "hadir", modeKerja: "wfo" as const, keterlambatanMenit: 0 } : null;
+  return { tanggal: today, shift: { isWeekend: false, label: "Reguler", jamMasuk: "08:00", jamPulang: "17:00" }, config, record } as unknown as TodayClockStatus;
+}
+
+export default async function Harness({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const q = await searchParams;
+  const profile = q.profile === "admin" ? "admin" : "staff";
+  const tab = (q.tab ?? "ringkasan") as DashboardTab;
+  const caps = profile === "admin" ? ADMIN_CAPS : STAFF_CAPS;
+  const isProjectCentric = profile === "staff";
+  const attendanceRequired = q.required !== "0";
+  const widgets = resolveVisibleWidgets(null, caps, false, isProjectCentric, { attendanceRequired });
+  void widgets;
+  return (
+    <DashboardShell
+      unreadDisposisiCount={2} unreadAnnouncementCount={3} unreadChatCount={4}
+      systemIdentity={{ namaSistem: "ARKA", logoUrl: null }} userRole="staff"
+      userCapabilities={caps} isSuperAdmin={false} userName="Budi Santoso" userId="u1"
+      pathname="/dashboard" colorTheme="ocean"
+    >
+      <DashboardProvider capabilities={caps} isSuperAdmin={false} userRole="staff">
+        <DashboardContent
+          activeTab={tab} isProjectCentric={isProjectCentric} attendanceRequired={attendanceRequired}
+          data={adminData} projectData={isProjectCentric ? projectData(q.data ?? "full") : null}
+          preferences={null} clockStatus={clock(q.clock ?? "none")} userName="Budi Santoso"
+          banner={q.banner === "1" ? <CompactCoursePauseBanner /> : undefined}
+        />
+      </DashboardProvider>
+    </DashboardShell>
+  );
+}

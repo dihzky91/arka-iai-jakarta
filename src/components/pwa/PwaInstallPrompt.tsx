@@ -127,7 +127,7 @@ export function PwaInstallPrompt() {
   }
 
   return (
-    <div className="max-w-md rounded-2xl border border-border bg-background/95 p-3.5 shadow-lg backdrop-blur max-lg:m-3 lg:fixed lg:right-4 lg:bottom-[max(1rem,env(safe-area-inset-bottom))] lg:z-50">
+    <div className="max-w-md rounded-2xl border border-border bg-background/95 p-3.5 shadow-lg backdrop-blur max-lg:m-3 lg:fixed lg:right-4 lg:bottom-[calc(max(1rem,env(safe-area-inset-bottom))+4.5rem)] lg:z-50">
       <div className="flex items-start gap-3">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -153,7 +153,7 @@ export function PwaInstallPrompt() {
           )}
           {deferredPrompt && (
             <div className="mt-2.5 flex items-center gap-2 max-lg:flex-wrap">
-              <Button size="sm" onClick={handleInstallClick} className="h-8 gap-1.5 text-xs">
+              <Button size="sm" onClick={handleInstallClick} className="h-8 gap-1.5 text-xs max-lg:h-[44px]">
                 <Download className="h-3.5 w-3.5" />
                 Install Sekarang
               </Button>
@@ -161,7 +161,7 @@ export function PwaInstallPrompt() {
                 size="sm"
                 variant="ghost"
                 onClick={handleDismiss}
-                className="h-8 text-xs text-muted-foreground"
+                className="h-8 text-xs text-muted-foreground max-lg:h-[44px]"
               >
                 Nanti
               </Button>
@@ -172,7 +172,7 @@ export function PwaInstallPrompt() {
           type="button"
           onClick={handleDismiss}
           aria-label="Tutup banner install"
-          className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-md:grid max-md:size-[44px] max-md:shrink-0 max-md:place-items-center"
+          className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-lg:grid max-lg:size-[44px] max-lg:shrink-0 max-lg:place-items-center"
         >
           <X className="h-4 w-4" />
         </button>
