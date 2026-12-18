@@ -1,0 +1,113 @@
+# Handover Document — ARKA Dashboard Experience 2.0 (`CP-01` Safe Checkpoint)
+
+- **Tanggal Handover**: 18 Desember 2026 WIB
+- **Repository**: `dihzky91/arka-iai-jakarta`
+- **Base Branch**: `main` (`5fc59cdcf4f0715a3d256c5a88537c123fc45c80`)
+- **Working Branch**: `refactor/dashboard-experience`
+- **Alasan Penghentian**: Instruksi Product Owner — *Quota Conservation & Safe Handover* (kuota sesi tersisa 34%; berhenti secara aman tepat setelah menyelesaikan `CP-01 / DV-01`, tanpa memulai `DV-02`).
+
+---
+
+## 1. Riwayat Commit pada Branch `refactor/dashboard-experience`
+
+1. `5fc59cdcf4f0715a3d256c5a88537c123fc45c80` — Base `main` (0 commit baru di `origin/main` pasca-audit).
+2. `a364d24f25ff7fac659ea67b1aa27bedb89fbbba` — `docs(dashboard): establish audit validation, implementation plan and baseline metrics`
+3. `b57dc3dc5109e53f835dcb8503ca1ac6f5e4e427` — `fix(dashboard): correct widget data and capability gates` (**Implementasi & Unit Test `DV-01` lengkap**)
+4. *(Commit dokumen ini)* — `docs(dashboard): record CP-01 verification and safe handover`
+
+---
+
+## 2. Daftar Perubahan Source Code (`DV-01` / `CP-01`)
+
+### File Baru
+- `src/lib/dashboard-quick-actions.ts` — Registry dan resolver capability-gated per aksi individual untuk Aksi Cepat Ringkasan (`resolveDashboardQuickActions`), tab Persuratan (`resolvePersuratanQuickActions`), dan tab Ujian (`resolveUjianQuickActions`), termasuk aturan deduplikasi (`proses_honorarium` vs `ajukan_honorarium`) dan pengecekan akun absensi aktif.
+- `src/server/lib/dashboard-kepegawaian.ts` (`server-only`) — Implementasi `PO-01`:
+  - `resolveIndependentKepegawaianScopes`: memeriksa scope `attendanceScope`, `hasGlobalCutiApprove`, `canViewOwnCuti`, dan `saldoCutiScope` secara **sepenuhnya independen** (`saldo_cuti:view_all` tidak memberikan akses ke seluruh `pengajuan_cuti`).
+  - `buildKepegawaianScopeSignature`: fingerprint RBAC eksplisit untuk `unstable_cache` agar perubahan hak akses user tidak membaca cache stale dari scope lama.
+  - `summarizeEffectiveAttendanceDays` & `computeEffectiveDailyAttendanceForDashboard`: menghitung kehadiran hari ini dari `resolveEffectiveAttendanceBatch` (mengecualikan DingTalk `D-04`, memperhitungkan koreksi approved & shift lintas tanggal) dengan `Hadir Hari Ini = hadir + terlambat + dinas_luar` tanpa double counting.
+  - `computeScopedKepegawaianMetrics` & `getScopedPendingCutiList`: menghitung metrik cuti/saldo dalam konteks `Asia/Jakarta` (`getMonthRangeInJakarta`) dan membatasi daftar `pendingCuti` hanya bagi approver berwenang (`cuti:approve` atau step approver aktif pada tahap berjalan).
+- `src/__tests__/lib/dashboard-quick-actions.test.ts` — 6 unit test capability gate Aksi Cepat lintas role (`viewer`, `staff`, `pejabat`, finance, akun nonaktif, tab Persuratan & Ujian).
+- `src/__tests__/server/dashboard-dv01-rbac-and-metrics.test.ts` — 7 unit test `PO-01` effective attendance summary, isolasi `saldo_cuti:view_all`, isolasi `cuti:approve` vs `absensi:report_all`, widget capability gates, `unreadAnnouncements`, dan server action `getRoleDashboardData` / `getProjectCentricData`.
+
+### File Existing yang Diubah
+- `src/server/actions/announcements.ts` — Menambahkan `revalidatePath("/dashboard")` pada `markAnnouncementAsRead` (`DSH-04`).
+- `src/server/actions/statistics.ts` —
+  - Mengintegrasikan `countUnreadAnnouncements()` (React `cache()`, 0 query DB tambahan terhadap `layout.tsx`) ke `getProjectCentricData()` dan `getRoleDashboardData()` (`DSH-04`).
+  - Memperbarui `getKepegawaianMetricsInternal`, `cachedKepegawaianMetrics`, dan `cachedPendingCutiList` agar menggunakan `dashboard-kepegawaian.ts` dengan argumen cache eksplisit `(userId, todayWib, kepegawaianScopeSig, kepegawaianScopes)` (`PO-01`, `DSH-08`).
+  - Memecah gate `PersuratanMetrics` menjadi sub-scope independen (`canSuratMasuk`, `canSuratKeluar`, `disposisiScope: "all" | "mine" | null`) sehingga pemilik `disposisi:view` saja hanya membaca disposisi miliknya sendiri tanpa mengekspos `suratMasuk`, `suratKeluar`, atau `stats` global.
+- `src/lib/dashboard-widgets.ts` — Menambahkan `requiredCapability: "absensi:view"` pada `clock_in_out` dan `requiredCapability: "projects:view"` pada `quick_stats`.
+- `src/app/(dashboard)/dashboard/page.tsx` — Menambahkan server-side capability check `canViewAttendance` (`isSuperAdmin || capabilities.includes("absensi:view")`) sebelum memanggil `getTodayClockStatus()`.
+- `src/components/dashboard/DashboardContent.tsx` — Menghapus `<div />` kolom kiri kosong pada wrapper `QuickActionsCard` project-centric (`DSH-01` parsial), mengganti logika `if (data.persuratan)` / `if (data.kepegawaian)` pada `QuickActionsCard` dengan `resolveDashboardQuickActions` (`DSH-07`), serta memperjelas label/hint scope pada `metric_kepegawaian` dan `metric_persuratan`.
+- `src/components/dashboard/ProjectCentricRingkasan.tsx` — Menambahkan capability gate `calendar:view` dan `announcement:view` pada kartu KPI terkait serta memperjelas label scope (*Pribadi* vs *Sesuai akses kalender*).
+- `src/components/dashboard/KepegawaianWidget.tsx` — Merender kartu kehadiran dan kartu/antrean cuti sesuai `attendanceScope`, `cutiScope`, dan `saldoCutiScope` yang independen dengan label tegas (*Seluruh Pegawai* vs *Pribadi / Saya*).
+- `src/components/dashboard/PersuratanWidget.tsx` — Menyaring kartu, daftar aktivitas, dan tombol Aksi Cepat berdasarkan sub-capability persuratan yang dimiliki user.
+- `src/components/jadwal-ujian/UjianDashboardWidget.tsx` — Menyaring tombol Aksi Cepat tab Ujian dengan `resolveUjianQuickActions`.
+
+---
+
+## 3. Status Jujur Acceptance Criteria (`AC-01` s/d `AC-18`)
+
+Tidak ada klaim PASS untuk bagian yang belum diimplementasikan atau belum diuji end-to-end:
+
+| ID | Deskripsi | Status Saat Ini | Keterangan Jujur |
+|---|---|---|---|
+| `AC-01` | Tidak ada kolom kosong yang tidak diperlukan | **PARTIAL** | `<div />` kosong pada `QuickActionsCard` sudah dihapus di `DV-01`, namun unified auto-packing grid untuk seluruh widget Ringkasan dijadwalkan pada `DV-03`. |
+| `AC-02` | Pengurutan widget bekerja setelah penyimpanan dan reload | **PENDING (`DV-03`)** | Belum dimulai (`ProjectCentricRingkasan` masih memakai `Set` sampai refactor unified renderer di `DV-03`). |
+| `AC-03` | Visibilitas widget sesuai preferensi | **PENDING (`DV-03`)** | Belum divalidasi penuh bersama aturan `PO-02` (`clock_in_out` `alwaysVisible` berbasis attendance eligibility) dan validasi server `DSH-12`. |
+| `AC-04` | Adaptive Attendance Card bekerja untuk seluruh state relevan | **PENDING (`DV-02`)** | Belum dimulai. |
+| `AC-05` | Tidak terjadi regresi business logic absensi | **PASS (Unchanged at `CP-01`)** | `DV-01` tidak menyentuh `absensi-clock.ts` atau `ClockInOutCard.tsx`; wajib diverifikasi kembali setelah `DV-02`. |
+| `AC-06` | Unread announcements sesuai data aktual | **PASS (`CP-01` Code + Unit Test)** | Terhubung ke `countUnreadAnnouncements()` + invalidasi `/dashboard` pada `markAnnouncementAsRead`; smoke test browser masuk `DV-06`. |
+| `AC-07` | Statistik kepegawaian konsisten dengan scope dan sumber laporan | **PASS (`CP-01` Code + Unit Test)** | Memakai `resolveEffectiveAttendanceBatch` (`hadir + terlambat + dinas_luar` tanpa double count, eksklusi DingTalk `D-04`, tanggal `Asia/Jakarta`). |
+| `AC-08` | Aksi Cepat sesuai capability pengguna | **PASS (`CP-01` Code + Unit Test)** | Seluruh shortcut di Ringkasan, tab Persuratan, dan tab Ujian dijaga capability individual. |
+| `AC-09` | Tidak ada data di luar scope RBAC | **PASS (`CP-01` Scope)** | Independensi `PO-01` (`saldo_cuti:view_all`, `cuti:approve`, `absensi:report_all`, `disposisi:view`) ditegakkan di server; perlu dijaga kembali saat menambah reader agenda baru di `DV-04`. |
+| `AC-10` | Tidak ada polling database baru yang agresif | **PASS (So Far)** | Tidak ada polling ditambahkan; wajib dipertahankan saat implementasi PWA resume refresh ber-cooldown di `DV-02`. |
+| `AC-11` | Query project-centric lebih efisien berdasarkan pengukuran | **PENDING (`DV-04`)** | `getProjectCentricDataInternal` masih 9 SQL statements; konsolidasi ke <= 5–6 statement masuk `DV-04`. |
+| `AC-12` | Tidak ada horizontal overflow pada 320 px | **PENDING (`DV-05`)** | Belum diuji pada 8 viewport. |
+| `AC-13` | Dark mode dan preset tema existing tetap bekerja | **PENDING (`DV-05`)** | Belum diuji pada 12 preset tema ARKA. |
+| `AC-14` | PWA tidak mengalami regresi | **PENDING (`DV-02` & `DV-05`)** | Belum diuji. |
+| `AC-15` | Preferensi existing tetap kompatibel | **PASS (So Far) / Finalize in `DV-03`** | Key existing dipertahankan; merge widget baru (`needs_attention`, `today_agenda`) diselesaikan di `DV-03`. |
+| `AC-16` | Typecheck, lint, test dan build lulus atau kegagalan baseline didokumentasikan | **IN PROGRESS (`CP-01` Verified)** | Seluruh file `DV-01` lulus Vitest (`13/13`), ESLint (`0` error/`0` warning), `typecheck` (`0` error baru), dan `git diff --check` (`0`). Verifikasi build akhir dilakukan pada `DV-06`. |
+| `AC-17` | Tidak ada penambahan biaya layanan | **PASS** | 0 dependency, 0 layanan baru, 0 migrasi DB. |
+| `AC-18` | Staging dan UAT disetujui sebelum production release | **PENDING (`PO-04`)** | Menunggu penyelesaian `DV-06`, review Codex, dan persetujuan terpisah PO untuk preview staging Neon `arka-pengembangan`. |
+
+---
+
+## 4. Hasil Pengujian Terfokus `CP-01`
+
+Detail lengkap baseline vs `CP-01` tercatat di [TEST_REPORT.md](./TEST_REPORT.md):
+- `npx vitest run src/__tests__/lib/dashboard-quick-actions.test.ts src/__tests__/server/dashboard-dv01-rbac-and-metrics.test.ts` -> **Exit `0`** (`2/2` file, `13/13` test lulus).
+- `npx eslint` pada seluruh 13 file `DV-01` -> **Exit `0`** (`0` error, `0` warning).
+- `npm run typecheck` -> **Exit `2`** (**0 error baru** pada seluruh file aplikasi maupun test `DV-01`; hanya 9 error TS2345 pre-existing pada `src/__tests__/lib/leave-workdays.test.ts` yang sudah ada di `main` `5fc59cd`).
+- `git diff --check` -> **Exit `0`**.
+
+---
+
+## 5. Risiko & Catatan Penting Lingkungan Lokal
+
+1. **Runtime Node Lokal vs `engines`**: Mesin lokal menggunakan Node `v22.12.0` sedangkan `package.json` mencantumkan `"^20.19.0 || ^22.13.0 || >=24.0.0"`. **Jangan mengubah `package.json` `engines`** (Instruksi Teknis #6). `next build` pada `v22.12.0` terbukti lulus (`exit 0`) saat dijalankan di luar pembatasan NTFS junction sandbox Windows.
+2. **File Generated `next-env.d.ts`**: Menjalankan `npm run build` dapat memodifikasi `next-env.d.ts`. Selalu periksa `git status` dan lakukan `git checkout -- next-env.d.ts` sebelum commit.
+3. **Isolasi Cache Personal**: Saat menambahkan cache untuk agenda operasional atau data project-centric di `DV-04`, selalu sertakan `userId`, `todayWib`, dan fingerprint capability yang relevan sebagai argumen fungsi `unstable_cache` (ikuti pola `buildKepegawaianScopeSignature` di `src/server/lib/dashboard-kepegawaian.ts`).
+
+---
+
+## 6. Instruksi Kelanjutan untuk Agent Berikutnya (`DV-02` s/d `DV-06`)
+
+1. **Persiapan Awal**:
+   - Checkout branch `refactor/dashboard-experience` dan pastikan berada di atas commit handover `CP-01`.
+   - Baca [AGENTS.md](../../AGENTS.md), [AUDIT_VALIDATION.md](./AUDIT_VALIDATION.md), [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md), [PROGRESS.md](./PROGRESS.md), dan [TEST_REPORT.md](./TEST_REPORT.md).
+2. **Urutan Wajib `DV-02` (`CP-02`) — Perhatikan Instruksi Teknis #2, #3, #4**:
+   - **Langkah 2a (Terpisah!)**: Ekstrak state & handler dari `src/components/absensi/ClockInOutCard.tsx` ke `src/components/absensi/useClockInOutController.ts` (tambahkan sinkronisasi prop `initialStatus`, offline guard `navigator.onLine` sebelum aksi server, serta listener `visibilitychange`/`pageshow` + deteksi pergantian tanggal `Asia/Jakarta` dengan **cooldown 60 detik** dan **in-flight deduplication**, tanpa polling). Jalankan dan luluskan regression test pada controller/`ClockInOutCard` **sebelum** membuat komponen presentasi baru!
+   - **Langkah 2b**: Buat `src/components/dashboard/DashboardAttendanceCard.tsx` untuk state *Belum Clock In*, *Sedang Bekerja*, *Absensi Selesai* (compact summary + expandable detail; pastikan `penugasanSessions` aktif tetap tampil jika ada sesi malam hari yang sama), serta seluruh 14 state khusus absensi tanpa mengubah kontrak server `absensi-clock.ts`.
+3. **Lanjutkan `DV-03` (`CP-03`)**:
+   - Terapkan `PO-02`: Greeting + tanggal WIB selalu tampil; `CompactCoursePauseBanner` tampil kontekstual sesuai hak akses; `clock_in_out` bersifat `alwaysVisible: true` hanya bagi pegawai aktif yang wajib absen berdasarkan eligibility existing (`attendanceGroupMemberships` aktif pada `todayWib` / sesi terbuka, atau fallback `staff` aktif pada mode rollout `off`), dan dapat disembunyikan oleh user yang tidak wajib absen.
+   - Tambahkan validasi Zod + capability check + deduplikasi + batas jumlah widget di `src/server/actions/dashboard-preferences.ts` (`DSH-12`).
+   - Satukan layout Ringkasan menjadi unified widget renderer yang menghormati `sortOrder` & `visible` sepenuhnya (`DSH-03`), tambahkan `NeedsAttentionWidget` (smart compact empty state) dan `TodayAgendaWidget`, serta pastikan DnD `DashboardCustomizeDrawer` mendukung mouse, touch, dan keyboard.
+4. **Lanjutkan `DV-04` (`CP-04`)**:
+   - Konsolidasikan SQL `getProjectCentricDataInternal` dari **9 menjadi maksimal 6 (stretch <= 5) SQL statements** (`DSH-05`).
+   - Buat bounded reader `src/server/lib/dashboard-agenda.ts` (rentang 8 hari `Asia/Jakarta`, minimal projection, privasi kalender existing `PO-03`, benchmark terpisah dari project-centric).
+   - Terapkan selective server fetching di `src/app/(dashboard)/dashboard/page.tsx` + URL tab transition di `DashboardTabs.tsx` (`DSH-06`).
+   - Pisahkan `StatsSummary.tsx` dari `StatsCharts.tsx` agar `recharts` keluar dari initial client bundle `/dashboard` (bandingkan terhadap baseline `1.097.806 bytes` di `TEST_REPORT.md`).
+   - Tambahkan `revalidateDashboardTag(DASHBOARD_TAGS.projects)` di `project-core.ts` & `project-tasks.ts`, serta tag agenda di `calendar.ts` (`DSH-09`).
+5. **Lanjutkan `DV-05` (`CP-05`) & `DV-06` (`CP-06`)**:
+   - Verifikasi 8 viewport (`320px`–`1440px`), 12 preset tema ARKA, `loading.tsx`, reduced motion, touch target, dan clearance elemen floating.
+   - Lengkapi seluruh unit/component test, browser smoke test + screenshot, benchmark terukur, dan `FINAL_REPORT.md`, lalu push `refactor/dashboard-experience` untuk review Codex (tanpa merge ke `main` dan tanpa mengubah `vercel.json` sebelum persetujuan PO).
