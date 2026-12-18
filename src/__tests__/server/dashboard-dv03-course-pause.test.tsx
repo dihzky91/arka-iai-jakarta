@@ -1,3 +1,5 @@
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CoursePauseNotice } from "@/components/jadwal-otomatis/CoursePauseNotice";
@@ -36,5 +38,28 @@ describe("CompactCoursePauseBanner", () => {
     expect(output).not.toContain("<details open");
     expect(output).toContain("Jeda Kegiatan Kursus");
     expect(output).toContain("Aktif kembali 2027-01-03");
+  });
+
+  // DB tiruan menerapkan batas tanggal dari kondisi query (dua parameter terakhir).
+  it.each([
+    ["berakhir kemarin", "2026-12-10", "2026-12-17", false],
+    ["berakhir hari ini", "2026-12-10", "2026-12-18", true],
+    ["mulai mendatang", "2026-12-22", "2026-12-30", true],
+  ])("CP03-REV-02: jeda %s", async (_name, start, end, shown) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-18T04:00:00Z"));
+    vi.mocked(db.select).mockReturnValue({
+      from: () => ({
+        leftJoin: () => ({
+          where: async (condition: SQL) => {
+            const [latestStart, earliestEnd] = new PgDialect().sqlToQuery(condition).params.slice(-2) as string[];
+            return start <= latestStart! && end >= earliestEnd! ? [{ ...rows[0], start, end }] : [];
+          },
+        }),
+      }),
+    } as never);
+    access(["jadwal_pelatihan:view"]);
+    expect((await html()) !== null).toBe(shown);
+    vi.useRealTimers();
   });
 });

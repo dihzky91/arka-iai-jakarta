@@ -48,6 +48,7 @@ interface WidgetItem {
   key: string;
   label: string;
   visible: boolean;
+  preferredVisible: boolean;
   sortOrder: number;
   alwaysVisible: boolean;
 }
@@ -90,6 +91,7 @@ export function DashboardCustomizeDrawer({
         key: r.key,
         label: widgetDefs.get(r.key)?.label ?? r.key,
         visible: r.visible,
+        preferredVisible: r.preferredVisible,
         sortOrder: r.sortOrder,
         alwaysVisible: r.alwaysVisible,
       })),
@@ -133,7 +135,8 @@ export function DashboardCustomizeDrawer({
         const result = await saveUserDashboardPreferences(
           widgets.map((w, idx) => ({
             widgetKey: w.key,
-            visible: w.visible,
+            // Widget terkunci menyimpan pilihan asli, bukan tampilan paksaan.
+            visible: w.alwaysVisible ? w.preferredVisible : w.visible,
             sortOrder: idx,
           })),
         );

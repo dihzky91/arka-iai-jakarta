@@ -69,9 +69,6 @@ export const DEFAULT_ADMIN_WIDGETS: string[] = [
   "antrean_persuratan",
 ];
 
-/** Widget yang belum ada sebelum DV-03; absennya menandai preferensi lama. */
-const DV03_WIDGET_KEYS = new Set(["needs_attention", "today_agenda"]);
-
 export interface UserWidgetPreference {
   widgetKey: string;
   visible: boolean;
@@ -81,6 +78,8 @@ export interface UserWidgetPreference {
 export interface ResolvedWidget {
   key: string;
   visible: boolean;
+  /** Pilihan pengguna sebelum penguncian; inilah yang boleh disimpan. */
+  preferredVisible: boolean;
   sortOrder: number;
   alwaysVisible: boolean;
 }
@@ -91,19 +90,6 @@ export function canAccessWidget(
   isSuperAdmin: boolean,
 ): boolean {
   return isSuperAdmin || !widget.requiredCapability || capabilities.includes(widget.requiredCapability);
-}
-
-/**
- * Preferensi pra-DV-03 yang urutannya masih sama dengan registry lama tidak pernah
- * diurutkan pengguna (dulu posisi absensi tetap di atas). Urutan default dipakai.
- */
-function isUntouchedLegacyOrder(preferences: UserWidgetPreference[]): boolean {
-  if (preferences.some((p) => DV03_WIDGET_KEYS.has(p.widgetKey))) return false;
-  const registry = DASHBOARD_WIDGETS.map((w) => w.key);
-  const positions = [...preferences]
-    .sort((a, b) => a.sortOrder - b.sortOrder)
-    .map((p) => registry.indexOf(p.widgetKey));
-  return positions.every((pos, i) => pos >= 0 && (i === 0 || pos > positions[i - 1]!));
 }
 
 /**
@@ -137,7 +123,7 @@ export function resolveVisibleWidgets(
   const prefMap = new Map((preferences ?? []).map((p) => [p.widgetKey, p]));
 
   let ordered = accessible;
-  if (hasPreferences && !isUntouchedLegacyOrder(preferences!)) {
+  if (hasPreferences) {
     ordered = accessible
       .filter((w) => prefMap.has(w.key))
       .sort((a, b) => prefMap.get(a.key)!.sortOrder - prefMap.get(b.key)!.sortOrder);
@@ -157,12 +143,14 @@ export function resolveVisibleWidgets(
   return ordered.map((w, index) => {
     const alwaysVisible =
       Boolean(w.alwaysVisible) || (w.key === "clock_in_out" && Boolean(options.attendanceRequired));
+    const preferredVisible = hasPreferences
+      ? (prefMap.get(w.key)?.visible ?? true)
+      : defaultKeys.includes(w.key);
     return {
       key: w.key,
       alwaysVisible,
-      visible:
-        alwaysVisible ||
-        (hasPreferences ? (prefMap.get(w.key)?.visible ?? true) : defaultKeys.includes(w.key)),
+      preferredVisible,
+      visible: alwaysVisible || preferredVisible,
       sortOrder: index,
     };
   });

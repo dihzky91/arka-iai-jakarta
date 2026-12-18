@@ -180,3 +180,17 @@ Chrome headless, data sintetis pada halaman sementara yang sudah dihapus. Mode p
 - Simpan lalu muat ulang terhadap database nyata (diuji dengan DB tiruan).
 - Query eligibility terhadap data staging.
 - Perangkat fisik dan PWA standalone (gate sebelum production).
+
+## Remediasi review CP-03
+
+Basis `77932e6`. Tes regresi ditulis lebih dulu dan gagal pada kode lama (4 gagal, 39 lulus pada suite `dashboard-dv03`), lalu lulus setelah perbaikan.
+
+| Temuan | Perbaikan | Tes |
+|---|---|---|
+| `CP03-REV-01` | Resolver mengembalikan `preferredVisible`; drawer menyimpan nilai itu untuk widget terkunci | Simpan sebelum dan selama wajib absen, lalu resolve ulang keduanya |
+| `CP03-REV-02` | Banner `compact` memakai batas `endDate >= hari ini`. Halaman kelas dan weekend tidak berubah | Berakhir kemarin, berakhir hari ini, mulai mendatang |
+| `CP03-REV-03` | Heuristik "preferensi lama belum diurutkan" dihapus; urutan tersimpan selalu dihormati | Urutan searah registry lama, dan Aksi Cepat setelah Antrean Persuratan |
+
+Poin "Preferensi lama" pada laporan CP-03 di atas tidak berlaku lagi. Konsekuensi: pengguna yang pernah menyimpan preferensi sebelum DV-03 akan melihat urutan sesuai data tersimpan. Bila urutan itu mengikuti registry lama, kartu absensi pindah ke bagian bawah (dulu selalu di atas). Reset tampilan mengembalikan urutan default.
+
+Hasil: `dashboard-dv03` 43/43; set reviewer (DV-03, DV-01, A2) 80/80; regresi CP-02B 66/66; `npm test` 781 lulus, 29 dilewati, 9 gagal baseline; typecheck dan lint hanya baseline; ESLint file berubah, build dan `git diff --check` exit 0. Tidak ada uji browser ulang karena tidak ada perubahan tata letak.

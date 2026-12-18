@@ -8,6 +8,12 @@
 
 ---
 
+## Remediasi HOLD CP-03
+
+`CP03-REV-01` s/d `03` diperbaiki; rincian di [laporan](./TEST_REPORT.md#remediasi-review-cp-03). Status tetap HOLD sampai re-review. `DV-04` wajib menegakkan `calendar:view` pada payload server (catatan di [tracker](./PROGRESS.md)).
+
+---
+
 ## Pembaruan checkpoint CP-03
 
 Matriks 14 state CP-02B diterima BA sebagai matriks kerja. DV-03 selesai pada gate lokal; rincian dan keputusan implementasi di [laporan](./TEST_REPORT.md#cp-03-personalisasi-dan-layout). Status acceptance criteria di bawah ini menggantikan tabel bagian 3 untuk baris terkait.

@@ -41,11 +41,18 @@ describe("resolver widget DV-03", () => {
     expect(keys(resolve(order.map((key, i) => pref(key, i))))).toEqual(order);
   });
 
-  it("preferensi lama yang tidak pernah diurutkan memakai urutan default dan menjaga visibilitas", () => {
+  it("CP03-REV-03: urutan lama yang searah registry tetap dihormati", () => {
     const prefs = legacyRegistryOrder.map((key, i) => pref(key, i, key !== "my_tasks"));
     const result = keys(resolve(prefs));
-    expect(result[0]).toBe("clock_in_out");
-    expect(result).not.toContain("my_tasks");
+    expect(result.filter((key) => legacyRegistryOrder.includes(key))).toEqual(
+      legacyRegistryOrder.filter((key) => key !== "my_tasks"),
+    );
+  });
+
+  it("CP03-REV-03: admin, Aksi Cepat setelah Antrean Persuratan tidak dipindah", () => {
+    const prefs = [pref("antrean_persuratan", 0), pref("quick_actions", 1)];
+    const result = keys(resolveVisibleWidgets(prefs, [], true, false));
+    expect(result.indexOf("antrean_persuratan")).toBeLessThan(result.indexOf("quick_actions"));
   });
 
   it("preferensi lama yang sudah diurutkan tetap relatif, widget baru disisipkan", () => {

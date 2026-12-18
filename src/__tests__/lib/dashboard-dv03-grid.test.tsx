@@ -5,7 +5,7 @@ import { DashboardCustomizeDrawer } from "@/components/dashboard/DashboardCustom
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
 import { DashboardWidgetGrid } from "@/components/dashboard/DashboardWidgetGrid";
 import { saveUserDashboardPreferences } from "@/server/actions/dashboard-preferences";
-import { DASHBOARD_WIDGETS } from "@/lib/dashboard-widgets";
+import { DASHBOARD_WIDGETS, resolveVisibleWidgets } from "@/lib/dashboard-widgets";
 import type { Capability } from "@/lib/rbac/capabilities";
 import type { ProjectCentricData, RoleDashboardData } from "@/server/actions/statistics";
 
@@ -128,5 +128,32 @@ describe("DashboardCustomizeDrawer", () => {
     expect(payload.slice(0, 2).map((w) => DASHBOARD_WIDGETS.find((d) => d.key === w.widgetKey)!.label)).toEqual([before[1], before[0]]);
     expect(payload.map((w) => w.widgetKey)).toContain("needs_attention");
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ["sebelum wajib", false],
+    ["selama wajib", true],
+  ])("CP03-REV-01: pilihan sembunyi absensi bertahan setelah simpan %s", async (_name, attendanceRequired) => {
+    vi.mocked(saveUserDashboardPreferences).mockClear();
+    const caps: Capability[] = [...capabilities, "absensi:view"];
+    const stored = [
+      { widgetKey: "clock_in_out", sortOrder: 0, visible: false },
+      { widgetKey: "needs_attention", sortOrder: 1, visible: true },
+    ];
+    render(
+      <DashboardCustomizeDrawer preferences={stored} capabilities={caps} isSuperAdmin={false} isProjectCentric attendanceRequired={attendanceRequired} />,
+    );
+    act(() => container.querySelector<HTMLButtonElement>('[aria-label="Atur Tampilan"]')!.click());
+    act(() => document.querySelector<HTMLButtonElement>('[aria-label="Tampilkan Task Saya"]')!.click());
+    const save = [...document.querySelectorAll("button")].find((b) => b.textContent === "Simpan")!;
+    await act(async () => save.click());
+
+    // Muat ulang dari payload tersimpan.
+    const reloaded = vi.mocked(saveUserDashboardPreferences).mock.calls[0]![0];
+    const clock = (required: boolean) =>
+      resolveVisibleWidgets(reloaded, caps, false, true, { attendanceRequired: required })
+        .find((w) => w.key === "clock_in_out")!.visible;
+    expect(clock(true)).toBe(true);
+    expect(clock(false)).toBe(false);
   });
 });
