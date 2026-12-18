@@ -12,6 +12,7 @@ import {
   MapPin,
   RefreshCw,
 } from "lucide-react";
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -221,10 +222,15 @@ export function GpsStatus({ c, compact = false }: { c: ClockController; compact?
 }
 
 export function CatatanInput({ c, className = "flex-1" }: { c: ClockController; className?: string }) {
-  const { catatan, setCatatan, submitting, success, hasClockedIn, modeKerja, rec, activeTrip } = c;
+  const { catatan, setCatatan, catatanError, submitting, success, hasClockedIn, modeKerja, rec, activeTrip } = c;
+  const errorId = useId();
+  const showError = !hasClockedIn && Boolean(catatanError);
   return (
+    <div className="min-w-0 space-y-1">
     <Input
       aria-label="Catatan absensi"
+      aria-invalid={showError || undefined}
+      aria-describedby={showError ? errorId : undefined}
       disabled={submitting || success !== null}
       value={catatan}
       onChange={(e) => setCatatan(e.target.value)}
@@ -235,6 +241,8 @@ export function CatatanInput({ c, className = "flex-1" }: { c: ClockController; 
       }
       className={className}
     />
+    {showError && <p id={errorId} role="alert" className="text-xs text-destructive">{catatanError}</p>}
+    </div>
   );
 }
 
@@ -267,7 +275,7 @@ export function ClockActionButton({ c }: { c: ClockController }) {
       type="button"
       onClick={handleClockIn}
       disabled={submitting || locating || success !== null || !canClockInAction}
-      className="h-14 w-full rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98] bg-emerald-600 text-base font-semibold text-white hover:bg-emerald-700"
+      className="h-14 w-full rounded-xl motion-safe:transition-transform motion-safe:active:scale-[0.98] bg-emerald-700 text-base font-semibold text-white hover:bg-emerald-800"
     >
       {submitting ? (
         <Loader2 className="mr-2 h-4 w-4 animate-spin" />

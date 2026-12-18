@@ -7,3 +7,9 @@ Base remote: 454cbcbe5f74a410596048e8bcdde10498bd6603 (Claude CP-07 QA report).
 - Focused Vitest: 26/26 passed (4 files). ESLint changed source and new test passed; typecheck 9 historical TS2345 in leave-workdays.test.ts, no new errors. git diff --check clean.
 - No deploy, database mutation, production change, or merge. Actual authenticated browser re-test and SQL verification of new membership query remain open.
 - Next CP-08B: QA-F11 Clock In white/green contrast, QA-F12 Solarized secondary badge, QA-F13 inline WFH validation. CP-08C safe offline fallback (no sensitive data cached, no queued clock mutations); CP-08D staging-only synthetic fixtures + preview; CP-08E independent QA & final review. HOLD production.
+
+## CP-08B — contrast and inline validation
+QA-F11: Clock In uses emerald-700 with white text, hover emerald-800 (both shared attendance cards). QA-F12: Solarized secondary foreground darkened from 40% to 36% lightness. QA-F13: shared controller validates trimmed WFH/Dinas Luar note minimum 3 characters before GPS/server call. Inline alert and aria-invalid/aria-describedby; server validation unchanged. Does not affect WFO or clock-out.
+- Focused Vitest dashboard-attendance-card + clock-in-out-controller: 25/25 pass including new validation/no GPS/no mutation test and button class.
+- Actual axe across themes, runtime and device QA remain open. CP-08A result unchanged. No changes to DB or deployment yet. Production HOLD.
+- Next CP-08C safe offline fallback (never cache sensitive authenticated HTML/API; no offline mutation queue), then CP-08D staging-only fixture and redeploy, CP-08E independent QA.

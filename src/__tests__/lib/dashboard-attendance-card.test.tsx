@@ -181,11 +181,25 @@ describe("DashboardAttendanceCard state utama", () => {
     show(base);
     expect(screen.getByText("Belum Clock In")).toBeInTheDocument();
     expect(button("Clock In")).toBeEnabled();
+    expect(button("Clock In")).toHaveClass("bg-emerald-700");
     expect(button(/WFH/)).toBeInTheDocument();
     expect(button("Cek GPS")).toHaveClass("min-h-11");
     expect(find("input", "Catatan absensi")).toBeInTheDocument();
     expect(details()).not.toHaveAttribute("open");
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("WFH note validation is inline and prevents GPS/server mutation", async () => {
+    show(base);
+    act(() => button(/WFH/)!.click());
+    await act(async () => { button("Clock In")!.click(); });
+    const note = find("input", "Catatan absensi");
+    expect(note).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Catatan minimal 3 karakter untuk mode WFH.")).toBeInTheDocument();
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(clockIn).not.toHaveBeenCalled();
+    act(() => button(/WFO/)!.click());
+    expect(note).not.toHaveAttribute("aria-invalid");
   });
 
   it("sedang bekerja: tombol pulang, progres dan mulai dinas di dalam detail", () => {

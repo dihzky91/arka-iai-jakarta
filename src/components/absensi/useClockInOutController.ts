@@ -33,6 +33,11 @@ export function useClockInOutController(
   const [now, setNow] = useState<number | null>(null);
   const [modeKerja, setModeKerja] = useState<ModeKerja>("wfo");
   const [catatan, setCatatan] = useState("");
+  const [noteValidationAttempted, setNoteValidationAttempted] = useState(false);
+  const requiredNoteError = modeKerja !== "wfo" && catatan.trim().length < 3
+    ? `Catatan minimal 3 karakter untuk mode ${modeKerja === "wfh" ? "WFH" : "Dinas Luar"}.`
+    : null;
+  const catatanError = noteValidationAttempted ? requiredNoteError : null;
   const [catatanPenugasan, setCatatanPenugasan] = useState("");
   const [penugasanId, setPenugasanId] = useState<string>("");
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
@@ -323,6 +328,11 @@ export function useClockInOutController(
   const handleClockIn = async () => {
     if (submittingRef.current || locating || success) return;
     if (!ensureOnline()) return;
+    if (requiredNoteError) {
+      setNoteValidationAttempted(true);
+      return;
+    }
+    setNoteValidationAttempted(false);
     submittingRef.current = true;
     statusRevision.current++;
     setSubmitting(true);
@@ -408,7 +418,7 @@ export function useClockInOutController(
   };
 
   return {
-    status, now, modeKerja, setModeKerja, catatan, setCatatan, catatanPenugasan,
+    status, now, modeKerja, setModeKerja, catatan, setCatatan, catatanError, catatanPenugasan,
     setCatatanPenugasan, penugasanId, setPenugasanId, coords, gpsError, locating,
     submitting, success, rec, managed, isManaged, allowedModes, requireWfoGps,
     hasClockedIn, hasClockedOut, outsideSchedule, penugasanOptions, matched, location,
