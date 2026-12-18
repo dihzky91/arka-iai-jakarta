@@ -3,7 +3,7 @@
 - **Working Branch**: `refactor/dashboard-experience`
 - **Base Commit (`main`)**: `5fc59cdcf4f0715a3d256c5a88537c123fc45c80`
 - **Product Owner Approval**: `PO-01` s/d `PO-05` disetujui (Conditional GO) pada 18 Desember 2026 WIB
-- **Current Checkpoint**: `CP-04B` (DV-04 agenda operasional terpadu); gate lokal terpenuhi, menunggu review independen. DV-05 belum dibuka. Verifikasi browser dan database nyata belum dilakukan (lihat [laporan](./TEST_REPORT.md#cp-04b-agenda-operasional-terpadu)).
+- **Current Checkpoint**: `CP-04B` (DV-04 agenda operasional terpadu); gate lokal terpenuhi, remediasi CP04B-REV-01 s/d REV-03 selesai pada gate lokal, menunggu re-review. DV-05 belum dibuka. Verifikasi browser dan database nyata belum dilakukan (lihat [laporan](./TEST_REPORT.md#cp-04b-agenda-operasional-terpadu)).
 
 ## Status Work Package & Checkpoint
 
@@ -15,7 +15,7 @@
 | `CP-02B` | `DV-02` Adaptive Attendance Card | `Gate lokal lulus, menunggu review` | Commit checkpoint ini | `DashboardAttendanceCard` dipakai di tab Ringkasan; blok presentasi bersama di `ClockInOutParts.tsx`. 66/66 tes terfokus, gate penuh setara baseline, screenshot sintetis. Perangkat fisik dan PWA standalone belum diuji. [Laporan](./TEST_REPORT.md#cp-02b-adaptive-attendance-card). |
 | `CP-03` | `DV-03` Widget Personalization & Unified Layout | `Gate lokal lulus setelah re-review` | `600c7d7` + CP-04A | Renderer tunggal + auto-packing, PO-02, banner ringkas, Perlu Perhatian, Agenda Hari Ini, DnD mouse/touch/keyboard, validasi server preferensi. [Laporan](./TEST_REPORT.md#cp-03-personalisasi-dan-layout). |
 | `CP-04A` | `DV-04` Data Fetching & Optimization (parsial) | `Gate lokal, belum final` | Commit checkpoint ini | CP03-REV-04, capability agenda server, 9 → 6 statement pada fixture, selective tab/visible-widget fetching, split Recharts, invalidasi tag project dan calendar. [Laporan](./TEST_REPORT.md#cp-04a-optimasi-dan-remediasi-cp03-rev-04). |
-| `CP-04B` | `DV-04` Agenda operasional terpadu | `Gate lokal lulus, menunggu review independen` | Commit checkpoint ini | Reader `src/server/lib/dashboard-agenda.ts` untuk 11 sumber: jendela 8 hari WIB, overlap multi-hari, proyeksi minimal, scope RBAC independen per modul, privasi cuti/lembur/penugasan/membership, deduplikasi, cache ber-scope, invalidasi tag agenda/projects di seluruh penulis sumber. Belum diuji: eksekusi SQL pada database nyata, transisi tab di browser, invalidasi runtime Next. [Laporan](./TEST_REPORT.md#cp-04b-agenda-operasional-terpadu). |
+| `CP-04B` | `DV-04` Agenda operasional terpadu | `Remediasi REV-01..03 lulus gate lokal, menunggu re-review` | Commit checkpoint ini | Reader `src/server/lib/dashboard-agenda.ts` untuk 11 sumber: jendela 8 hari WIB, overlap multi-hari, proyeksi minimal, scope RBAC independen per modul, privasi cuti/lembur/penugasan/membership, deduplikasi, cache ber-scope, invalidasi tag agenda/projects di seluruh penulis sumber. Belum diuji: eksekusi SQL pada database nyata, transisi tab di browser, invalidasi runtime Next. [Laporan](./TEST_REPORT.md#cp-04b-agenda-operasional-terpadu). |
 | `CP-05` | `DV-05` Responsive, Dark Mode & PWA | `Pending (Handover)` | — | **Belum dimulai**. Uji 8 viewport (`320px`–`1440px`), 12 tema ARKA, `loading.tsx`, reduced motion, touch target >= 44px, clearance elemen floating. |
 | `CP-06` | `DV-06` Testing, Docs & Final Verification | `Pending (Handover)` | — | **Belum dimulai**. Full test suite, browser smoke test + screenshot sebelum/sesudah, benchmark SQL & bundle akhir, `FINAL_REPORT.md`, handoff review ke Codex. |
 
@@ -41,3 +41,11 @@ Review commit `77932e61abd90a0da5a157213f70ce6c0f2a2572`. Vitest terfokus mencak
 Catatan DV-04. Payload project-centric saat ini masih menyertakan judul agenda dan jumlah event kepada akun `projects:view` tanpa `calendar:view`. CP-03 menyaring widget di client. Reader DV-04 perlu menegakkan capability pada server sebelum mengirim data dan menguji perubahan capability pada cache. Gate CP-03 tetap HOLD hingga temuan PO-02 dan preferensi ditutup.
 
 Remediasi: ketiga temuan diperbaiki dengan tes regresi. Lihat [laporan](./TEST_REPORT.md#remediasi-review-cp-03). Re-review menemukan CP03-REV-04: quick_stats tidak boleh dikunci; registry dan preferensi sekarang menghormati visible=false. Catatan kebocoran payload agenda DV-04 ditutup untuk reader existing, bukan klaim bahwa PO-03 terpadu lulus.
+
+## Review independen CP-04B
+
+Review `ab1ad62f1ead1172e7170fc13a42158dd3eca8c3` (63/63 tes terfokus PASS) menemukan tiga hal; semuanya diremediasi, lihat [laporan](./TEST_REPORT.md#remediasi-review-cp-04b-cp04b-rev-01-sd-rev-03).
+
+- **CP04B-REV-01.** Invalidasi ditambahkan pada `saldoCuti.ts`, webhook Semnas (`revalidateTag(..., { expire: 0 })`), dan sinkronisasi manual Semnas (`updateTag`), dengan uji runtime. Belum ada uji runtime untuk `importKalenderLibur` dan `toggleMemotongSaldo`.
+- **CP04B-REV-02.** Event Mendatang = besok s/d H+7 termasuk multi-hari yang masih berjalan; agenda hari ini tidak mengisi slot.
+- **CP04B-REV-03.** Query mengambil 41 baris per sumber; hitungan hari ini ditandai tidak pasti ("N+") bila terpotong.

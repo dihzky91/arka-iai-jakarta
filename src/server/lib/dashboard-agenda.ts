@@ -56,7 +56,7 @@ export const AGENDA_WINDOW_DAYS = 8;
 export const AGENDA_ROWS_PER_SOURCE = 40;
 export const AGENDA_TODAY_LIMIT = 8;
 export const AGENDA_UPCOMING_LIMIT = 10;
-export const AGENDA_CACHE_VERSION = "agenda-cp04b-v1";
+export const AGENDA_CACHE_VERSION = "agenda-cp04b-v2";
 
 export interface DashboardAgendaItem {
   /** Stabil, unik per sumber: `${source}:${rowId}`. */
@@ -77,13 +77,15 @@ export interface DashboardAgendaItem {
 export interface DashboardAgenda {
   /** Item yang beririsan dengan hari ini (termasuk multi-hari yang sedang berlangsung). */
   today: DashboardAgendaItem[];
-  /** Item yang beririsan dengan rentang 8 hari (termasuk hari ini). */
+  /** Item yang beririsan dengan besok s/d hari ke-7 (termasuk multi-hari yang masih berjalan); tanpa item yang hanya hari ini. */
   upcoming: DashboardAgendaItem[];
-  /** Jumlah item hari ini sebelum dipotong `AGENDA_TODAY_LIMIT`. */
+  /** Jumlah item hari ini sebelum dipotong `AGENDA_TODAY_LIMIT`. Batas bawah bila `todayCountExact` false. */
   todayCount: number;
+  /** false bila ada sumber yang melewati batas baris sehingga hitungan hari ini mungkin kurang (tampilkan sebagai "N+"). */
+  todayCountExact: boolean;
 }
 
-export const EMPTY_DASHBOARD_AGENDA: DashboardAgenda = { today: [], upcoming: [], todayCount: 0 };
+export const EMPTY_DASHBOARD_AGENDA: DashboardAgenda = { today: [], upcoming: [], todayCount: 0, todayCountExact: true };
 
 export interface AgendaScopes {
   /** Gerbang masuk: capability widget agenda (`calendar:view`) atau Super Admin. */
@@ -254,6 +256,8 @@ export interface AgendaRowSet {
   holidays: { id: string; date: string; name: string }[];
   projects: { id: string; title: string; startDate: string | null; endDate: string | null; waktuMulai: string | null; waktuSelesai: string | null }[];
   milestones: { id: string; projectId: string; title: string; targetDate: string | null }[];
+  /** true bila sebuah sumber penuh dan baris terakhirnya masih mulai pada/sebelum hari ini. */
+  todayTruncated?: boolean;
 }
 
 export const EMPTY_ROWS: AgendaRowSet = {
@@ -358,10 +362,16 @@ export function assembleAgenda(rows: AgendaRowSet, ctx: { userId: string; scopes
   const inWindow = items.filter((i) => overlapsWindow(i, window));
   const sorted = sortAgendaItems(dedupeAgendaItems(inWindow, entityKeys), window.todayIso);
   const today = sorted.filter((i) => overlapsDay(i, window.todayIso));
+  // "Event Mendatang" = besok s/d hari ke-7; item yang hanya hari ini tidak boleh menghabiskan slot.
+  const tomorrow = addDaysToIsoDate(window.todayIso, 1);
+  const upcoming = ctx.includeUpcoming
+    ? sortAgendaItems(sorted.filter((i) => i.startDate <= window.endIso && i.endDate >= tomorrow), tomorrow)
+    : [];
   return {
     today: today.slice(0, AGENDA_TODAY_LIMIT),
     todayCount: today.length,
-    upcoming: ctx.includeUpcoming ? sorted.slice(0, AGENDA_UPCOMING_LIMIT) : [],
+    todayCountExact: !rows.todayTruncated,
+    upcoming: upcoming.slice(0, AGENDA_UPCOMING_LIMIT),
   };
 }
 
@@ -389,7 +399,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
         sql`COALESCE(${calendarEvents.endDate}, ${calendarEvents.startDate}) >= ${startTs}`,
         sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project'`,
         sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project_milestone'`,
-      )).orderBy(asc(calendarEvents.startDate)).limit(cap)
+      )).orderBy(asc(calendarEvents.startDate)).limit(cap + 1)
     : none<AgendaRowSet["calendar"][number]>();
 
   const classQ = scopes.classSessions
@@ -400,7 +410,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
       }).from(classSessions).innerJoin(kelasPelatihan, eq(kelasPelatihan.id, classSessions.kelasId)).where(and(
         gte(classSessions.scheduledDate, todayIso), lte(classSessions.scheduledDate, endIso),
         ne(classSessions.status, "cancelled"), ne(kelasPelatihan.status, "cancelled"),
-      )).orderBy(asc(classSessions.scheduledDate), asc(classSessions.timeSlotStart)).limit(cap)
+      )).orderBy(asc(classSessions.scheduledDate), asc(classSessions.timeSlotStart)).limit(cap + 1)
     : none<AgendaRowSet["classes"][number]>();
 
   const makeupQ = scopes.classSessions
@@ -410,7 +420,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
       }).from(makeupSessions).innerJoin(kelasPelatihan, eq(kelasPelatihan.id, makeupSessions.kelasId)).where(and(
         gte(makeupSessions.scheduledDate, todayIso), lte(makeupSessions.scheduledDate, endIso),
         ne(makeupSessions.status, "cancelled"), ne(kelasPelatihan.status, "cancelled"),
-      )).orderBy(asc(makeupSessions.scheduledDate), asc(makeupSessions.timeSlotStart)).limit(cap)
+      )).orderBy(asc(makeupSessions.scheduledDate), asc(makeupSessions.timeSlotStart)).limit(cap + 1)
     : none<AgendaRowSet["makeups"][number]>();
 
   const pauseQ = scopes.coursePauses
@@ -421,7 +431,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
         isNull(coursePauses.cancelledAt),
         or(isNull(coursePauses.kelasId), ne(kelasPelatihan.status, "cancelled")),
         lte(coursePauses.startDate, endIso), gte(coursePauses.endDate, todayIso),
-      )).orderBy(asc(coursePauses.startDate)).limit(cap)
+      )).orderBy(asc(coursePauses.startDate)).limit(cap + 1)
     : none<AgendaRowSet["pauses"][number]>();
 
   const penugasanQ = scopes.penugasanOwn || scopes.penugasanAll
@@ -433,7 +443,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
         gte(pengajuanPenugasan.tanggal, todayIso), lte(pengajuanPenugasan.tanggal, endIso),
         ne(pengajuanPenugasan.status, "dibatalkan"),
         scopes.penugasanAll ? undefined : or(eq(pengajuanPenugasan.userId, userId), eq(pengajuanPenugasan.picUserId, userId)),
-      )).orderBy(asc(pengajuanPenugasan.tanggal), asc(pengajuanPenugasan.jamMulai)).limit(cap)
+      )).orderBy(asc(pengajuanPenugasan.tanggal), asc(pengajuanPenugasan.jamMulai)).limit(cap + 1)
     : none<AgendaRowSet["penugasan"][number]>();
 
   const lemburQ = scopes.lemburOwn || scopes.lemburAll
@@ -444,7 +454,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
         gte(pengajuanLembur.tanggal, todayIso), lte(pengajuanLembur.tanggal, endIso),
         inArray(pengajuanLembur.status, ["disetujui", "diajukan"]),
         scopes.lemburAll ? undefined : eq(pengajuanLembur.userId, userId),
-      )).orderBy(asc(pengajuanLembur.tanggal), asc(pengajuanLembur.jamMulai)).limit(cap)
+      )).orderBy(asc(pengajuanLembur.tanggal), asc(pengajuanLembur.jamMulai)).limit(cap + 1)
     : none<AgendaRowSet["lembur"][number]>();
 
   const cutiQ = scopes.cutiOwn || scopes.cutiAll
@@ -455,19 +465,19 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
         eq(pengajuanCuti.status, "disetujui"),
         lte(pengajuanCuti.tanggalMulai, endIso), gte(pengajuanCuti.tanggalSelesai, todayIso),
         scopes.cutiAll ? undefined : eq(pengajuanCuti.userId, userId),
-      )).orderBy(asc(pengajuanCuti.tanggalMulai)).limit(cap)
+      )).orderBy(asc(pengajuanCuti.tanggalMulai)).limit(cap + 1)
     : none<AgendaRowSet["cuti"][number]>();
 
   const cutiBersamaQ = scopes.holidays
     ? db.select({ id: cutiBersama.id, tanggal: cutiBersama.tanggal, keterangan: cutiBersama.keterangan })
         .from(cutiBersama).where(and(gte(cutiBersama.tanggal, todayIso), lte(cutiBersama.tanggal, endIso)))
-        .orderBy(asc(cutiBersama.tanggal)).limit(cap)
+        .orderBy(asc(cutiBersama.tanggal)).limit(cap + 1)
     : none<AgendaRowSet["cutiBersama"][number]>();
 
   const holidayQ = scopes.holidays
     ? db.select({ id: nationalHolidays.id, date: nationalHolidays.date, name: nationalHolidays.name })
         .from(nationalHolidays).where(and(gte(nationalHolidays.date, todayIso), lte(nationalHolidays.date, endIso)))
-        .orderBy(asc(nationalHolidays.date)).limit(cap)
+        .orderBy(asc(nationalHolidays.date)).limit(cap + 1)
     : none<AgendaRowSet["holidays"][number]>();
 
   const projectQ = scopes.projectMember
@@ -477,7 +487,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
       }).from(projects).innerJoin(projectMembers, eq(projectMembers.projectId, projects.id)).where(and(
         eq(projectMembers.userId, userId), eq(projects.isTemplate, false), isNotNull(projects.startDate),
         lte(projects.startDate, endIso), sql`COALESCE(${projects.endDate}, ${projects.startDate}) >= ${todayIso}`,
-      )).orderBy(asc(projects.startDate)).limit(cap)
+      )).orderBy(asc(projects.startDate)).limit(cap + 1)
     : none<AgendaRowSet["projects"][number]>();
 
   const milestoneQ = scopes.projectMember
@@ -489,12 +499,36 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
         .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id)).where(and(
           eq(projectMembers.userId, userId), eq(projects.isTemplate, false),
           gte(projectMilestones.targetDate, todayIso), lte(projectMilestones.targetDate, endIso),
-        )).orderBy(asc(projectMilestones.targetDate)).limit(cap)
+        )).orderBy(asc(projectMilestones.targetDate)).limit(cap + 1)
     : none<AgendaRowSet["milestones"][number]>();
 
   const [calendar, classes, makeups, pauses, penugasan, lembur, cuti, cb, holidays, projectRows, milestones] =
     await Promise.all([calendarQ, classQ, makeupQ, pauseQ, penugasanQ, lemburQ, cutiQ, cutiBersamaQ, holidayQ, projectQ, milestoneQ]);
-  return { calendar, classes, makeups, pauses, penugasan, lembur, cuti, cutiBersama: cb, holidays, projects: projectRows, milestones };
+  // Query mengambil cap+1 baris (urut menurut tanggal mulai). Bila sebuah sumber penuh dan baris ke-`cap`
+  // masih mulai pada/sebelum hari ini, baris hari ini mungkin terpotong sehingga hitungan hanya batas bawah.
+  const trim = <T,>(list: T[], startOf: (row: T) => string): { list: T[]; truncated: boolean } => {
+    if (list.length <= cap) return { list, truncated: false };
+    return { list: list.slice(0, cap), truncated: startOf(list[cap - 1]!) <= todayIso };
+  };
+  const t = {
+    calendar: trim(calendar, (r) => toWibDate(r.startDate)),
+    classes: trim(classes, (r) => r.scheduledDate),
+    makeups: trim(makeups, (r) => r.scheduledDate),
+    pauses: trim(pauses, (r) => r.startDate),
+    penugasan: trim(penugasan, (r) => r.tanggal),
+    lembur: trim(lembur, (r) => r.tanggal),
+    cuti: trim(cuti, (r) => r.tanggalMulai),
+    cutiBersama: trim(cb, (r) => r.tanggal),
+    holidays: trim(holidays, (r) => r.date),
+    projects: trim(projectRows, (r) => r.startDate ?? todayIso),
+    milestones: trim(milestones, (r) => r.targetDate ?? todayIso),
+  };
+  return {
+    calendar: t.calendar.list, classes: t.classes.list, makeups: t.makeups.list, pauses: t.pauses.list,
+    penugasan: t.penugasan.list, lembur: t.lembur.list, cuti: t.cuti.list, cutiBersama: t.cutiBersama.list,
+    holidays: t.holidays.list, projects: t.projects.list, milestones: t.milestones.list,
+    todayTruncated: Object.values(t).some((x) => x.truncated),
+  };
 }
 
 export interface AgendaSelection { today: boolean; upcoming: boolean }

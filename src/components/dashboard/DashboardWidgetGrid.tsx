@@ -180,7 +180,7 @@ export function DashboardWidgetGrid({
             <MetricCard compact label="Task Terlambat" value={String(projectData.overdueTasks)} hint="Pribadi · melewati deadline" icon={AlertTriangle} tone="red" />
             <MetricCard compact label="Task Saya" value={String(projectData.myOpenTasks)} hint="Pribadi · belum selesai" href="/projects" icon={ClipboardList} tone="blue" />
             {can("calendar:view") && (
-              <MetricCard compact label="Agenda Hari Ini" value={String(projectData.eventsToday)} hint="Sesuai akses kalender Anda" href="/kalender" icon={CalendarDays} tone="emerald" />
+              <MetricCard compact label="Agenda Hari Ini" value={projectData.agenda.todayCountExact ? String(projectData.eventsToday) : `${projectData.eventsToday}+`} hint={projectData.agenda.todayCountExact ? "Sesuai akses kalender Anda" : "Minimal; buka kalender untuk daftar lengkap"} href="/kalender" icon={CalendarDays} tone="emerald" />
             )}
             {can("announcement:view") && (
               <MetricCard compact label="Pengumuman Baru" value={String(projectData.unreadAnnouncements)} hint="Belum dibaca / butuh konfirmasi" href="/pengumuman" icon={Bell} tone="amber" />

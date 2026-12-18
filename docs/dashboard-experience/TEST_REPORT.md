@@ -275,3 +275,23 @@ Project-centric kini maksimal 3 statement (sebelumnya 6 termasuk 3 query agenda)
 
 **Belum diuji / tidak diklaim.** Eksekusi SQL pada PostgreSQL nyata (predikat hanya diperiksa pada teks SQL; filter baris mengandalkan mock plus lapis penyaringan kedua di aplikasi); perilaku `unstable_cache`/`updateTag` runtime Next (disimulasikan dengan mock berbasis tag); transisi tab dan simpan-reload preferensi di browser; perangkat fisik dan PWA; performa pada data produksi. Guard invalidasi bersifat statis (memeriksa isi file), bukan uji integrasi.
 
+## Remediasi review CP-04B (CP04B-REV-01 s/d REV-03)
+
+Basis `ab1ad62f1ead1172e7170fc13a42158dd3eca8c3`; lingkungan sama dengan CP-04B (Linux, Node v22.23.5, Vitest 4.1.6, DATABASE_URL loopback invalid, tanpa koneksi Neon/Vercel).
+
+- **REV-01 Invalidasi.** Helper `src/server/lib/dashboard-cache-invalidation.ts`: Server Action memakai `updateTag`; Route Handler memakai `revalidateTag(tag, { expire: 0 })` karena `updateTag` hanya valid di Server Action. Ditambahkan di `saldoCuti.ts` (`createCutiBersama`, `deleteCutiBersama`, `importKalenderLibur`, dan `toggleMemotongSaldo` sebagai langkah konservatif), webhook `/api/integrations/semnas/webhook` (di `finally`, kecuali aksi `ignored`), serta `syncSingleProjectFromSemnas` dan `syncAllEventsFromSemnas` (di `finally`, agar penulisan sebagian tetap membersihkan cache). `semnas-sync.ts` sengaja tidak memanggil invalidasi sendiri karena konteks pemanggil berbeda. Uji runtime memanggil handler/action sungguhan: `dashboard-cp04b-invalidation-runtime.test.ts` (8 tes; `updateTag` pada mock melempar error di luar Server Action seperti Next 16) dan penambahan di `phase4-reminder-shared-holiday.test.ts` untuk cuti bersama dan libur nasional. Sebagai verifikasi tes itu bermakna, route lama dikembalikan sementara dan tiga tes gagal, lalu dipulihkan. `importKalenderLibur` dan `toggleMemotongSaldo` belum punya uji runtime; hanya hook-nya yang ditambahkan.
+- **REV-02 Event Mendatang.** `upcoming` kini hanya item yang beririsan dengan besok s/d hari ke-7 (termasuk multi-hari yang sedang berlangsung); item yang hanya hari ini tidak masuk dan tidak dapat menghabiskan slot. Label widget: "Besok", tanggal, atau "Berlangsung hingga …". Kunci cache dinaikkan ke `agenda-cp04b-v2`. Batas: karena tiap sumber dibatasi 40 baris berurutan menurut tanggal mulai, satu sumber dengan 40 baris atau lebih pada hari ini dapat menggeser baris hari-hari berikutnya dari sumber itu keluar dari jendela baca.
+- **REV-03 Hitungan.** Tiap query mengambil `cap + 1` (41) baris urut tanggal mulai. Bila sebuah sumber penuh dan baris ke-40 masih mulai pada atau sebelum hari ini, hitungan hari ini ditandai tidak pasti (`todayCountExact: false`); bila baris ke-40 sudah mulai setelah hari ini, hitungan pasti. UI menampilkan "N+" pada kartu dan "Lebih dari N agenda hari ini" pada widget. Payload tetap dibatasi (8 item hari ini, 10 upcoming, maks 40 baris per sumber).
+
+| Pengujian | Hasil |
+|---|---|
+| Terfokus (7 file: tiga file CP-04B, DV-01, grid DV-03, fetch plan DV-04, shared holiday) | 87/87 lulus, exit 0 |
+| Full Vitest, loopback | 852 lulus, 29 skip, 9 gagal (file dan jumlah sama dengan baseline: `cuti-files` 2, `phase2-clock-effective-rbac` 1, `phase2-review-fixes` 6); exit 1 |
+| ESLint seluruh file TS/TSX diubah/baru | exit 0 |
+| Typecheck | 9 TS2345 `leave-workdays.test.ts`, tanpa diagnostik baru |
+| `npm run build` | exit 0 |
+| `git diff --check` | exit 0 |
+| Bundle awal `/dashboard` (metode CP-04A) | 17 chunk, 667.412 bytes, 0 chunk memuat `recharts` (CP-04A: 666.513; +899 bytes, +0,13%) |
+
+Uji baru REV-02/03 mencakup batas WIB (00:00 besok, 23:59:59 H+7, 00:00 H+8), multi-hari, 15 item hari ini dengan 3 item mendatang, 60 baris dalam satu sumber, 40 vs 41 baris, 45 cuti multi-hari milik approver, 50 baris hari-hari berikutnya, serta render widget untuk "N+" dan label "Berlangsung". Tidak diuji: SQL pada database nyata, runtime `updateTag`/`revalidateTag` Next sungguhan, browser, dan PWA.
+

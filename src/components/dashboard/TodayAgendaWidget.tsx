@@ -47,7 +47,11 @@ export function TodayAgendaWidget({ agenda }: { agenda: DashboardAgenda }) {
           </li>
         ))}
       </ul>
-      {hidden > 0 ? (
+      {!agenda.todayCountExact ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Lebih dari {agenda.todayCount} agenda hari ini; buka kalender untuk daftar lengkap.
+        </p>
+      ) : hidden > 0 ? (
         <p className="mt-2 text-xs text-muted-foreground">+{hidden} agenda lain di kalender.</p>
       ) : null}
     </section>

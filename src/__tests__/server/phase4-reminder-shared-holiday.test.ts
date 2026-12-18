@@ -51,6 +51,7 @@ import {
   createCutiBersama,
   deleteCutiBersama,
 } from "@/server/actions/saldoCuti";
+import { updateTag } from "next/cache";
 import { cutiBersama } from "@/server/db/schema";
 
 describe("F4.1-REV-04 — shared holiday mutations mark reminder scope in-transaction", () => {
@@ -76,6 +77,7 @@ describe("F4.1-REV-04 — shared holiday mutations mark reminder scope in-transa
     });
 
     expect(res.ok).toBe(true);
+    expect(updateTag).toHaveBeenCalledWith("dashboard-agenda"); // CP04B-REV-01
     expect(markMock).toHaveBeenCalledTimes(1);
     expect(markMock.mock.calls[0]![0]).toBe(tx);
     expect(markMock.mock.calls[0]![1]).toMatchObject({
@@ -99,6 +101,7 @@ describe("F4.1-REV-04 — shared holiday mutations mark reminder scope in-transa
     const res = await deleteGlobalHoliday("h1");
 
     expect(res.ok).toBe(true);
+    expect(updateTag).toHaveBeenCalledWith("dashboard-agenda"); // CP04B-REV-01
     expect(markMock).toHaveBeenCalledTimes(1);
     expect(markMock.mock.calls[0]![1]).toMatchObject({
       workDates: ["2026-12-25"],
@@ -141,6 +144,7 @@ describe("F4.1-REV-04 — shared holiday mutations mark reminder scope in-transa
     });
 
     expect(res.ok).toBe(true);
+    expect(updateTag).toHaveBeenCalledWith("dashboard-agenda"); // CP04B-REV-01
     expect(markMock).toHaveBeenCalledTimes(1);
     expect(markMock.mock.calls[0]![0]).toBe(tx);
     expect(markMock.mock.calls[0]![1]).toMatchObject({
@@ -174,6 +178,7 @@ describe("F4.1-REV-04 — shared holiday mutations mark reminder scope in-transa
     const res = await deleteCutiBersama(77);
 
     expect(res.ok).toBe(true);
+    expect(updateTag).toHaveBeenCalledWith("dashboard-agenda"); // CP04B-REV-01
     expect(markMock).toHaveBeenCalledTimes(1);
     expect(markMock.mock.calls[0]![1]).toMatchObject({
       workDates: ["2026-12-24"],

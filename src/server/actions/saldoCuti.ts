@@ -3,7 +3,8 @@
 import { eq, and, sql, gte, lte, inArray } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { db } from "@/server/db";
 import {
   saldoCutiTahunan,
@@ -807,6 +808,7 @@ export async function createCutiBersama(input: unknown) {
     revalidatePath("/cuti");
     revalidatePath("/absensi");
     revalidatePath("/absensi/kelola");
+    updateTag(DASHBOARD_TAGS.agenda);
   }
   return txResult;
 }
@@ -880,6 +882,7 @@ export async function deleteCutiBersama(id: number) {
     revalidatePath("/cuti");
     revalidatePath("/absensi");
     revalidatePath("/absensi/kelola");
+    updateTag(DASHBOARD_TAGS.agenda);
   }
   return txResult;
 }
@@ -993,6 +996,7 @@ export async function toggleMemotongSaldo(input: unknown) {
     revalidatePath("/cuti");
     revalidatePath("/absensi");
     revalidatePath("/absensi/kelola");
+    updateTag(DASHBOARD_TAGS.agenda);
   }
   return txResult;
 }
@@ -1269,6 +1273,7 @@ export async function importKalenderLibur(input: unknown) {
     revalidatePath("/absensi");
     revalidatePath("/absensi/kelola");
     revalidatePath("/jadwal-otomatis/master-data");
+    updateTag(DASHBOARD_TAGS.agenda);
   }
 
   return txResult;

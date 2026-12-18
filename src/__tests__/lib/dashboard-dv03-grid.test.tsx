@@ -33,7 +33,7 @@ const project: ProjectCentricData = {
   taskStats: { todo: 0, inProgress: 0, done: 0, overdue: 0 },
   myTasks: [],
   upcomingEvents: [],
-  agenda: { today: [], upcoming: [], todayCount: 0 },
+  agenda: { today: [], upcoming: [], todayCount: 0, todayCountExact: true },
 };
 
 let container: HTMLDivElement;
@@ -156,5 +156,40 @@ describe("DashboardCustomizeDrawer", () => {
         .find((w) => w.key === "clock_in_out")!.visible;
     expect(clock(true)).toBe(true);
     expect(clock(false)).toBe(false);
+  });
+
+  it("CP04B-REV-03: hitungan agenda yang terpotong tampil sebagai batas bawah, bukan angka pasti", () => {
+    const item = (i: number) => ({ id: `calendar_event:${i}`, source: "calendar_event" as const, title: `Event ${i}`, startDate: "2026-12-18", endDate: "2026-12-18", startTime: "09:00", endTime: null, allDay: false, href: null });
+    const today = Array.from({ length: 8 }, (_, i) => item(i));
+    grid(
+      ["quick_stats", "today_agenda"].map((widgetKey, sortOrder) => ({ widgetKey, sortOrder, visible: true })),
+      { ...project, eventsToday: 40, agenda: { today, upcoming: [], todayCount: 40, todayCountExact: false } },
+    );
+    expect(container.textContent).toContain("40+");
+    expect(container.textContent).toContain("Lebih dari 40 agenda hari ini");
+    expect(container.textContent).not.toContain("+32 agenda lain");
+  });
+
+  it("CP04B-REV-03: hitungan pasti menampilkan sisa agenda tanpa tanda plus pada kartu", () => {
+    const item = (i: number) => ({ id: `calendar_event:${i}`, source: "calendar_event" as const, title: `Event ${i}`, startDate: "2026-12-18", endDate: "2026-12-18", startTime: null, endTime: null, allDay: true, href: null });
+    grid(
+      ["quick_stats", "today_agenda"].map((widgetKey, sortOrder) => ({ widgetKey, sortOrder, visible: true })),
+      { ...project, eventsToday: 12, agenda: { today: Array.from({ length: 8 }, (_, i) => item(i)), upcoming: [], todayCount: 12, todayCountExact: true } },
+    );
+    expect(container.textContent).toContain("+4 agenda lain");
+    expect(container.textContent).not.toContain("12+");
+  });
+
+  it("CP04B-REV-02: Event Mendatang menampilkan item besok dan multi-hari yang masih berlangsung", () => {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+    const plus = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const mk = (id: string, startDate: string, endDate: string) => ({ id, source: "cuti" as const, title: id, startDate, endDate, startTime: null, endTime: null, allDay: true, href: null });
+    grid(
+      [{ widgetKey: "upcoming_events", sortOrder: 0, visible: true }],
+      { ...project, agenda: { today: [], todayCount: 0, todayCountExact: true, upcoming: [mk("Sedang berjalan", plus(-2), plus(3)), mk("Besok", plus(1), plus(1))] } },
+    );
+    expect(container.textContent).toContain("Sedang berjalan");
+    expect(container.textContent).toContain("Berlangsung hingga");
+    expect(container.textContent).toContain("Besok");
   });
 });

@@ -336,7 +336,9 @@ describe("DV-01 / PO-01 — Effective Attendance Summary & Independent RBAC Scop
     });
     const allowed = await getProjectCentricData();
     expect(allowed).toMatchObject({ eventsToday: 1, overdueTasks: 2, myOpenTasks: 4, taskStats: { todo: 3, inProgress: 1, done: 5, overdue: 2 } });
-    expect(allowed.upcomingEvents).toHaveLength(1);
+    // Agenda hari ini tidak lagi mengisi Event Mendatang (CP04B-REV-02).
+    expect(allowed.agenda.today).toHaveLength(1);
+    expect(allowed.upcomingEvents).toHaveLength(0);
     // CP-04B: 3 statement project-centric + 5 statement agenda (calendar, cuti bersama, libur, project, milestone).
     expect(dbSelectMock).toHaveBeenCalledTimes(8);
 
@@ -345,7 +347,7 @@ describe("DV-01 / PO-01 — Effective Attendance Summary & Independent RBAC Scop
     const denied = await getProjectCentricData();
     expect(denied.eventsToday).toBe(0);
     expect(denied.upcomingEvents).toEqual([]);
-    expect(denied.agenda).toEqual({ today: [], upcoming: [], todayCount: 0 });
+    expect(denied.agenda).toEqual({ today: [], upcoming: [], todayCount: 0, todayCountExact: true });
     // Data project tidak bergantung pada calendar:view sehingga dibaca dari cache; agenda tidak diquery sama sekali.
     expect(dbSelectMock).not.toHaveBeenCalled();
 

@@ -2,7 +2,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { getTableName } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-type Stmt = { table: string; joins: string[]; sql: string; params: unknown[] };
+type Stmt = { table: string; joins: string[]; sql: string; params: unknown[]; limit?: number };
 const h = vi.hoisted(() => ({
   statements: [] as Stmt[],
   rows: {} as Record<string, unknown[]>,
@@ -48,7 +48,7 @@ vi.mock("@/server/db", async () => {
           stmt.sql = q.sql; stmt.params = q.params; return chain;
         };
         chain.orderBy = () => chain;
-        chain.limit = () => { h.statements.push(stmt); return Promise.resolve(h.rows[stmt.table] ?? []); };
+        chain.limit = (n: number) => { stmt.limit = n; h.statements.push(stmt); return Promise.resolve((h.rows[stmt.table] ?? []).slice(0, n)); };
         return chain;
       },
     },
@@ -295,8 +295,107 @@ describe("CP-04B — scope RBAC server-side independen per modul", () => {
     }
   });
 
-  it("setiap statement dibatasi limit per sumber", () => {
+  it("setiap statement dibatasi limit per sumber (cap + 1 untuk mendeteksi pemotongan)", async () => {
     expect(AGENDA_ROWS_PER_SOURCE).toBe(40);
+    await fetchAgendaRows({ userId: "me", scopes: scopesFor([], true), window: buildAgendaWindow(TODAY, true) });
+    expect(h.statements.map((s) => s.limit)).toEqual(Array(11).fill(AGENDA_ROWS_PER_SOURCE + 1));
+  });
+});
+
+describe("CP04B-REV-02 — Event Mendatang = besok s/d hari ke-7", () => {
+  const cb = (id: number, tanggal: string) => ({ id, tanggal, keterangan: `CB ${id}` });
+  const tomorrow = "2026-12-19";
+
+  it("agenda hari ini tidak menghabiskan slot; item besok..H+7 tampil", () => {
+    const todayRows = Array.from({ length: 15 }, (_, i) => cb(i + 1, TODAY));
+    // Sepuluh slot upcoming harus terisi item besok.. meski ada 15 item hari ini.
+    const later = [cb(101, tomorrow), cb(102, "2026-12-22"), cb(103, "2026-12-25")];
+    const out = run(rows({ cutiBersama: [...todayRows, ...later] }));
+    expect(out.upcoming.map((i) => i.id)).toEqual(["cuti_bersama:101", "cuti_bersama:102", "cuti_bersama:103"]);
+    expect(out.todayCount).toBe(15);
+  });
+
+  it("item multi-hari yang mulai hari ini/sebelumnya dan masih beririsan dengan besok ikut; yang berakhir hari ini tidak", () => {
+    const out = run(rows({
+      cuti: [
+        { id: "ongoing", userId: "me", namaLengkap: "S", jenisCuti: "tahunan", tanggalMulai: "2026-12-16", tanggalSelesai: "2026-12-19" },
+        { id: "today-start", userId: "me", namaLengkap: "S", jenisCuti: "tahunan", tanggalMulai: TODAY, tanggalSelesai: "2026-12-21" },
+        { id: "ends-today", userId: "me", namaLengkap: "S", jenisCuti: "tahunan", tanggalMulai: "2026-12-16", tanggalSelesai: TODAY },
+        { id: "last-day", userId: "me", namaLengkap: "S", jenisCuti: "tahunan", tanggalMulai: "2026-12-25", tanggalSelesai: "2026-12-30" },
+        { id: "after", userId: "me", namaLengkap: "S", jenisCuti: "tahunan", tanggalMulai: "2026-12-26", tanggalSelesai: "2026-12-27" },
+      ],
+    }));
+    expect(out.upcoming.map((i) => i.id)).toEqual(["cuti:ongoing", "cuti:today-start", "cuti:last-day"]);
+    expect(out.today.map((i) => i.id)).toEqual(expect.arrayContaining(["cuti:ends-today"]));
+  });
+
+  it("batas rentang WIB: 00:00 WIB besok masuk, 23:59:59 WIB H+7 masuk, 00:00 WIB H+8 tidak", () => {
+    const base = { entitasType: null, entitasId: null, eventType: "other", allDay: false, endDate: null };
+    const out = run(rows({ calendar: [
+      { ...base, id: "a", title: "A", startDate: new Date("2026-12-18T17:00:00Z") },
+      { ...base, id: "b", title: "B", startDate: new Date("2026-12-25T16:59:59Z") },
+      { ...base, id: "c", title: "C", startDate: new Date("2026-12-25T17:00:00Z") },
+      { ...base, id: "d", title: "D", startDate: new Date("2026-12-18T16:59:59Z") },
+    ] }));
+    expect(out.upcoming.map((i) => i.id)).toEqual(["calendar_event:a", "calendar_event:b"]);
+  });
+
+  it("jendela hari ini saja tidak menghasilkan upcoming", () => {
+    expect(run(rows({ cutiBersama: [cb(1, tomorrow)] }), { upcoming: false }).upcoming).toEqual([]);
+  });
+});
+
+describe("CP04B-REV-03 — akurasi hitungan hari ini di atas batas baris", () => {
+  const read = (caps: Capability[], su = false) =>
+    readDashboardAgenda({ userId: "me", todayIso: TODAY, access: access(caps, su), selection: { today: true, upcoming: true } });
+  const calRow = (i: number, day: string) => ({
+    id: `e${i}`, title: `Event ${i}`, eventType: "other", entitasType: null, entitasId: null,
+    startDate: new Date(`${day}T03:00:00Z`), endDate: null, allDay: false,
+  });
+
+  it("lebih dari 40 baris hari ini dalam satu sumber: hitungan dibatasi dan ditandai tidak pasti", async () => {
+    h.rows.calendar_events = Array.from({ length: 60 }, (_, i) => calRow(i, "2026-12-18"));
+    const out = await read(["calendar:view"]);
+    expect(h.statements.find((s) => s.table === "calendar_events")!.limit).toBe(AGENDA_ROWS_PER_SOURCE + 1);
+    expect(out.todayCount).toBe(AGENDA_ROWS_PER_SOURCE);
+    expect(out.todayCountExact).toBe(false);
+    expect(out.today).toHaveLength(8); // payload tetap kecil
+  });
+
+  it("lebih dari 40 baris hanya karena hari-hari berikutnya: hitungan hari ini tetap pasti", async () => {
+    h.rows.calendar_events = [
+      ...Array.from({ length: 5 }, (_, i) => calRow(i, "2026-12-18")),
+      ...Array.from({ length: 50 }, (_, i) => calRow(100 + i, "2026-12-20")),
+    ];
+    const out = await read(["calendar:view"]);
+    expect(out.todayCount).toBe(5);
+    expect(out.todayCountExact).toBe(true);
+  });
+
+  it("tepat 40 baris tidak dianggap terpotong; 41 baris hari ini dianggap terpotong", async () => {
+    h.rows.calendar_events = Array.from({ length: 40 }, (_, i) => calRow(i, "2026-12-18"));
+    expect((await read(["calendar:view"])).todayCountExact).toBe(true);
+    h.cache.clear(); h.tagIndex.clear();
+    h.rows.calendar_events = Array.from({ length: 41 }, (_, i) => calRow(i, "2026-12-18"));
+    const out = await read(["calendar:view"]);
+    expect(out.todayCountExact).toBe(false);
+    expect(out.todayCount).toBe(40);
+  });
+
+  it("sumber lain (cuti approver, 45 baris multi-hari yang sedang berjalan) juga menandai tidak pasti", async () => {
+    h.rows.pengajuan_cuti = Array.from({ length: 45 }, (_, i) => ({
+      id: `c${i}`, userId: `u${i}`, namaLengkap: `Pegawai ${i}`, jenisCuti: "tahunan", tanggalMulai: "2026-12-15", tanggalSelesai: "2026-12-19",
+    }));
+    const out = await read(["calendar:view", "cuti:approve"]);
+    expect(out.todayCountExact).toBe(false);
+    expect(out.todayCount).toBe(AGENDA_ROWS_PER_SOURCE);
+    expect(out.today.length).toBeLessThanOrEqual(8);
+  });
+
+  it("tanpa pemotongan, hitungan pasti", async () => {
+    h.rows.calendar_events = Array.from({ length: 3 }, (_, i) => calRow(i, "2026-12-18"));
+    const out = await read(["calendar:view"]);
+    expect(out).toMatchObject({ todayCount: 3, todayCountExact: true });
   });
 });
 
@@ -328,7 +427,7 @@ describe("CP-04B — cache scoped, grant/revoke, dan keanggotaan project", () =>
     expect(JSON.stringify(revokedEntry)).not.toContain("Budi");
 
     const entryRevoked = await read("hr", ["cuti:approve"]);
-    expect(entryRevoked).toEqual({ today: [], upcoming: [], todayCount: 0 });
+    expect(entryRevoked).toEqual({ today: [], upcoming: [], todayCount: 0, todayCountExact: true });
   });
 
   it("isolasi antar user: user kedua tidak membaca entri cache user pertama", async () => {

@@ -176,3 +176,9 @@ Detail lengkap baseline vs `CP-01` tercatat di [TEST_REPORT.md](./TEST_REPORT.md
 - **Risiko terbuka**: (1) SQL belum dijalankan pada database nyata; (2) invalidasi runtime Next belum diuji integrasi, TTL 120 detik menjadi batas ketidakbaruan terburuk bila ada penulis di luar daftar (mis. skrip atau job di luar server action); (3) perilaku privasi lebih ketat daripada feed kalender bulanan dan perlu konfirmasi PO bila ada ekspektasi lama; (4) approver cuti berbasis step (bukan capability `cuti:approve`) tidak melihat cuti orang lain di agenda; (5) agenda hanya dirender untuk dashboard project-centric, tidak untuk Super Admin; (6) browser smoke tab transition dan PWA belum dijalankan.
 - **Jangan dibuka sebelum review**: DV-05.
 
+### Remediasi review CP-04B
+
+- Helper baru `src/server/lib/dashboard-cache-invalidation.ts`: gunakan `invalidateAgendaAndProjectsFromAction` di Server Action dan `invalidateAgendaAndProjectsFromRoute` di Route Handler. Jangan memanggil `updateTag` di Route Handler.
+- `DashboardAgenda` kini memuat `todayCountExact`; `upcoming` tidak lagi memuat item yang hanya hari ini. Kunci cache `agenda-cp04b-v2`.
+- Risiko tersisa: satu sumber dengan 40 baris atau lebih pada hari ini dapat menggeser baris hari-hari berikutnya dari sumber yang sama keluar dari jendela baca; SQL belum dijalankan pada database nyata; uji runtime `importKalenderLibur` belum ada; browser dan PWA belum diuji.
+

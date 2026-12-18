@@ -34,7 +34,7 @@ import {
 } from "drizzle-orm";
 import type { Capability } from "@/lib/rbac/capabilities";
 import type { RoleDashboardSelection, ProjectDashboardSelection } from "@/lib/dashboard-fetch-plan";
-import { getTodayIsoInJakarta, parseIsoDateTimeInJakarta } from "@/lib/utils";
+import { addDaysToIsoDate, getTodayIsoInJakarta, parseIsoDateTimeInJakarta } from "@/lib/utils";
 import { readDashboardAgenda, type DashboardAgenda } from "@/server/lib/dashboard-agenda";
 import {
   buildKepegawaianScopeSignature,
@@ -1345,7 +1345,7 @@ export async function getProjectCentricData(selection?: ProjectDashboardSelectio
     upcomingEvents: agenda.upcoming.map((item) => ({
       id: item.id,
       title: item.title,
-      startDate: parseIsoDateTimeInJakarta(item.startDate < todayIso ? todayIso : item.startDate, item.startTime ?? "00:00").toISOString(),
+      startDate: parseIsoDateTimeInJakarta(item.startDate <= todayIso ? addDaysToIsoDate(todayIso, 1) : item.startDate, item.startTime ?? "00:00").toISOString(),
       type: item.source === "project" || item.source === "project_milestone" ? "project" : "calendar",
     })),
   };

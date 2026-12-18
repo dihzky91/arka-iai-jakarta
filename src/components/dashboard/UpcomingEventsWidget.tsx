@@ -39,7 +39,7 @@ export function UpcomingEventsWidget({ agenda }: UpcomingEventsWidgetProps) {
   return (
     <DashboardActivityList
       title="Event Mendatang"
-      description="Agenda dalam 7 hari ke depan."
+      description="Besok hingga 7 hari ke depan, termasuk agenda yang masih berlangsung."
       detailHref="/kalender"
       detailLabel="Buka kalender"
       hasItems={events.length > 0}
@@ -90,10 +90,10 @@ export function UpcomingEventsWidget({ agenda }: UpcomingEventsWidgetProps) {
 }
 
 function formatEventDate(event: DashboardAgendaItem, todayIso: string): string {
-  const first = event.startDate < todayIso ? todayIso : event.startDate;
-  const base = first === todayIso ? "Hari ini" : first === addDaysToIsoDate(todayIso, 1) ? "Besok" : formatShort(first);
-  const range = event.endDate > event.startDate ? ` – ${formatShort(event.endDate)}` : "";
   const time = !event.allDay && event.startTime ? ` · ${event.startTime}` : "";
+  if (event.startDate <= todayIso) return `Berlangsung hingga ${formatShort(event.endDate)}`;
+  const base = event.startDate === addDaysToIsoDate(todayIso, 1) ? "Besok" : formatShort(event.startDate);
+  const range = event.endDate > event.startDate ? ` – ${formatShort(event.endDate)}` : "";
   return `${base}${range}${time}`;
 }
 
