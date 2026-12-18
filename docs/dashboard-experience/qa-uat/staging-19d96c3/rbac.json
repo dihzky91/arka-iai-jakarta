@@ -1,0 +1,132 @@
+{
+ "superadmin": {
+  "tabs": {
+   "ringkasan": "Ringkasan",
+   "persuratan": "Persuratan",
+   "kepegawaian": "Kepegawaian",
+   "sertifikat": "Sertifikat",
+   "keuangan": "Keuangan",
+   "ujian": "Ujian",
+   "analitik-persuratan": "Ringkasan",
+   "analitik": "Analitik Persuratan"
+  },
+  "routes": {
+   "/surat-masuk": "200 ; /surat-masuk ; Arsip Surat Masuk ; -",
+   "/surat-keluar": "200 ; /surat-keluar ; Arsip Surat Keluar ; -",
+   "/keuangan": "200 ; /keuangan ; Dashboard Keuangan ; -",
+   "/audit-log": "200 ; /audit-log ; Audit Log ; -",
+   "/pengaturan": "200 ; /pengaturan ; Pengaturan ; -",
+   "/pegawai": "200 ; /pegawai ; Data Pegawai ; -",
+   "/sertifikat": "200 ; /sertifikat/kegiatan ; Sertifikat & Kegiatan ; -",
+   "/jadwal-ujian": "200 ; /jadwal-ujian ; Jadwal Ujian ; -",
+   "/projects": "200 ; /projects ; Projects ; -",
+   "/kalender": "200 ; /kalender ; Kalender ; -",
+   "/absensi": "200 ; /absensi ; Absensi Karyawan ; -",
+   "/profil": "200 ; /profil ; Profil Saya ; -"
+  }
+ },
+ "staff": {
+  "tabs": {
+   "ringkasan": "Ringkasan",
+   "persuratan": "Ringkasan",
+   "kepegawaian": "Kepegawaian",
+   "sertifikat": "Ringkasan",
+   "keuangan": "Ringkasan",
+   "ujian": "Ringkasan",
+   "analitik-persuratan": "Ringkasan",
+   "analitik": "Ringkasan"
+  },
+  "routes": {
+   "/surat-masuk": "200 ; /surat-masuk ;  ; -",
+   "/surat-keluar": "200 ; /surat-keluar ;  ; -",
+   "/keuangan": "200 ; /keuangan ;  ; -",
+   "/audit-log": "200 ; /audit-log ;  ; DENIED",
+   "/pengaturan": "200 ; /pengaturan ; Pengaturan ; -",
+   "/pegawai": "200 ; /pegawai ;  ; -",
+   "/sertifikat": "200 ; /sertifikat/kegiatan ;  ; -",
+   "/jadwal-ujian": "200 ; /jadwal-ujian ;  ; -",
+   "/projects": "200 ; /projects ;  ; -",
+   "/kalender": "200 ; /kalender ; Kalender ; -",
+   "/absensi": "200 ; /absensi ; Absensi Karyawan ; -",
+   "/profil": "200 ; /profil ; Profil Saya ; -"
+  }
+ },
+ "approver": {
+  "tabs": {
+   "ringkasan": "Ringkasan",
+   "persuratan": "Ringkasan",
+   "kepegawaian": "Kepegawaian",
+   "sertifikat": "Ringkasan",
+   "keuangan": "Ringkasan",
+   "ujian": "Ringkasan",
+   "analitik-persuratan": "Ringkasan",
+   "analitik": "Ringkasan"
+  },
+  "routes": {
+   "/surat-masuk": "200 ; /surat-masuk ;  ; -",
+   "/surat-keluar": "200 ; /surat-keluar ;  ; -",
+   "/keuangan": "200 ; /keuangan ;  ; -",
+   "/audit-log": "200 ; /audit-log ;  ; DENIED",
+   "/pengaturan": "200 ; /pengaturan ; Pengaturan ; -",
+   "/pegawai": "200 ; /pegawai ;  ; -",
+   "/sertifikat": "200 ; /sertifikat/kegiatan ;  ; -",
+   "/jadwal-ujian": "200 ; /jadwal-ujian ;  ; -",
+   "/projects": "200 ; /projects ;  ; -",
+   "/kalender": "200 ; /kalender ; Kalender ; -",
+   "/absensi": "200 ; /absensi ; Absensi Karyawan ; -",
+   "/profil": "200 ; /profil ; Profil Saya ; -"
+  }
+ },
+ "finance": {
+  "tabs": {
+   "ringkasan": "Ringkasan",
+   "persuratan": "Ringkasan",
+   "kepegawaian": "Ringkasan",
+   "sertifikat": "Ringkasan",
+   "keuangan": "Keuangan",
+   "ujian": "Ringkasan",
+   "analitik-persuratan": "Ringkasan",
+   "analitik": "Ringkasan"
+  },
+  "routes": {
+   "/surat-masuk": "200 ; /surat-masuk ;  ; -",
+   "/surat-keluar": "200 ; /surat-keluar ;  ; -",
+   "/keuangan": "200 ; /keuangan ; Dashboard Keuangan ; -",
+   "/audit-log": "200 ; /audit-log ;  ; DENIED",
+   "/pengaturan": "200 ; /pengaturan ; Pengaturan ; -",
+   "/pegawai": "200 ; /pegawai ;  ; -",
+   "/sertifikat": "200 ; /sertifikat/kegiatan ;  ; -",
+   "/jadwal-ujian": "200 ; /jadwal-ujian ;  ; -",
+   "/projects": "200 ; /projects ;  ; -",
+   "/kalender": "200 ; /kalender ; Kalender ; -",
+   "/absensi": "200 ; /absensi ; Absensi Karyawan ; -",
+   "/profil": "200 ; /profil ; Profil Saya ; -"
+  }
+ },
+ "correspondence": {
+  "tabs": {
+   "ringkasan": "Ringkasan",
+   "persuratan": "Persuratan",
+   "kepegawaian": "Ringkasan",
+   "sertifikat": "Ringkasan",
+   "keuangan": "Ringkasan",
+   "ujian": "Ringkasan",
+   "analitik-persuratan": "Ringkasan",
+   "analitik": "Ringkasan"
+  },
+  "routes": {
+   "/surat-masuk": "200 ; /surat-masuk ; Arsip Surat Masuk ; -",
+   "/surat-keluar": "200 ; /surat-keluar ; Arsip Surat Keluar ; -",
+   "/keuangan": "200 ; /keuangan ;  ; -",
+   "/audit-log": "200 ; /audit-log ;  ; DENIED",
+   "/pengaturan": "200 ; /pengaturan ; Pengaturan ; -",
+   "/pegawai": "200 ; /pegawai ;  ; -",
+   "/sertifikat": "200 ; /sertifikat/kegiatan ;  ; -",
+   "/jadwal-ujian": "200 ; /jadwal-ujian ;  ; -",
+   "/projects": "200 ; /projects ;  ; -",
+   "/kalender": "200 ; /kalender ; Kalender ; -",
+   "/absensi": "200 ; /absensi ; Absensi Karyawan ; -",
+   "/profil": "200 ; /profil ; Profil Saya ; -"
+  }
+ }
+}
