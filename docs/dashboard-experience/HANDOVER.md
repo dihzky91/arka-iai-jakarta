@@ -182,3 +182,7 @@ Detail lengkap baseline vs `CP-01` tercatat di [TEST_REPORT.md](./TEST_REPORT.md
 - `DashboardAgenda` kini memuat `todayCountExact`; `upcoming` tidak lagi memuat item yang hanya hari ini. Kunci cache `agenda-cp04b-v2`.
 - Risiko tersisa: satu sumber dengan 40 baris atau lebih pada hari ini dapat menggeser baris hari-hari berikutnya dari sumber yang sama keluar dari jendela baca; SQL belum dijalankan pada database nyata; uji runtime `importKalenderLibur` belum ada; browser dan PWA belum diuji.
 
+### Residual CP04B-REV-02
+
+`fetchAgendaRows` menjalankan satu query lanjutan (mulai besok s/d H+7, `LIMIT 40`) hanya untuk sumber yang penuh oleh baris hari ini dan hanya bila Event Mendatang tampil. Statement agenda: 11 pada volume normal, maksimum 22. Perubahan builder query wajib menjaga dua mode (`window` dan `future`) dengan predikat RBAC yang sama. Kunci cache `agenda-cp04b-v3`.
+

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Stmt = { table: string; joins: string[]; sql: string; params: unknown[]; limit?: number };
 const h = vi.hoisted(() => ({
   statements: [] as Stmt[],
-  rows: {} as Record<string, unknown[]>,
+  rows: {} as Record<string, unknown[] | ((s: { params: unknown[]; limit?: number }) => unknown[])>,
   cache: new Map<string, unknown>(),
   tagIndex: new Map<string, Set<string>>(),
   cacheRuns: { n: 0 },
@@ -48,7 +48,7 @@ vi.mock("@/server/db", async () => {
           stmt.sql = q.sql; stmt.params = q.params; return chain;
         };
         chain.orderBy = () => chain;
-        chain.limit = (n: number) => { stmt.limit = n; h.statements.push(stmt); return Promise.resolve((h.rows[stmt.table] ?? []).slice(0, n)); };
+        chain.limit = (n: number) => { stmt.limit = n; h.statements.push(stmt); const src = h.rows[stmt.table]; const list = typeof src === "function" ? src(stmt) : (src ?? []); return Promise.resolve(list.slice(0, n)); };
         return chain;
       },
     },
@@ -494,5 +494,118 @@ describe("CP-04B — benchmark jumlah query agenda (dipisah dari project-centric
     await readDashboardAgenda({ userId: "bench", todayIso: TODAY, access: access(caps, su), selection });
     expect(h.statements).toHaveLength(expected);
     console.info(`[bench-agenda] ${_name}: ${h.statements.length} statement`);
+  });
+});
+
+describe("CP04B-REV-02 (residual) — kuota hari ini tidak menghabiskan agenda besok dari sumber yang sama", () => {
+  const TOMORROW_TS = "2026-12-18T17:00:00.000Z";
+  const calRow = (id: string, iso: string) => ({
+    id, title: id, eventType: "other", entitasType: null, entitasId: null,
+    startDate: new Date(iso), endDate: null, allDay: false,
+  });
+  /** Meniru DB: query "future" (parameter 00:00 WIB besok) hanya mengembalikan baris yang mulai >= besok. */
+  const dbLike = (all: ReturnType<typeof calRow>[]) => (stmt: { params: unknown[] }) => {
+    const future = stmt.params.some((p) => p instanceof Date && p.toISOString() === TOMORROW_TS);
+    return all.filter((r) => !future || r.startDate.toISOString() >= TOMORROW_TS).sort((a, b) => +a.startDate - +b.startDate);
+  };
+  const read = (caps: Capability[], selection = { today: true, upcoming: true }, su = false) =>
+    readDashboardAgenda({ userId: "me", todayIso: TODAY, access: access(caps, su), selection });
+  const tables = () => h.statements.map((s) => s.table);
+
+  it("reproduksi: 45 calendar events hari ini + 1 besok -> besok tetap muncul di upcoming", async () => {
+    const todayEvents = Array.from({ length: 45 }, (_, i) => calRow(`t${i}`, `2026-12-18T0${i % 9}:00:00Z`));
+    h.rows.calendar_events = dbLike([...todayEvents, calRow("besok", "2026-12-19T03:00:00Z")]);
+    const out = await read(["calendar:view"]);
+    expect(out.upcoming.map((i) => i.id)).toEqual(["calendar_event:besok"]);
+    expect(out.todayCountExact).toBe(false);
+    expect(out.todayCount).toBe(AGENDA_ROWS_PER_SOURCE);
+    expect(out.today.length).toBeLessThanOrEqual(8);
+  });
+
+  it("dampak statement: +1 hanya untuk sumber yang penuh; query lanjutan LIMIT 40, mulai besok, predikat RBAC/entitas tetap", async () => {
+    h.rows.calendar_events = dbLike(Array.from({ length: 45 }, (_, i) => calRow(`t${i}`, `2026-12-18T0${i % 9}:00:00Z`)).concat(calRow("besok", "2026-12-19T03:00:00Z")));
+    await read(["calendar:view"]);
+    expect(tables().sort()).toEqual(["calendar_events", "calendar_events", "cuti_bersama", "national_holidays"]); // 3 normal + 1 lanjutan
+    const [main, follow] = h.statements.filter((s) => s.table === "calendar_events");
+    expect(main!.limit).toBe(AGENDA_ROWS_PER_SOURCE + 1);
+    expect(follow!.limit).toBe(AGENDA_ROWS_PER_SOURCE);
+    expect(follow!.params).toContainEqual(new Date(TOMORROW_TS));
+    expect(follow!.sql).toContain("IS DISTINCT FROM 'project'");
+    expect(follow!.sql).toContain("IS DISTINCT FROM 'project_milestone'");
+    expect(follow!.sql).toContain('"calendar_events"."is_public" =');
+    expect(follow!.params).toContain("me");
+  });
+
+  it("tanpa pemotongan atau tanpa widget mendatang tidak ada query lanjutan", async () => {
+    h.rows.calendar_events = dbLike([calRow("a", "2026-12-18T03:00:00Z"), calRow("b", "2026-12-19T03:00:00Z")]);
+    await read(["calendar:view"]);
+    expect(tables().filter((t) => t === "calendar_events")).toHaveLength(1);
+
+    h.statements.length = 0; h.cache.clear(); h.tagIndex.clear();
+    h.rows.calendar_events = dbLike(Array.from({ length: 45 }, (_, i) => calRow(`t${i}`, "2026-12-18T03:00:00Z")));
+    await read(["calendar:view"], { today: true, upcoming: false });
+    expect(tables().filter((t) => t === "calendar_events")).toHaveLength(1); // today-only: hitungan "N+" saja
+
+    h.statements.length = 0; h.cache.clear(); h.tagIndex.clear();
+    // Penuh, tetapi baris ke-40 sudah mulai besok: hari ini lengkap, tidak perlu lanjutan.
+    h.rows.calendar_events = dbLike([
+      ...Array.from({ length: 5 }, (_, i) => calRow(`t${i}`, "2026-12-18T03:00:00Z")),
+      ...Array.from({ length: 50 }, (_, i) => calRow(`f${i}`, "2026-12-20T03:00:00Z")),
+    ]);
+    const out = await read(["calendar:view"]);
+    expect(tables().filter((t) => t === "calendar_events")).toHaveLength(1);
+    expect(out).toMatchObject({ todayCount: 5, todayCountExact: true });
+  });
+
+  it("query lanjutan mempertahankan scope: cuti non-approver tetap dibatasi user sendiri; sumber lain tidak ikut", async () => {
+    const own = (id: string, mulai: string, selesai: string) => ({ id, userId: "me", namaLengkap: "Saya", jenisCuti: "tahunan", tanggalMulai: mulai, tanggalSelesai: selesai });
+    const all = [
+      ...Array.from({ length: 45 }, (_, i) => own(`c${i}`, "2026-12-15", "2026-12-18")),
+      own("cuti-besok", "2026-12-19", "2026-12-19"),
+    ];
+    h.rows.pengajuan_cuti = (stmt) => {
+      const future = stmt.params.includes("2026-12-19");
+      return all.filter((r) => !future || r.tanggalMulai >= "2026-12-19");
+    };
+    const out = await read(["calendar:view", "cuti:view"]);
+    expect(out.upcoming.map((i) => i.id)).toEqual(["cuti:cuti-besok"]);
+    const cutiStmts = h.statements.filter((s) => s.table === "pengajuan_cuti");
+    expect(cutiStmts).toHaveLength(2);
+    for (const stmt of cutiStmts) {
+      expect(stmt.sql).toContain('"pengajuan_cuti"."user_id" =');
+      expect(stmt.params).toContain("me");
+      expect(stmt.params).toContain("disetujui");
+    }
+    expect(tables().filter((t) => t === "calendar_events")).toHaveLength(1);
+  });
+
+  it("cache: hasil dengan query lanjutan ikut tersimpan (pembacaan kedua = 0 query)", async () => {
+    h.rows.calendar_events = dbLike(Array.from({ length: 45 }, (_, i) => calRow(`t${i}`, "2026-12-18T03:00:00Z")).concat(calRow("besok", "2026-12-19T03:00:00Z")));
+    await read(["calendar:view"]);
+    const n = h.statements.length;
+    const again = await read(["calendar:view"]);
+    expect(h.statements.length).toBe(n);
+    expect(again.upcoming.map((i) => i.id)).toEqual(["calendar_event:besok"]);
+  });
+
+  it("batas terburuk: semua sumber penuh -> maksimal 22 statement", async () => {
+    const many = <T,>(make: (i: number) => T) => Array.from({ length: 60 }, (_, i) => make(i));
+    const dated = (extra: Record<string, unknown>) => (stmt: { params: unknown[] }) =>
+      many((i) => ({ id: `r${i}`, ...extra, __future: stmt.params.includes("2026-12-19") }));
+    h.rows.calendar_events = dbLike(many((i) => calRow(`c${i}`, "2026-12-18T03:00:00Z")));
+    for (const [table, shape] of Object.entries({
+      class_sessions: { namaKelas: "K", sessionNumber: 1, isExamDay: false, scheduledDate: TODAY, timeSlotStart: "08:00", timeSlotEnd: "09:00" },
+      makeup_sessions: { namaKelas: "K", isExamDay: false, scheduledDate: TODAY, timeSlotStart: "08:00", timeSlotEnd: "09:00" },
+      course_pauses: { kelasId: null, name: null, startDate: TODAY, endDate: TODAY },
+      pengajuan_penugasan: { userId: "me", picUserId: null, namaLengkap: "S", judulKegiatan: "J", tanggal: TODAY, jamMulai: "08:00", jamSelesai: "09:00" },
+      pengajuan_lembur: { userId: "me", namaLengkap: "S", tanggal: TODAY, jamMulai: "18:00", jamSelesai: "19:00" },
+      pengajuan_cuti: { userId: "me", namaLengkap: "S", jenisCuti: "tahunan", tanggalMulai: TODAY, tanggalSelesai: TODAY },
+      cuti_bersama: { tanggal: TODAY, keterangan: "CB" },
+      national_holidays: { date: TODAY, name: "H" },
+      projects: { title: "P", startDate: TODAY, endDate: TODAY, waktuMulai: null, waktuSelesai: null },
+      project_milestones: { projectId: "p", title: "M", targetDate: TODAY },
+    })) h.rows[table] = dated(shape);
+    await read([], { today: true, upcoming: true }, true);
+    expect(h.statements.length).toBe(22);
   });
 });

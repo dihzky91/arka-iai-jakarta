@@ -49,3 +49,6 @@ Review `ab1ad62f1ead1172e7170fc13a42158dd3eca8c3` (63/63 tes terfokus PASS) mene
 - **CP04B-REV-01.** Invalidasi ditambahkan pada `saldoCuti.ts`, webhook Semnas (`revalidateTag(..., { expire: 0 })`), dan sinkronisasi manual Semnas (`updateTag`), dengan uji runtime. Belum ada uji runtime untuk `importKalenderLibur` dan `toggleMemotongSaldo`.
 - **CP04B-REV-02.** Event Mendatang = besok s/d H+7 termasuk multi-hari yang masih berjalan; agenda hari ini tidak mengisi slot.
 - **CP04B-REV-03.** Query mengambil 41 baris per sumber; hitungan hari ini ditandai tidak pasti ("N+") bila terpotong.
+
+**Re-review CP-04B (`36f1973`).** REV-01 dan REV-03 diterima; REV-02 residual (kuota hari ini menghabiskan agenda besok dari sumber yang sama) diremediasi dengan query lanjutan terbatas per sumber yang penuh. Lihat [laporan](./TEST_REPORT.md#remediasi-residual-cp04b-rev-02). Menunggu final review.
+

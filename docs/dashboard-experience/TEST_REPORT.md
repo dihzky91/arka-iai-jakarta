@@ -295,3 +295,42 @@ Basis `ab1ad62f1ead1172e7170fc13a42158dd3eca8c3`; lingkungan sama dengan CP-04B 
 
 Uji baru REV-02/03 mencakup batas WIB (00:00 besok, 23:59:59 H+7, 00:00 H+8), multi-hari, 15 item hari ini dengan 3 item mendatang, 60 baris dalam satu sumber, 40 vs 41 baris, 45 cuti multi-hari milik approver, 50 baris hari-hari berikutnya, serta render widget untuk "N+" dan label "Berlangsung". Tidak diuji: SQL pada database nyata, runtime `updateTag`/`revalidateTag` Next sungguhan, browser, dan PWA.
 
+## Remediasi residual CP04B-REV-02
+
+Basis `36f1973c67a26a8121c03959bef6243a67dd8acb`; lingkungan sama (Linux, Node v22.23.5, Vitest 4.1.6, DATABASE_URL loopback invalid, tanpa koneksi Neon/Vercel).
+
+**Penyebab.** `LIMIT` per sumber diterapkan pada jendela penuh yang diurut menurut tanggal mulai, sehingga 45 calendar events hari ini menghabiskan kuota dan satu event besok dari sumber yang sama tidak terbaca (reproduksi ChatGPT dikonfirmasi lewat tes).
+
+**Perbaikan.** Kuota hari ini dan mendatang dipisah tanpa menggandakan query:
+1. Query utama per sumber tetap satu statement (jendela penuh, `LIMIT 41`).
+2. Hanya bila sebuah sumber penuh dan baris ke-40 masih mulai pada atau sebelum hari ini, dijalankan satu query lanjutan untuk sumber itu: agenda yang mulai besok s/d H+7, `LIMIT 40`. Predikat RBAC, filter entitas project, dan filter status/membership identik dengan query utama.
+3. Query lanjutan tidak dijalankan bila widget Event Mendatang tidak tampil (jendela 1 hari), bila sumber tidak penuh, atau bila baris ke-40 sudah mulai besok (hari ini sudah lengkap).
+4. Hasil lanjutan digabung sebelum dedup dan disimpan dalam entri cache yang sama; kunci cache dinaikkan ke `agenda-cp04b-v3`. Tidak ada polling atau dependency baru.
+
+**Dampak jumlah SQL statement agenda.**
+
+| Kondisi | Statement |
+|---|---|
+| Volume normal (tidak ada sumber penuh), semua sumber ber-scope | 11 (tidak berubah) |
+| Reproduksi: hanya `calendar:view`, calendar events penuh oleh hari ini | 4 (3 + 1 lanjutan) |
+| Hanya "Agenda Hari Ini" tampil, sumber penuh | 3 (tanpa lanjutan; hitungan "N+") |
+| Seluruh 11 sumber penuh oleh baris hari ini (batas terburuk) | 22 |
+| Cache hit | 0 |
+
+Query lanjutan berjalan paralel setelah ronde pertama, sehingga kasus volume tinggi menambah satu round trip DB. Pada volume normal tidak ada tambahan.
+
+**Pengujian aktual.**
+
+| Pengujian | Hasil |
+|---|---|
+| Regresi baru di `dashboard-cp04b-agenda.test.ts` (6 tes: reproduksi 45+1, dampak statement dan predikat, kasus tanpa lanjutan, scope cuti pada query lanjutan, cache, batas 22) | lulus |
+| Verifikasi tes bermakna: ronde lanjutan dinonaktifkan sementara | 5 tes gagal, lalu lulus setelah dipulihkan |
+| Terfokus (7 file) | 93/93 lulus |
+| Full Vitest, loopback | 858 lulus, 29 skip, 9 gagal (baseline sama: `cuti-files` 2, `phase2-clock-effective-rbac` 1, `phase2-review-fixes` 6); exit 1 |
+| ESLint file diubah, `git diff --check` | exit 0 |
+| Typecheck | 9 TS2345 `leave-workdays.test.ts`, tanpa diagnostik baru |
+| `npm run build` | exit 0 |
+| Bundle awal `/dashboard` | 17 chunk, 667.412 bytes (tidak berubah dari remediasi sebelumnya), 0 chunk memuat `recharts` |
+
+**Batas yang tersisa.** Bila satu sumber memiliki lebih dari 40 agenda multi-hari yang sedang berlangsung, daftar mendatang untuk sumber itu terbatas pada 40 pertama ditambah yang mulai besok; hitungan hari ini tetap ditandai "N+". Predikat SQL query lanjutan diverifikasi pada teks SQL yang dirender dan perilaku DB ditiru oleh mock; belum dijalankan di PostgreSQL nyata. Browser dan PWA belum diuji.
+

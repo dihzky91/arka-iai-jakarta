@@ -56,7 +56,7 @@ export const AGENDA_WINDOW_DAYS = 8;
 export const AGENDA_ROWS_PER_SOURCE = 40;
 export const AGENDA_TODAY_LIMIT = 8;
 export const AGENDA_UPCOMING_LIMIT = 10;
-export const AGENDA_CACHE_VERSION = "agenda-cp04b-v2";
+export const AGENDA_CACHE_VERSION = "agenda-cp04b-v3";
 
 export interface DashboardAgendaItem {
   /** Stabil, unik per sumber: `${source}:${rowId}`. */
@@ -381,129 +381,161 @@ export interface AgendaQueryContext {
   window: AgendaWindow;
 }
 
-/** Maksimum 11 statement; hanya sumber ber-scope yang dijalankan. */
+type RangeMode = "window" | "future";
+const SOURCE_KEYS = ["calendar", "classes", "makeups", "pauses", "penugasan", "lembur", "cuti", "cutiBersama", "holidays", "projects", "milestones"] as const;
+type SourceKey = (typeof SOURCE_KEYS)[number];
+
+/**
+ * Maksimum 11 statement pada volume normal; hanya sumber ber-scope yang dijalankan.
+ *
+ * Kuota "hari ini" dan "mendatang" dipisah secara hemat: query utama per sumber mengambil jendela penuh urut
+ * tanggal mulai dengan `LIMIT cap+1`. Hanya bila sebuah sumber penuh DAN baris ke-`cap` masih mulai pada/sebelum
+ * hari ini (volume hari ini menghabiskan kuota), dijalankan SATU query lanjutan untuk sumber itu yang hanya
+ * mengambil agenda yang mulai besok s/d hari ke-7 (`LIMIT cap`). Total statement dengan demikian 11 pada volume
+ * normal dan paling banyak 11 + jumlah sumber yang penuh (maks. 22), dan query lanjutan tidak jalan bila widget
+ * "Event Mendatang" tidak tampil.
+ */
 export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryContext): Promise<AgendaRowSet> {
   if (!scopes.entry) return EMPTY_ROWS;
   const { todayIso, endIso, startTs, endExclusiveTs } = window;
   const cap = AGENDA_ROWS_PER_SOURCE;
+  const includeUpcoming = endIso > todayIso;
+  const tomorrowIso = addDaysToIsoDate(todayIso, 1);
+  const tomorrowTs = parseIsoDateTimeInJakarta(tomorrowIso, "00:00");
   const none = <T,>() => Promise.resolve([] as T[]);
+  // "window": beririsan dengan [hari ini, H+7]; "future": hanya yang mulai besok s/d H+7.
+  const lower = (m: RangeMode) => (m === "future" ? tomorrowIso : todayIso);
+  const limit = (m: RangeMode) => (m === "future" ? cap : cap + 1);
 
-  const calendarQ = scopes.calendarEvents
-    ? db.select({
-        id: calendarEvents.id, title: calendarEvents.title, eventType: calendarEvents.eventType,
-        entitasType: calendarEvents.entitasType, entitasId: calendarEvents.entitasId,
-        startDate: calendarEvents.startDate, endDate: calendarEvents.endDate, allDay: calendarEvents.allDay,
-      }).from(calendarEvents).where(and(
-        or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
-        sql`${calendarEvents.startDate} < ${endExclusiveTs}`,
-        sql`COALESCE(${calendarEvents.endDate}, ${calendarEvents.startDate}) >= ${startTs}`,
-        sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project'`,
-        sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project_milestone'`,
-      )).orderBy(asc(calendarEvents.startDate)).limit(cap + 1)
-    : none<AgendaRowSet["calendar"][number]>();
+  type Builders = { [K in SourceKey]: (m: RangeMode) => Promise<NonNullable<AgendaRowSet[K]>> };
+  const q: Builders = {
+    calendar: (m) => scopes.calendarEvents
+      ? db.select({
+          id: calendarEvents.id, title: calendarEvents.title, eventType: calendarEvents.eventType,
+          entitasType: calendarEvents.entitasType, entitasId: calendarEvents.entitasId,
+          startDate: calendarEvents.startDate, endDate: calendarEvents.endDate, allDay: calendarEvents.allDay,
+        }).from(calendarEvents).where(and(
+          or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
+          sql`${calendarEvents.startDate} < ${endExclusiveTs}`,
+          m === "future"
+            ? sql`${calendarEvents.startDate} >= ${tomorrowTs}`
+            : sql`COALESCE(${calendarEvents.endDate}, ${calendarEvents.startDate}) >= ${startTs}`,
+          sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project'`,
+          sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project_milestone'`,
+        )).orderBy(asc(calendarEvents.startDate)).limit(limit(m))
+      : none(),
 
-  const classQ = scopes.classSessions
-    ? db.select({
-        id: classSessions.id, namaKelas: kelasPelatihan.namaKelas, sessionNumber: classSessions.sessionNumber,
-        isExamDay: classSessions.isExamDay, scheduledDate: classSessions.scheduledDate,
-        timeSlotStart: classSessions.timeSlotStart, timeSlotEnd: classSessions.timeSlotEnd,
-      }).from(classSessions).innerJoin(kelasPelatihan, eq(kelasPelatihan.id, classSessions.kelasId)).where(and(
-        gte(classSessions.scheduledDate, todayIso), lte(classSessions.scheduledDate, endIso),
-        ne(classSessions.status, "cancelled"), ne(kelasPelatihan.status, "cancelled"),
-      )).orderBy(asc(classSessions.scheduledDate), asc(classSessions.timeSlotStart)).limit(cap + 1)
-    : none<AgendaRowSet["classes"][number]>();
+    classes: (m) => scopes.classSessions
+      ? db.select({
+          id: classSessions.id, namaKelas: kelasPelatihan.namaKelas, sessionNumber: classSessions.sessionNumber,
+          isExamDay: classSessions.isExamDay, scheduledDate: classSessions.scheduledDate,
+          timeSlotStart: classSessions.timeSlotStart, timeSlotEnd: classSessions.timeSlotEnd,
+        }).from(classSessions).innerJoin(kelasPelatihan, eq(kelasPelatihan.id, classSessions.kelasId)).where(and(
+          gte(classSessions.scheduledDate, lower(m)), lte(classSessions.scheduledDate, endIso),
+          ne(classSessions.status, "cancelled"), ne(kelasPelatihan.status, "cancelled"),
+        )).orderBy(asc(classSessions.scheduledDate), asc(classSessions.timeSlotStart)).limit(limit(m))
+      : none(),
 
-  const makeupQ = scopes.classSessions
-    ? db.select({
-        id: makeupSessions.id, namaKelas: kelasPelatihan.namaKelas, isExamDay: makeupSessions.isExamDay,
-        scheduledDate: makeupSessions.scheduledDate, timeSlotStart: makeupSessions.timeSlotStart, timeSlotEnd: makeupSessions.timeSlotEnd,
-      }).from(makeupSessions).innerJoin(kelasPelatihan, eq(kelasPelatihan.id, makeupSessions.kelasId)).where(and(
-        gte(makeupSessions.scheduledDate, todayIso), lte(makeupSessions.scheduledDate, endIso),
-        ne(makeupSessions.status, "cancelled"), ne(kelasPelatihan.status, "cancelled"),
-      )).orderBy(asc(makeupSessions.scheduledDate), asc(makeupSessions.timeSlotStart)).limit(cap + 1)
-    : none<AgendaRowSet["makeups"][number]>();
+    makeups: (m) => scopes.classSessions
+      ? db.select({
+          id: makeupSessions.id, namaKelas: kelasPelatihan.namaKelas, isExamDay: makeupSessions.isExamDay,
+          scheduledDate: makeupSessions.scheduledDate, timeSlotStart: makeupSessions.timeSlotStart, timeSlotEnd: makeupSessions.timeSlotEnd,
+        }).from(makeupSessions).innerJoin(kelasPelatihan, eq(kelasPelatihan.id, makeupSessions.kelasId)).where(and(
+          gte(makeupSessions.scheduledDate, lower(m)), lte(makeupSessions.scheduledDate, endIso),
+          ne(makeupSessions.status, "cancelled"), ne(kelasPelatihan.status, "cancelled"),
+        )).orderBy(asc(makeupSessions.scheduledDate), asc(makeupSessions.timeSlotStart)).limit(limit(m))
+      : none(),
 
-  const pauseQ = scopes.coursePauses
-    ? db.select({
-        id: coursePauses.id, kelasId: coursePauses.kelasId, name: kelasPelatihan.namaKelas,
-        startDate: coursePauses.startDate, endDate: coursePauses.endDate,
-      }).from(coursePauses).leftJoin(kelasPelatihan, eq(kelasPelatihan.id, coursePauses.kelasId)).where(and(
-        isNull(coursePauses.cancelledAt),
-        or(isNull(coursePauses.kelasId), ne(kelasPelatihan.status, "cancelled")),
-        lte(coursePauses.startDate, endIso), gte(coursePauses.endDate, todayIso),
-      )).orderBy(asc(coursePauses.startDate)).limit(cap + 1)
-    : none<AgendaRowSet["pauses"][number]>();
+    pauses: (m) => scopes.coursePauses
+      ? db.select({
+          id: coursePauses.id, kelasId: coursePauses.kelasId, name: kelasPelatihan.namaKelas,
+          startDate: coursePauses.startDate, endDate: coursePauses.endDate,
+        }).from(coursePauses).leftJoin(kelasPelatihan, eq(kelasPelatihan.id, coursePauses.kelasId)).where(and(
+          isNull(coursePauses.cancelledAt),
+          or(isNull(coursePauses.kelasId), ne(kelasPelatihan.status, "cancelled")),
+          lte(coursePauses.startDate, endIso),
+          m === "future" ? gte(coursePauses.startDate, tomorrowIso) : gte(coursePauses.endDate, todayIso),
+        )).orderBy(asc(coursePauses.startDate)).limit(limit(m))
+      : none(),
 
-  const penugasanQ = scopes.penugasanOwn || scopes.penugasanAll
-    ? db.select({
-        id: pengajuanPenugasan.id, userId: pengajuanPenugasan.userId, picUserId: pengajuanPenugasan.picUserId, namaLengkap: users.namaLengkap,
-        judulKegiatan: pengajuanPenugasan.judulKegiatan, tanggal: pengajuanPenugasan.tanggal,
-        jamMulai: pengajuanPenugasan.jamMulai, jamSelesai: pengajuanPenugasan.jamSelesai,
-      }).from(pengajuanPenugasan).innerJoin(users, eq(users.id, pengajuanPenugasan.userId)).where(and(
-        gte(pengajuanPenugasan.tanggal, todayIso), lte(pengajuanPenugasan.tanggal, endIso),
-        ne(pengajuanPenugasan.status, "dibatalkan"),
-        scopes.penugasanAll ? undefined : or(eq(pengajuanPenugasan.userId, userId), eq(pengajuanPenugasan.picUserId, userId)),
-      )).orderBy(asc(pengajuanPenugasan.tanggal), asc(pengajuanPenugasan.jamMulai)).limit(cap + 1)
-    : none<AgendaRowSet["penugasan"][number]>();
+    penugasan: (m) => scopes.penugasanOwn || scopes.penugasanAll
+      ? db.select({
+          id: pengajuanPenugasan.id, userId: pengajuanPenugasan.userId, picUserId: pengajuanPenugasan.picUserId, namaLengkap: users.namaLengkap,
+          judulKegiatan: pengajuanPenugasan.judulKegiatan, tanggal: pengajuanPenugasan.tanggal,
+          jamMulai: pengajuanPenugasan.jamMulai, jamSelesai: pengajuanPenugasan.jamSelesai,
+        }).from(pengajuanPenugasan).innerJoin(users, eq(users.id, pengajuanPenugasan.userId)).where(and(
+          gte(pengajuanPenugasan.tanggal, lower(m)), lte(pengajuanPenugasan.tanggal, endIso),
+          ne(pengajuanPenugasan.status, "dibatalkan"),
+          scopes.penugasanAll ? undefined : or(eq(pengajuanPenugasan.userId, userId), eq(pengajuanPenugasan.picUserId, userId)),
+        )).orderBy(asc(pengajuanPenugasan.tanggal), asc(pengajuanPenugasan.jamMulai)).limit(limit(m))
+      : none(),
 
-  const lemburQ = scopes.lemburOwn || scopes.lemburAll
-    ? db.select({
-        id: pengajuanLembur.id, userId: pengajuanLembur.userId, namaLengkap: users.namaLengkap,
-        tanggal: pengajuanLembur.tanggal, jamMulai: pengajuanLembur.jamMulai, jamSelesai: pengajuanLembur.jamSelesai,
-      }).from(pengajuanLembur).innerJoin(users, eq(users.id, pengajuanLembur.userId)).where(and(
-        gte(pengajuanLembur.tanggal, todayIso), lte(pengajuanLembur.tanggal, endIso),
-        inArray(pengajuanLembur.status, ["disetujui", "diajukan"]),
-        scopes.lemburAll ? undefined : eq(pengajuanLembur.userId, userId),
-      )).orderBy(asc(pengajuanLembur.tanggal), asc(pengajuanLembur.jamMulai)).limit(cap + 1)
-    : none<AgendaRowSet["lembur"][number]>();
+    lembur: (m) => scopes.lemburOwn || scopes.lemburAll
+      ? db.select({
+          id: pengajuanLembur.id, userId: pengajuanLembur.userId, namaLengkap: users.namaLengkap,
+          tanggal: pengajuanLembur.tanggal, jamMulai: pengajuanLembur.jamMulai, jamSelesai: pengajuanLembur.jamSelesai,
+        }).from(pengajuanLembur).innerJoin(users, eq(users.id, pengajuanLembur.userId)).where(and(
+          gte(pengajuanLembur.tanggal, lower(m)), lte(pengajuanLembur.tanggal, endIso),
+          inArray(pengajuanLembur.status, ["disetujui", "diajukan"]),
+          scopes.lemburAll ? undefined : eq(pengajuanLembur.userId, userId),
+        )).orderBy(asc(pengajuanLembur.tanggal), asc(pengajuanLembur.jamMulai)).limit(limit(m))
+      : none(),
 
-  const cutiQ = scopes.cutiOwn || scopes.cutiAll
-    ? db.select({
-        id: pengajuanCuti.id, userId: pengajuanCuti.userId, namaLengkap: users.namaLengkap,
-        jenisCuti: pengajuanCuti.jenisCuti, tanggalMulai: pengajuanCuti.tanggalMulai, tanggalSelesai: pengajuanCuti.tanggalSelesai,
-      }).from(pengajuanCuti).innerJoin(users, eq(users.id, pengajuanCuti.userId)).where(and(
-        eq(pengajuanCuti.status, "disetujui"),
-        lte(pengajuanCuti.tanggalMulai, endIso), gte(pengajuanCuti.tanggalSelesai, todayIso),
-        scopes.cutiAll ? undefined : eq(pengajuanCuti.userId, userId),
-      )).orderBy(asc(pengajuanCuti.tanggalMulai)).limit(cap + 1)
-    : none<AgendaRowSet["cuti"][number]>();
+    cuti: (m) => scopes.cutiOwn || scopes.cutiAll
+      ? db.select({
+          id: pengajuanCuti.id, userId: pengajuanCuti.userId, namaLengkap: users.namaLengkap,
+          jenisCuti: pengajuanCuti.jenisCuti, tanggalMulai: pengajuanCuti.tanggalMulai, tanggalSelesai: pengajuanCuti.tanggalSelesai,
+        }).from(pengajuanCuti).innerJoin(users, eq(users.id, pengajuanCuti.userId)).where(and(
+          eq(pengajuanCuti.status, "disetujui"),
+          lte(pengajuanCuti.tanggalMulai, endIso),
+          m === "future" ? gte(pengajuanCuti.tanggalMulai, tomorrowIso) : gte(pengajuanCuti.tanggalSelesai, todayIso),
+          scopes.cutiAll ? undefined : eq(pengajuanCuti.userId, userId),
+        )).orderBy(asc(pengajuanCuti.tanggalMulai)).limit(limit(m))
+      : none(),
 
-  const cutiBersamaQ = scopes.holidays
-    ? db.select({ id: cutiBersama.id, tanggal: cutiBersama.tanggal, keterangan: cutiBersama.keterangan })
-        .from(cutiBersama).where(and(gte(cutiBersama.tanggal, todayIso), lte(cutiBersama.tanggal, endIso)))
-        .orderBy(asc(cutiBersama.tanggal)).limit(cap + 1)
-    : none<AgendaRowSet["cutiBersama"][number]>();
+    cutiBersama: (m) => scopes.holidays
+      ? db.select({ id: cutiBersama.id, tanggal: cutiBersama.tanggal, keterangan: cutiBersama.keterangan })
+          .from(cutiBersama).where(and(gte(cutiBersama.tanggal, lower(m)), lte(cutiBersama.tanggal, endIso)))
+          .orderBy(asc(cutiBersama.tanggal)).limit(limit(m))
+      : none(),
 
-  const holidayQ = scopes.holidays
-    ? db.select({ id: nationalHolidays.id, date: nationalHolidays.date, name: nationalHolidays.name })
-        .from(nationalHolidays).where(and(gte(nationalHolidays.date, todayIso), lte(nationalHolidays.date, endIso)))
-        .orderBy(asc(nationalHolidays.date)).limit(cap + 1)
-    : none<AgendaRowSet["holidays"][number]>();
+    holidays: (m) => scopes.holidays
+      ? db.select({ id: nationalHolidays.id, date: nationalHolidays.date, name: nationalHolidays.name })
+          .from(nationalHolidays).where(and(gte(nationalHolidays.date, lower(m)), lte(nationalHolidays.date, endIso)))
+          .orderBy(asc(nationalHolidays.date)).limit(limit(m))
+      : none(),
 
-  const projectQ = scopes.projectMember
-    ? db.select({
-        id: projects.id, title: projects.title, startDate: projects.startDate, endDate: projects.endDate,
-        waktuMulai: projects.waktuMulai, waktuSelesai: projects.waktuSelesai,
-      }).from(projects).innerJoin(projectMembers, eq(projectMembers.projectId, projects.id)).where(and(
-        eq(projectMembers.userId, userId), eq(projects.isTemplate, false), isNotNull(projects.startDate),
-        lte(projects.startDate, endIso), sql`COALESCE(${projects.endDate}, ${projects.startDate}) >= ${todayIso}`,
-      )).orderBy(asc(projects.startDate)).limit(cap + 1)
-    : none<AgendaRowSet["projects"][number]>();
+    projects: (m) => scopes.projectMember
+      ? db.select({
+          id: projects.id, title: projects.title, startDate: projects.startDate, endDate: projects.endDate,
+          waktuMulai: projects.waktuMulai, waktuSelesai: projects.waktuSelesai,
+        }).from(projects).innerJoin(projectMembers, eq(projectMembers.projectId, projects.id)).where(and(
+          eq(projectMembers.userId, userId), eq(projects.isTemplate, false), isNotNull(projects.startDate),
+          lte(projects.startDate, endIso),
+          m === "future" ? gte(projects.startDate, tomorrowIso) : sql`COALESCE(${projects.endDate}, ${projects.startDate}) >= ${todayIso}`,
+        )).orderBy(asc(projects.startDate)).limit(limit(m))
+      : none(),
 
-  const milestoneQ = scopes.projectMember
-    ? db.select({
-        id: projectMilestones.id, projectId: projectMilestones.projectId, title: projectMilestones.title,
-        targetDate: projectMilestones.targetDate,
-      }).from(projectMilestones)
-        .innerJoin(projects, eq(projects.id, projectMilestones.projectId))
-        .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id)).where(and(
-          eq(projectMembers.userId, userId), eq(projects.isTemplate, false),
-          gte(projectMilestones.targetDate, todayIso), lte(projectMilestones.targetDate, endIso),
-        )).orderBy(asc(projectMilestones.targetDate)).limit(cap + 1)
-    : none<AgendaRowSet["milestones"][number]>();
+    milestones: (m) => scopes.projectMember
+      ? db.select({
+          id: projectMilestones.id, projectId: projectMilestones.projectId, title: projectMilestones.title,
+          targetDate: projectMilestones.targetDate,
+        }).from(projectMilestones)
+          .innerJoin(projects, eq(projects.id, projectMilestones.projectId))
+          .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id)).where(and(
+            eq(projectMembers.userId, userId), eq(projects.isTemplate, false),
+            gte(projectMilestones.targetDate, lower(m)), lte(projectMilestones.targetDate, endIso),
+          )).orderBy(asc(projectMilestones.targetDate)).limit(limit(m))
+      : none(),
+  };
 
   const [calendar, classes, makeups, pauses, penugasan, lembur, cuti, cb, holidays, projectRows, milestones] =
-    await Promise.all([calendarQ, classQ, makeupQ, pauseQ, penugasanQ, lemburQ, cutiQ, cutiBersamaQ, holidayQ, projectQ, milestoneQ]);
+    await Promise.all(SOURCE_KEYS.map((key) => q[key]("window"))) as [
+      AgendaRowSet["calendar"], AgendaRowSet["classes"], AgendaRowSet["makeups"], AgendaRowSet["pauses"],
+      AgendaRowSet["penugasan"], AgendaRowSet["lembur"], AgendaRowSet["cuti"], AgendaRowSet["cutiBersama"],
+      AgendaRowSet["holidays"], AgendaRowSet["projects"], AgendaRowSet["milestones"],
+    ];
+
   // Query mengambil cap+1 baris (urut menurut tanggal mulai). Bila sebuah sumber penuh dan baris ke-`cap`
   // masih mulai pada/sebelum hari ini, baris hari ini mungkin terpotong sehingga hitungan hanya batas bawah.
   const trim = <T,>(list: T[], startOf: (row: T) => string): { list: T[]; truncated: boolean } => {
@@ -523,12 +555,25 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
     projects: trim(projectRows, (r) => r.startDate ?? todayIso),
     milestones: trim(milestones, (r) => r.targetDate ?? todayIso),
   };
-  return {
+  const result = {
     calendar: t.calendar.list, classes: t.classes.list, makeups: t.makeups.list, pauses: t.pauses.list,
     penugasan: t.penugasan.list, lembur: t.lembur.list, cuti: t.cuti.list, cutiBersama: t.cutiBersama.list,
     holidays: t.holidays.list, projects: t.projects.list, milestones: t.milestones.list,
-    todayTruncated: Object.values(t).some((x) => x.truncated),
-  };
+  } as { [K in SourceKey]: AgendaRowSet[K] };
+
+  // Query lanjutan hanya untuk sumber yang kuotanya dihabiskan baris hari ini, dan hanya bila upcoming dibutuhkan.
+  if (includeUpcoming) {
+    const saturated = SOURCE_KEYS.filter((key) => t[key].truncated);
+    if (saturated.length > 0) {
+      const extra = await Promise.all(saturated.map((key) => q[key]("future")));
+      saturated.forEach((key, i) => {
+        // Baris lanjutan mulai >= besok sedangkan baris utama mulai <= hari ini, jadi tidak ada duplikat.
+        (result[key] as unknown[]).push(...(extra[i] as unknown[]));
+      });
+    }
+  }
+
+  return { ...result, todayTruncated: Object.values(t).some((x) => x.truncated) };
 }
 
 export interface AgendaSelection { today: boolean; upcoming: boolean }
