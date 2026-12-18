@@ -7,7 +7,7 @@ const { getSession, query, transaction, resolveBatch, cacheEntries } = vi.hoiste
   getSession: vi.fn(),
   query: vi.fn<(statement: string, params: unknown[], method: string) => Promise<{ rows: unknown[][] }>>(),
   transaction: vi.fn(),
-  resolveBatch: vi.fn(),
+  resolveBatch: vi.fn<typeof resolveEffectiveAttendanceBatch>(),
   cacheEntries: new Map<string, Promise<unknown>>(),
 }));
 
@@ -57,6 +57,11 @@ import {
 } from "@/server/actions/attendance-management";
 import { getAttendanceAccess } from "@/server/actions/auth";
 import { getRoleDashboardData } from "@/server/actions/statistics";
+import {
+  resolveEffectiveAttendanceForDay,
+  type resolveEffectiveAttendanceBatch,
+} from "@/server/lib/attendance-effective";
+import { buildPhase4Schedule } from "../fixtures/attendance-phase4.fixtures";
 import { getHonorariumBatchDetail } from "@/server/actions/jadwal-otomatis/honorarium-batch-crud";
 import { markHonorariumBatchPaid } from "@/server/actions/jadwal-otomatis/honorarium-batch-workflow";
 import { recordHonorariumPayment } from "@/server/actions/jadwal-otomatis/honorarium-payments";
@@ -98,6 +103,23 @@ const attendanceRows = [
   ...row,
 }));
 
+function asRawCandidate(row: (typeof attendanceRows)[number]) {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    tanggal: row.tanggal,
+    jamMasuk: new Date(row.jam_masuk),
+    jamPulang: row.jam_pulang,
+    status: row.status,
+    modeKerja: row.mode_kerja,
+    keterlambatanMenit: row.keterlambatan_menit,
+    jarakMasukMeter: row.jarak_masuk_meter,
+    jarakPulangMeter: row.jarak_pulang_meter,
+    sumber: row.sumber,
+    catatan: row.catatan,
+  };
+}
+
 type Actor = {
   id?: string;
   role?: "staff" | "admin" | "viewer";
@@ -105,6 +127,7 @@ type Actor = {
   overrides?: Array<[Capability, "grant" | "revoke"]>;
   superAdmin?: boolean;
   active?: boolean;
+  records?: typeof attendanceRows;
 };
 
 function selectParam(statement: string, column: string, params: unknown[]) {
@@ -120,6 +143,7 @@ function authenticate({
   overrides = [],
   superAdmin = false,
   active = true,
+  records = attendanceRows,
 }: Actor = {}) {
   getSession.mockResolvedValue({ user: { id } });
   let hasConfig = false;
@@ -129,6 +153,12 @@ function authenticate({
       if (statement.includes('"is_super_admin"')) {
         expect(target).toBe(id);
         return { rows: [[role, capabilities ? 10 : null, superAdmin, active]] };
+      }
+      if (statement.includes('"id" in (')) {
+        return { rows: [...new Set(records.map((row) => row.user_id))]
+          .filter((userId) => userId !== null && params.includes(userId))
+          .sort()
+          .map((userId) => [userId]) };
       }
       return { rows: [[target, "Fixture"]] };
     }
@@ -147,9 +177,11 @@ function authenticate({
     if (statement.startsWith("select ") && statement.includes('from "absensi_karyawan"')) {
       const userId = selectParam(statement, "user_id", params);
       const recordId = selectParam(statement, "id", params);
-      const rows = attendanceRows.filter((r) =>
+      const localCandidates = /"sumber" <> \$\d+/.test(statement);
+      const rows = records.filter((r) =>
         (userId === undefined || r.user_id === userId) &&
-        (recordId === undefined || r.id === recordId)
+        (recordId === undefined || r.id === recordId) &&
+        (!localCandidates || (r.user_id !== null && r.sumber !== "dingtalk"))
       );
       if (statement.includes("group by")) return { rows: rows.length ? [["hadir", rows.length]] : [] };
       if (statement.includes("count(*)")) return { rows: [[rows.length]] };
@@ -179,12 +211,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   cacheEntries.clear();
   authenticate();
-  resolveBatch.mockResolvedValue([{
-    userId: OWN, workDate: DATE, schedule: { state: "scheduled" },
-    checkIn: { at: new Date(`${DATE}T02:00:00Z`), source: "arka", evidenceId: "record-self" },
-    checkOut: { at: null, source: null, evidenceId: null },
-    status: "hadir", catatan: LOCATION_NOTE, jarakMasukMeter: 12,
-  }]);
+  resolveBatch.mockReset().mockImplementation(async ({ userIds, from }) =>
+    userIds.includes(OWN) ? [resolveEffectiveAttendanceForDay({
+      userId: OWN,
+      workDate: from,
+      schedule: buildPhase4Schedule({ workDate: from }),
+      rawRows: [{ ...asRawCandidate(attendanceRows[0]!), id: "record-self-local", sumber: "arka" }],
+    })] : [],
+  );
 });
 
 describe("A2 AF-06 — read scope and private projection", () => {
@@ -320,15 +354,56 @@ describe("A2 AF-06 — read scope and private projection", () => {
 
   it("isolates dashboard caches by session owner and all scope even after report_all is revoked", async () => {
     const basic: Capability[] = ["absensi:view", "saldo_cuti:view_all"];
-    authenticate({ id: OWN, capabilities: [...basic, "absensi:report_all"] });
-    expect((await getRoleDashboardData()).kepegawaian).toMatchObject({ attendanceScope: "all", absensiHadirHariIni: 3 });
-    authenticate({ id: OWN, capabilities: basic });
-    expect((await getRoleDashboardData()).kepegawaian).toMatchObject({ attendanceScope: "mine", absensiHadirHariIni: 1 });
-    authenticate({ id: "staff-with-no-record", capabilities: basic });
-    expect((await getRoleDashboardData()).kepegawaian).toMatchObject({ attendanceScope: "mine", absensiHadirHariIni: 0 });
-    authenticate({ id: OWN, capabilities: basic });
-    expect((await getRoleDashboardData()).kepegawaian?.absensiHadirHariIni).toBe(1);
-    expect(attendanceReads()).toHaveLength(9);
+    const capabilities: Capability[] = [...basic, "absensi:report_all"];
+    const noRecord = "staff-with-no-record";
+    const historyOnly = "staff-with-dingtalk-only";
+    const [historicalRow, localRow] = attendanceRows;
+    const records = [
+      ...attendanceRows,
+      { ...localRow!, id: "record-self-local", user_id: OWN },
+      { ...historicalRow!, id: "record-history-only", user_id: historyOnly },
+    ];
+    const rawRows = records.map(asRawCandidate);
+    resolveBatch.mockImplementation(async ({ userIds, from }) =>
+      userIds.map((userId) => resolveEffectiveAttendanceForDay({
+        userId,
+        workDate: from,
+        schedule: buildPhase4Schedule({ workDate: from }),
+        rawRows,
+      })),
+    );
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date(`${DATE}T06:00:00Z`));
+      authenticate({ id: OWN, capabilities, records });
+      expect((await getRoleDashboardData()).kepegawaian)
+        .toMatchObject({ attendanceScope: "all", absensiHadirHariIni: 2 });
+      expect(resolveBatch).toHaveBeenLastCalledWith(expect.objectContaining({
+        userIds: [OTHER, OWN], from: DATE, to: DATE,
+      }));
+      await expect(getAbsensiStats()).resolves.toMatchObject({ hadir: 5, total: 5 });
+
+      authenticate({ id: OWN, capabilities, overrides: [["absensi:report_all", "revoke"]], records });
+      expect((await getRoleDashboardData()).kepegawaian)
+        .toMatchObject({ attendanceScope: "mine", absensiHadirHariIni: 1 });
+      expect(resolveBatch).toHaveBeenLastCalledWith(expect.objectContaining({ userIds: [OWN] }));
+
+      for (const id of [noRecord, historyOnly]) {
+        authenticate({ id, capabilities: basic, records });
+        expect((await getRoleDashboardData()).kepegawaian)
+          .toMatchObject({ attendanceScope: "mine", absensiHadirHariIni: 0 });
+        expect(resolveBatch).toHaveBeenLastCalledWith(expect.objectContaining({ userIds: [id] }));
+      }
+      await expect(getAbsensiStats()).resolves.toMatchObject({ hadir: 1, total: 1 });
+
+      authenticate({ id: OWN, capabilities, overrides: [["absensi:report_all", "revoke"]], records });
+      expect((await getRoleDashboardData()).kepegawaian)
+        .toMatchObject({ attendanceScope: "mine", absensiHadirHariIni: 1 });
+      expect(resolveBatch).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

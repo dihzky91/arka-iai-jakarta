@@ -1,6 +1,5 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Briefcase,
@@ -14,22 +13,12 @@ import {
   MapPin,
   RefreshCw,
 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  recordTrip,
-  clockIn,
-  clockInPenugasan,
-  clockOut,
-  clockOutPenugasan,
-  getTodayClockStatus,
-  type PenugasanSessionStatus,
-  type TodayClockStatus,
-} from "@/server/actions/absensi-clock";
-import { haversineDistanceMeters } from "@/lib/absensi-utils";
+import type { TodayClockStatus } from "@/server/actions/absensi-clock";
+import { useClockInOutController, type ModeKerja } from "./useClockInOutController";
 import Link from "next/link";
 import {
   Select,
@@ -44,8 +33,6 @@ const JENIS_PENUGASAN_LABEL: Record<string, string> = {
   admin_jaga: "Admin Jaga",
   lainnya: "Lainnya",
 };
-
-type ModeKerja = "wfo" | "wfh" | "dinas_luar";
 
 const MODE_OPTIONS: Array<{
   value: ModeKerja;
@@ -91,157 +78,17 @@ export function ClockInOutCard({
   compact?: boolean;
   onSuccess?: () => void;
 }) {
-  const [status, setStatus] = useState<TodayClockStatus | null>(initialStatus);
-  const [now, setNow] = useState<number | null>(null);
-  const nowText = now === null ? "" : formatNowWib(new Date(now));
-  const [modeKerja, setModeKerja] = useState<ModeKerja>("wfo");
-  const [catatan, setCatatan] = useState("");
-  const [catatanPenugasan, setCatatanPenugasan] = useState("");
-  const [penugasanId, setPenugasanId] = useState<string>("");
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [gpsError, setGpsError] = useState<string | null>(null);
-  const [locating, setLocating] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const submittingRef = useRef(false);
-
-  const [success, setSuccess] = useState<"in" | "out" | null>(null);
-  useEffect(() => {
-    if (!success) return;
-    const timer = window.setTimeout(() => setSuccess(null), 2000);
-    return () => window.clearTimeout(timer);
-  }, [success]);
-
-  function showSuccess(kind: "in" | "out") {
-    setSuccess(kind);
-    try {
-      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches && typeof navigator.vibrate === "function") navigator.vibrate(35);
-    } catch { /* Optional device feedback. */ }
-  }
-
-  // Jam live WIB (client-side only, 0 DB query)
-  useEffect(() => {
-    setNow(Date.now());
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const refreshStatus = useCallback(async () => {
-    try {
-      const next = await getTodayClockStatus();
-      if (next) setStatus(next);
-    } catch {
-      // ignore transient error
-    }
-  }, []);
-
-  const requestLocation = useCallback((): Promise<{
-    lat: number;
-    lng: number;
-    accuracy: number;
-  } | null> => {
-    return new Promise((resolve) => {
-      if (typeof navigator === "undefined" || !navigator.geolocation) {
-        setGpsError("Browser tidak mendukung GPS.");
-        resolve(null);
-        return;
-      }
-      setLocating(true);
-      setGpsError(null);
-      setCoords(null);
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          const next = {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracy: pos.coords.accuracy,
-          };
-          setCoords(next);
-          setLocating(false);
-          resolve(next);
-        },
-        (err) => {
-          setLocating(false);
-          if (err.code === err.PERMISSION_DENIED) {
-            setGpsError("Izin lokasi ditolak. Aktifkan izin lokasi di browser HP Anda.");
-          } else {
-            setGpsError("Gagal mendapatkan lokasi GPS. Coba lagi.");
-          }
-          resolve(null);
-        },
-        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
-      );
-    });
-  }, []);
-
-  const rec = status?.record;
-  const managed = status?.managed;
-  const isManaged = Boolean(managed?.isManaged);
-  const allowedModes = useMemo(
-    () =>
-      isManaged && managed?.allowedModes.length
-        ? managed.allowedModes
-        : (["wfo", "wfh", "dinas_luar"] as ModeKerja[]),
-    [isManaged, managed?.allowedModes],
-  );
-  const requireWfoGps = isManaged
-    ? Boolean(managed?.requireWfoGps)
-    : Boolean(status?.config.wajibGpsWfo);
-  const hasClockedIn = Boolean(rec?.jamMasuk);
-  const hasClockedOut = Boolean(rec?.jamPulang);
-
-  useEffect(() => {
-    if (!allowedModes.includes(modeKerja) && allowedModes[0]) {
-      setModeKerja(allowedModes[0]);
-    }
-  }, [allowedModes, modeKerja]);
-
-  const outsideSchedule = Boolean(managed?.outsideSchedule);
-  const penugasanOptions = useMemo(
-    () => managed?.penugasanOptions ?? [],
-    [managed?.penugasanOptions],
-  );
-  // Pilih otomatis bila hanya ada satu Penugasan; lebih dari satu harus dipilih eksplisit.
-  useEffect(() => {
-    if (penugasanOptions.length === 1) {
-      setPenugasanId(penugasanOptions[0]!.id);
-    } else if (!penugasanOptions.some((opt) => opt.id === penugasanId)) {
-      setPenugasanId("");
-    }
-  }, [penugasanOptions, penugasanId]);
-
-  // Use the same active location candidates as server validation, without a request.
-  const { matched, location } = useMemo(() => {
-    if (!coords || !status) return { matched: undefined, location: undefined };
-    const locations =
-      isManaged && managed && managed.locations.length > 0
-        ? managed.locations.map((loc) => ({
-            namaLokasi: loc.label,
-            lat: loc.lat,
-            lng: loc.lng,
-            radiusMeter: loc.radiusMeter,
-          }))
-        : [
-            {
-              namaLokasi: status.config.namaLokasi,
-              lat: status.config.officeLat,
-              lng: status.config.officeLng,
-              radiusMeter: status.config.radiusMeter,
-            },
-            ...status.config.locations.filter((loc) => loc.isActive),
-          ];
-    const evaluated = locations
-      .map((loc) => ({
-        ...loc,
-        distance: haversineDistanceMeters(coords.lat, coords.lng, loc.lat, loc.lng),
-      }))
-      .sort((a, b) => a.distance - b.distance);
-    const matched = evaluated.find((loc) => loc.distance <= loc.radiusMeter);
-    return { matched, location: matched ?? evaluated[0] };
-  }, [coords, status, isManaged, managed]);
-
+  const {
+    status, now, modeKerja, setModeKerja, catatan, setCatatan, catatanPenugasan,
+    setCatatanPenugasan, penugasanId, setPenugasanId, coords, gpsError, locating,
+    submitting, success, rec, managed, isManaged, allowedModes, requireWfoGps,
+    hasClockedIn, hasClockedOut, outsideSchedule, penugasanOptions, matched, location,
+    canClockInAction, canClockOutAction, penugasanSessions, canStartPenugasan,
+    clockBusy, activeTrip, refreshStatus, requestLocation, handlePenugasanClock,
+    handleTrip, handleClockIn, handleClockOut,
+  } = useClockInOutController(initialStatus, onSuccess);
   if (!status) return null;
+  const nowText = now === null ? "" : formatNowWib(new Date(now));
   const effectiveMode = hasClockedIn ? rec?.modeKerja : modeKerja;
   const start = rec?.jamMasuk ? Date.parse(rec.jamMasuk) : NaN;
   const end = rec?.jamPulang ? Date.parse(rec.jamPulang) : now;
@@ -284,163 +131,9 @@ export function ClockInOutCard({
                 ? "Selamat sore"
                 : "Selamat malam") + ", siap memulai aktivitas?"
         : "";
-  const canClockInAction =
-    (!isManaged || Boolean(managed?.canClockIn)) &&
-    (!outsideSchedule || hasClockedIn || Boolean(penugasanId));
-  const canClockOutAction = !isManaged || Boolean(managed?.canClockOut);
   const visibleModeOptions = MODE_OPTIONS.filter((opt) =>
     allowedModes.includes(opt.value),
   );
-  const penugasanSessions = managed?.penugasanSessions ?? [];
-  const canStartPenugasan = penugasanSessions.some((session) => session.canClockIn);
-  const clockBusy = submitting || locating || success !== null;
-
-  const handlePenugasanClock = async (session: PenugasanSessionStatus) => {
-    const isClockOut = session.canClockOut;
-    if (submittingRef.current || clockBusy || (!isClockOut && !session.canClockIn)) return;
-    submittingRef.current = true;
-    setSubmitting(true);
-    const actionLabel = isClockOut ? "Clock Out Penugasan" : "Clock In Penugasan";
-    try {
-      const currentCoords = await requestLocation();
-      if (!currentCoords) {
-        toast.error("GPS belum tersedia. Coba lagi atau ajukan koreksi.");
-        return;
-      }
-      const input = {
-        penugasanId: session.penugasan.id,
-        accuracy: currentCoords.accuracy,
-        latitude: currentCoords.lat,
-        longitude: currentCoords.lng,
-        catatan: catatanPenugasan.trim() || undefined,
-      };
-      const result = isClockOut
-        ? await clockOutPenugasan(input)
-        : await clockInPenugasan({ ...input, modeKerja });
-      if (!result.ok) {
-        toast.error(result.error);
-        await refreshStatus();
-        return;
-      }
-
-      showSuccess(isClockOut ? "out" : "in");
-      toast.success(`${actionLabel} berhasil.`);
-      setCatatanPenugasan("");
-      await refreshStatus();
-      onSuccess?.();
-    } catch {
-      toast.error(`Gagal melakukan ${actionLabel}.`);
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
-    }
-  };
-
-  const activeTrip = status.trip;
-  const handleTrip = async (action:"depart"|"arrive"|"finish") => {
-    if (!rec || submittingRef.current || clockBusy) return;
-    if (action==="depart" && catatan.trim().length<3) {
-      toast.error("Isi tujuan atau kegiatan dinas terlebih dahulu.");
-      return;
-    }
-    submittingRef.current=true;
-    setSubmitting(true);
-    try {
-      const location = await requestLocation();
-      if (!location) return;
-      await recordTrip({action,recordId:rec.id,tripId:activeTrip?.id,note:catatan.trim(),
-        latitude:location.lat,longitude:location.lng,accuracy:location.accuracy});
-      setCatatan("");
-      toast.success(action==="depart"?"Dinas dimulai":action==="arrive"?"Lokasi tujuan tercatat":"Dinas selesai. Sesi WFO dilanjutkan.");
-      onSuccess?.();
-    } catch { toast.error("Aktivitas belum terkonfirmasi. Periksa kembali status dinas."); }
-    finally {
-      await refreshStatus();
-      submittingRef.current=false;
-      setSubmitting(false);
-    }
-  };
-
-  const handleClockIn = async () => {
-    if (submittingRef.current || locating || success) return;
-    submittingRef.current = true;
-    setSubmitting(true);
-    try {
-      const currentCoords = await requestLocation();
-      if (!currentCoords) {
-        toast.error("GPS belum tersedia. Coba lagi atau ajukan koreksi.");
-        return;
-      }
-
-      const res = await clockIn({
-        modeKerja,
-        accuracy: currentCoords.accuracy,
-        latitude: currentCoords.lat,
-        longitude: currentCoords.lng,
-        catatan: catatan.trim() || undefined,
-        penugasanId: outsideSchedule && penugasanId ? penugasanId : undefined,
-      });
-
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-
-      setStatus((prev) => prev ? { ...prev, record: { id: res.data.id, jamMasuk: res.data.jamMasuk, jamPulang: null, status: res.data.status, modeKerja, keterlambatanMenit: res.data.keterlambatanMenit } } : prev);
-      showSuccess("in");
-      toast.success(
-        res.data.keterlambatanMenit > 0
-          ? `Clock In berhasil (terlambat ${res.data.keterlambatanMenit} menit).`
-          : "Clock In berhasil! Selamat bekerja.",
-      );
-      setCatatan("");
-      await refreshStatus();
-      onSuccess?.();
-    } catch {
-      toast.error("Gagal melakukan Clock In.");
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
-    }
-  };
-
-  const handleClockOut = async () => {
-    if (submittingRef.current || locating || success) return;
-    submittingRef.current = true;
-    setSubmitting(true);
-    try {
-      const currentCoords = await requestLocation();
-      if (!currentCoords) {
-        toast.error("GPS belum tersedia. Coba lagi atau ajukan koreksi.");
-        return;
-      }
-
-      const res = await clockOut({
-        tripId: status?.trip?.id,
-        accuracy: currentCoords.accuracy,
-        latitude: currentCoords.lat,
-        longitude: currentCoords.lng,
-        catatan: catatan.trim() || undefined,
-      });
-
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-
-      setStatus((prev) => prev?.record ? { ...prev, record: { ...prev.record, jamPulang: res.data.jamPulang } } : prev);
-      showSuccess("out");
-      toast.success("Clock Out berhasil! Terima kasih atas kerja keras hari ini.");
-      setCatatan("");
-      await refreshStatus();
-      onSuccess?.();
-    } catch {
-      toast.error("Gagal melakukan Clock Out.");
-    } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
-    }
-  };
 
   return (
     <Card className="relative border-border/70 gap-3 py-4 sm:gap-6 sm:py-6">

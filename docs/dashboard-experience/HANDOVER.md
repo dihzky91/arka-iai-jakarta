@@ -8,6 +8,14 @@
 
 ---
 
+## Pembaruan checkpoint CP-02A
+
+Controller absensi sudah diekstrak dan terhubung ke kartu existing. HOLD BA dan Technical Coordinator ditindaklanjuti dengan reproduksi A2 AF-06 pada CP-01 `e18511a` dan working tree CP-02A. Keduanya gagal dengan expected 3 dan actual 1. Fixture lama memakai total raw dan respons batch tetap. Remediasi tes kini memakai resolver harian produksi untuk memverifikasi PO-01 dan D-04, override revoke, isolasi cache, pengguna tanpa record, serta laporan raw historis. Hasil terfokus 47/47 lulus. Suite penuh mencatat 719 lulus, 29 dilewati, dan sembilan kegagalan baseline `main`. Gate regresi lokal lulus. Lihat [laporan](./TEST_REPORT.md#investigasi-dan-remediasi-a2-af-06).
+
+Rekomendasi teknis GO untuk langkah 2b setelah checkpoint tersedia pada branch remote. Uji browser dan PWA perangkat tetap masuk verifikasi DV-02.
+
+---
+
 ## 1. Riwayat Commit pada Branch `refactor/dashboard-experience`
 
 1. `5fc59cdcf4f0715a3d256c5a88537c123fc45c80` — Base `main` (0 commit baru di `origin/main` pasca-audit).

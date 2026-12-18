@@ -54,8 +54,31 @@ Pengujian dijalankan pada tanggal **18 Desember 2026 WIB** dengan `DATABASE_URL`
 
 ## 3. Verifikasi yang Masih Tertunda (Menunggu `DV-02` s/d `DV-06`)
 
-Bagian berikut **belum dikerjakan** karena penghentian aman konservasi kuota setelah `CP-01`:
-- Matriks regresi Adaptive Attendance Card, PWA resume cooldown/dedup, pergantian tanggal WIB, dan offline state (`DV-02`).
+Verifikasi berikut masih terbuka:
+- Matriks Adaptive Attendance Card dan verifikasi perangkat untuk PWA resume, pergantian tanggal WIB, serta kondisi offline (`DV-02`).
 - Unit/component test unified widget ordering, `alwaysVisible` berdasarkan attendance eligibility (`PO-02`), dan validasi Zod `saveUserDashboardPreferences` (`DV-03`).
 - Benchmark SQL sebelum/sesudah konsolidasi query project-centric, query agenda operasional 8 hari, cache invalidation `DASHBOARD_TAGS.projects`/`agenda`, dan pengukuran pengurangan ukuran initial client bundle `/dashboard` pasca pemisahan Recharts (`DV-04`).
 - Matriks uji responsif 8 viewport (`320px`–`1440px`), 12 preset tema ARKA, verifikasi PWA standalone, dan browser smoke test + screenshot sebelum/sesudah (`DV-05` & `DV-06`).
+
+
+## CP-02A Regresi controller absensi
+
+Basis `e18511a` pada `refactor/dashboard-experience`. Unit ini mengikuti langkah 2a handover `DV-02`. Diff mencakup `ClockInOutCard.tsx`, `useClockInOutController.ts`, dan `clock-in-out-controller.test.tsx`.
+
+- `node node_modules/vitest/vitest.mjs run src/__tests__/lib/clock-in-out-controller.test.tsx` exit 0, 5/5 tes. DOM jsdom memverifikasi kartu yang dipakai saat ini, sinkronisasi prop dan respons kedaluwarsa, visibility/pageshow dan deduplikasi, cooldown 60 detik, pergantian hari WIB dengan work date sesi lama, serta koneksi terputus sebelum dan selama GPS.
+- ESLint terfokus pada tiga file source dan tes serta `git diff --check` exit 0.
+- `npm run typecheck` exit 1 pada runtime lokal dengan sembilan diagnostik TS2345 yang sama seperti baseline di `leave-workdays.test.ts`.
+- Sebelum remediasi, `npm test` dengan `DATABASE_URL` loopback exit 1 (718 lulus, 29 dilewati, 10 gagal). Sembilan kegagalan cocok dengan baseline `main` di atas. Tambahan satu assertion di `a2-attendance-security.test.ts` mengharapkan tiga kehadiran dan menerima satu pada jalur statistik dashboard server. Kode server tersebut berada di luar diff CP-02A.
+- Uji browser/perangkat PWA dan operasi database tetap terbuka. Pengujian lokal memakai status sintetis dan server action tiruan.
+
+### Investigasi dan remediasi A2 AF-06
+
+Perintah reproduksi `node node_modules/vitest/vitest.mjs run src/__tests__/server/a2-attendance-security.test.ts -t "isolates dashboard caches"` dengan `DATABASE_URL` loopback menghasilkan exit 1 pada worktree terisolasi CP-01 `e18511a` dan working tree CP-02A sebelum remediasi. Keduanya menghasilkan expected 3 dan actual 1 pada scope `all`.
+
+Penyebabnya adalah fixture dan assertion yang tertinggal sejak DV-01 beralih ke PO-01. Angka 3 berasal dari riwayat raw (satu ARKA, satu DingTalk tertaut, dan satu DingTalk tanpa tautan). Mock batch mengabaikan `userIds` dan tanggal serta menandai bukti milik pengguna pertama sebagai ARKA dengan ID baris DingTalk. Mock SQL juga belum memodelkan pemilihan kandidat lokal dan pemuatan beberapa pengguna aktif. Pemeriksaan source menegaskan jalur kandidat dan resolver efektif masing-masing menerapkan D-04.
+
+Perbaikan terbatas pada tes A2. Mock batch membentuk hasil per pengguna dan tanggal dengan resolver harian produksi, memakai fixture ARKA milik dua pegawai, DingTalk tertaut dan tanpa tautan, serta pengguna tanpa record. Tes memverifikasi total efektif `all` 2 dan raw 5 dari fixture yang sama, `mine` 1 sesudah override revoke, serta `mine` 0 untuk pegawai tanpa record dan pegawai yang hanya punya DingTalk. Panggilan resolver membuktikan cakupan ID dan cache hit saat pengguna pertama kembali. Tes raw historis existing tetap memeriksa tiga baris, termasuk DingTalk tanpa tautan.
+
+Uji ulang terfokus `node node_modules/vitest/vitest.mjs run src/__tests__/server/a2-attendance-security.test.ts src/__tests__/server/dashboard-dv01-rbac-and-metrics.test.ts src/__tests__/lib/dashboard-quick-actions.test.ts src/__tests__/lib/clock-in-out-controller.test.tsx` exit 0, 47/47 tes di empat file.
+
+Uji ulang `npm test` dengan `DATABASE_URL` loopback exit 1, dengan 719 lulus, 29 dilewati, dan sembilan kegagalan yang sama dengan baseline `main` `5fc59cd`: dua di `cuti-files.test.ts`, satu di `phase2-clock-effective-rbac.test.ts`, dan enam di `phase2-review-fixes.test.ts`. A2 lulus dan tidak ada kegagalan suite baru terhadap baseline. ESLint pada empat file source dan tes exit 0. `npm run typecheck` exit 1 dengan sembilan TS2345 baseline di `leave-workdays.test.ts`. `git diff --check` exit 0. Gate regresi lokal CP-02A lulus untuk handover DV-02B.
