@@ -83,9 +83,11 @@ describe("saveUserDashboardPreferences", () => {
     expect(stored()).toEqual(["metric_keuangan:3:false", "my_tasks:0:true", "my_tasks:9:false"]);
   });
 
-  it("menghapus duplikat dan memaksa alwaysVisible", async () => {
+  it("CP03-REV-04: menghapus duplikat dan menghormati visibilitas Statistik Cepat", async () => {
     await saveUserDashboardPreferences([pref("quick_stats", 0, false), pref("quick_stats", 1, true)]);
-    expect(stored()).toEqual(["quick_stats:0:true"]);
+    expect(stored()).toEqual(["quick_stats:0:false"]);
+    const reloaded = await getUserDashboardPreferences();
+    expect(resolveVisibleWidgets(reloaded, ["projects:view"], false, true).find(w => w.key === "quick_stats")?.visible).toBe(false);
   });
 
   it.each([

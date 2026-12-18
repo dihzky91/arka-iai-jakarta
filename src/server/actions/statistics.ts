@@ -34,7 +34,8 @@ import {
   asc,
 } from "drizzle-orm";
 import type { Capability } from "@/lib/rbac/capabilities";
-import { getTodayIsoInJakarta } from "@/lib/utils";
+import type { RoleDashboardSelection, ProjectDashboardSelection } from "@/lib/dashboard-fetch-plan";
+import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
 import {
   buildKepegawaianScopeSignature,
   computeScopedKepegawaianMetrics,
@@ -966,7 +967,8 @@ function hasAnyCapability(
   return userCaps.some((c) => required.includes(c));
 }
 
-export async function getRoleDashboardData(): Promise<RoleDashboardData> {
+export async function getRoleDashboardData(selection?: RoleDashboardSelection): Promise<RoleDashboardData> {
+  const wants = (key: keyof RoleDashboardSelection) => selection === undefined || selection[key] === true;
   const session = await requireSession();
   const [access, attendanceAccess] = await Promise.all([
     getCurrentUserAccess(),
@@ -1026,7 +1028,7 @@ export async function getRoleDashboardData(): Promise<RoleDashboardData> {
     pendingCuti,
     pendingBatches,
   ] = await Promise.all([
-    canPersuratan
+    canPersuratan && wants("persuratan")
       ? cachedPersuratanMetrics(
           canSuratMasuk,
           canSuratKeluar,
@@ -1034,7 +1036,7 @@ export async function getRoleDashboardData(): Promise<RoleDashboardData> {
           disposisiScope === "mine" ? userId : null,
         )
       : Promise.resolve(null),
-    canKepegawaian
+    canKepegawaian && wants("kepegawaian")
       ? cachedKepegawaianMetrics(
           userId,
           todayWib,
@@ -1042,25 +1044,25 @@ export async function getRoleDashboardData(): Promise<RoleDashboardData> {
           kepegawaianScopes,
         )
       : Promise.resolve(null),
-    canSertifikat ? cachedSertifikatMetrics() : Promise.resolve(null),
-    canKeuangan ? cachedKeuanganMetrics() : Promise.resolve(null),
-    canFullPersuratanAnalytics
+    canSertifikat && wants("sertifikat") ? cachedSertifikatMetrics() : Promise.resolve(null),
+    canKeuangan && wants("keuangan") ? cachedKeuanganMetrics() : Promise.resolve(null),
+    canFullPersuratanAnalytics && wants("stats")
       ? cachedDashboardStats()
       : Promise.resolve(null),
-    canUjian ? cachedStatistikUjian() : Promise.resolve(null),
-    canAnnouncements ? countUnreadAnnouncements() : Promise.resolve(0),
-    canSuratMasuk ? cachedRecentSuratMasuk(5) : Promise.resolve(null),
-    canDisposisi && userId
+    canUjian && wants("ujian") ? cachedStatistikUjian() : Promise.resolve(null),
+    canAnnouncements && wants("announcements") ? countUnreadAnnouncements() : Promise.resolve(0),
+    canSuratMasuk && wants("recentSuratMasuk") ? cachedRecentSuratMasuk(5) : Promise.resolve(null),
+    canDisposisi && userId && wants("recentDisposisi")
       ? cachedRecentDisposisi(userId, 5)
       : Promise.resolve(null),
-    canKepegawaian
+    canKepegawaian && wants("pendingCuti")
       ? cachedPendingCutiList(
           userId,
           kepegawaianScopes.hasGlobalCutiApprove,
           5,
         )
       : Promise.resolve(null),
-    canKeuangan ? cachedPendingBatchList(5) : Promise.resolve(null),
+    canKeuangan && wants("pendingBatches") ? cachedPendingBatchList(5) : Promise.resolve(null),
   ]);
 
   return {
@@ -1182,66 +1184,37 @@ export interface ProjectCentricData {
 
 async function getProjectCentricDataInternal(
   userId: string,
+  todayStr: string,
+  canCalendar: boolean,
+  selection: ProjectDashboardSelection,
 ): Promise<ProjectCentricData> {
-  const todayStr = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-
-  const now = new Date();
-  const sevenDaysLater = new Date(now);
-  sevenDaysLater.setDate(sevenDaysLater.getDate() + 7);
-
   const todayStart = new Date(`${todayStr}T00:00:00+07:00`);
-  const todayEnd = new Date(`${todayStr}T23:59:59+07:00`);
+  const tomorrow = new Date(`${addDaysToIsoDate(todayStr, 1)}T00:00:00+07:00`);
+  const endIso = addDaysToIsoDate(todayStr, 7);
+  const endExclusive = new Date(`${addDaysToIsoDate(todayStr, 8)}T00:00:00+07:00`);
 
   const [
-    overdueResult,
-    openTasksResult,
     eventsTodayResult,
     projectStatusResult,
     taskStatusResult,
-    overdueCountResult,
     myTasksResult,
     upcomingCalendarResult,
     upcomingProjectsResult,
   ] = await Promise.all([
-    // Overdue tasks count
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(projectTasks)
-      .where(
-        and(
-          eq(projectTasks.assigneeId, userId),
-          sql`${projectTasks.status} != 'done'`,
-          sql`${projectTasks.dueDate} < ${todayStr}`,
-        ),
-      ),
-    // Open tasks count
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(projectTasks)
-      .where(
-        and(
-          eq(projectTasks.assigneeId, userId),
-          sql`${projectTasks.status} != 'done'`,
-        ),
-      ),
-    // Events today
-    db
+    // Never query calendar data without its own capability.
+    canCalendar && selection.agenda ? db
       .select({ count: sql<number>`count(*)::int` })
       .from(calendarEvents)
       .where(
         and(
           gte(calendarEvents.startDate, todayStart),
           or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
-          lte(calendarEvents.startDate, todayEnd),
+          sql`${calendarEvents.startDate} < ${tomorrow}`,
+          sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project'`,
         ),
-      ),
+      ) : Promise.resolve([]),
     // Project stats (user's projects)
-    db
+    selection.projects ? db
       .select({
         status: projects.status,
         count: sql<number>`count(*)::int`,
@@ -1250,29 +1223,19 @@ async function getProjectCentricDataInternal(
       .from(projects)
       .innerJoin(projectMembers, eq(projects.id, projectMembers.projectId))
       .where(eq(projectMembers.userId, userId))
-      .groupBy(projects.status),
-    // Task stats by status
-    db
+      .groupBy(projects.status) : Promise.resolve([]),
+    // One grouped query replaces separate open-task and duplicate overdue counts.
+    selection.tasks ? db
       .select({
         status: projectTasks.status,
         count: sql<number>`count(*)::int`,
+        overdue: sql<number>`(count(*) FILTER (WHERE ${projectTasks.status} != 'done' AND ${projectTasks.dueDate} < ${todayStr}))::int`,
       })
       .from(projectTasks)
       .where(eq(projectTasks.assigneeId, userId))
-      .groupBy(projectTasks.status),
-    // Overdue count for task stats
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(projectTasks)
-      .where(
-        and(
-          eq(projectTasks.assigneeId, userId),
-          sql`${projectTasks.status} != 'done'`,
-          sql`${projectTasks.dueDate} < ${todayStr}`,
-        ),
-      ),
+      .groupBy(projectTasks.status) : Promise.resolve([]),
     // My tasks (5 terbaru, open, sorted by due date)
-    db
+    selection.myTasks ? db
       .select({
         id: projectTasks.id,
         title: projectTasks.title,
@@ -1294,9 +1257,9 @@ async function getProjectCentricDataInternal(
         asc(projectTasks.dueDate),
         desc(projectTasks.createdAt),
       )
-      .limit(5),
+      .limit(5) : Promise.resolve([]),
     // Upcoming calendar events (7 days)
-    db
+    canCalendar && selection.agenda ? db
       .select({
         id: calendarEvents.id,
         title: calendarEvents.title,
@@ -1308,13 +1271,14 @@ async function getProjectCentricDataInternal(
         and(
           gte(calendarEvents.startDate, todayStart),
           or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
-          lte(calendarEvents.startDate, sevenDaysLater),
+          sql`${calendarEvents.startDate} < ${endExclusive}`,
+          sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project'`,
         ),
       )
       .orderBy(asc(calendarEvents.startDate))
-      .limit(5),
+      .limit(5) : Promise.resolve([]),
     // Upcoming project start dates (7 days)
-    db
+    canCalendar && selection.agenda ? db
       .select({
         id: projects.id,
         title: projects.title,
@@ -1325,12 +1289,13 @@ async function getProjectCentricDataInternal(
       .where(
         and(
           eq(projectMembers.userId, userId),
+          eq(projects.isTemplate, false),
           gte(projects.startDate, todayStr),
-          lte(projects.startDate, sevenDaysLater.toISOString().slice(0, 10)),
+          lte(projects.startDate, endIso),
         ),
       )
       .orderBy(asc(projects.startDate))
-      .limit(5),
+      .limit(5) : Promise.resolve([]),
   ]);
 
   // Process project stats
@@ -1357,6 +1322,8 @@ async function getProjectCentricDataInternal(
 
   // Process task stats
   const taskMap = new Map(taskStatusResult.map((r) => [r.status, r.count]));
+  const overdueTasks = taskStatusResult.reduce((sum, r) => sum + r.overdue, 0);
+  const myOpenTasks = taskStatusResult.reduce((sum, r) => sum + (r.status === "done" ? 0 : r.count), 0);
 
   // Process my tasks
   const myTasks = myTasksResult.map((t) => ({
@@ -1388,8 +1355,8 @@ async function getProjectCentricDataInternal(
     .slice(0, 5);
 
   return {
-    overdueTasks: overdueResult[0]?.count ?? 0,
-    myOpenTasks: openTasksResult[0]?.count ?? 0,
+    overdueTasks,
+    myOpenTasks,
     eventsToday: eventsTodayResult[0]?.count ?? 0,
     unreadAnnouncements: 0, // Will be filled from layout-level count
     projectStats: {
@@ -1402,7 +1369,7 @@ async function getProjectCentricDataInternal(
       todo: taskMap.get("todo") ?? 0,
       inProgress: taskMap.get("in_progress") ?? 0,
       done: taskMap.get("done") ?? 0,
-      overdue: overdueCountResult[0]?.count ?? 0,
+      overdue: overdueTasks,
     },
     myTasks,
     upcomingEvents,
@@ -1410,20 +1377,23 @@ async function getProjectCentricDataInternal(
 }
 
 const cachedProjectCentricData = unstable_cache(
-  (userId: string) => getProjectCentricDataInternal(userId),
-  [DASHBOARD_TAGS.projects],
-  { tags: [DASHBOARD_TAGS.projects], revalidate: 300 },
+  (userId: string, todayWib: string, canCalendar: boolean, selection: ProjectDashboardSelection) => getProjectCentricDataInternal(userId, todayWib, canCalendar, selection),
+  [DASHBOARD_TAGS.projects, "scoped-dv04-v1"],
+  { tags: [DASHBOARD_TAGS.projects, DASHBOARD_TAGS.agenda], revalidate: 300 },
 );
 
-export async function getProjectCentricData(): Promise<ProjectCentricData> {
+export async function getProjectCentricData(selection?: ProjectDashboardSelection): Promise<ProjectCentricData> {
+  const selected = { tasks: selection === undefined || selection.tasks === true, projects: selection === undefined || selection.projects === true, myTasks: selection === undefined || selection.myTasks === true, agenda: selection === undefined || selection.agenda === true, announcements: selection === undefined || selection.announcements === true };
   const session = await requireCapability("projects:view");
   const access = await getCurrentUserAccess();
+  if (!access) throw new Error("Forbidden");
+  const canCalendar = access.isSuperAdmin || access.capabilities.includes("calendar:view");
   const canAnnouncements = Boolean(
     access?.isSuperAdmin || access?.capabilities.includes("announcement:view"),
   );
   const [projectData, unreadAnnouncements] = await Promise.all([
-    cachedProjectCentricData(session.user.id),
-    canAnnouncements ? countUnreadAnnouncements() : Promise.resolve(0),
+    cachedProjectCentricData(session.user.id, getTodayIsoInJakarta(new Date()), canCalendar, selected),
+    canAnnouncements && selected.announcements ? countUnreadAnnouncements() : Promise.resolve(0),
   ]);
   return {
     ...projectData,

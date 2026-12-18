@@ -1,7 +1,8 @@
 "use server";
 
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { z } from "zod";
 import { db } from "@/server/db";
 import {
@@ -422,6 +423,7 @@ export async function createProject(data: unknown) {
     }
 
     await logProjectActivity(row.id, session.user.id, "created", `Project "${row.title}" dibuat.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     return { ok: true as const, data: row };
   } catch (err) {
@@ -504,6 +506,7 @@ export async function updateProject(id: string, data: unknown) {
     }
 
     await logProjectActivity(projectId, session.user.id, "updated", `Project "${row.title}" diperbarui.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     revalidatePath(`/projects/${projectId}`);
     return { ok: true as const, data: row };
@@ -526,6 +529,8 @@ export async function deleteProject(id: string) {
       .returning({ title: projects.title });
 
     if (!deleted) return { ok: false as const, error: "Project tidak ditemukan." };
+
+    updateTag(DASHBOARD_TAGS.projects);
 
     revalidatePath("/projects");
     return { ok: true as const };
@@ -552,6 +557,7 @@ export async function updateProjectStatus(id: string, status: ProjectStatus) {
     if (!row) return { ok: false as const, error: "Project tidak ditemukan." };
 
     await logProjectActivity(projectId, session.user.id, "status_changed", `Status diubah ke ${parsedStatus}.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     revalidatePath(`/projects/${projectId}`);
     return { ok: true as const, data: row };
@@ -885,6 +891,7 @@ export async function bulkAddProjectMembers(input: {
       revalidatePath(`/projects/${projectId}`);
     }
     if (inserted.length > 0) {
+      updateTag(DASHBOARD_TAGS.projects);
       revalidatePath("/projects");
       revalidateNotificationPaths();
     }
@@ -950,6 +957,7 @@ export async function removeProjectMember(projectId: string, userId: string) {
       .delete(projectMembers)
       .where(and(eq(projectMembers.projectId, parsedId), eq(projectMembers.userId, userId)));
 
+    updateTag(DASHBOARD_TAGS.projects);
     await logProjectActivity(parsedId, session.user.id, "member_removed", "Anggota project dihapus.");
     revalidatePath(`/projects/${parsedId}`);
     return { ok: true as const };
@@ -988,6 +996,7 @@ export async function updateMemberRole(
       .where(and(eq(projectMembers.projectId, parsedId), eq(projectMembers.userId, userId)));
 
     await logProjectActivity(parsedId, session.user.id, "member_role_updated", `Role anggota diubah ke ${parsedRole}.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath(`/projects/${parsedId}`);
     return { ok: true as const };
   } catch (err) {
@@ -1169,6 +1178,7 @@ export async function duplicateProject(sourceId: string) {
     }
 
     await logProjectActivity(newProject.id, session.user.id, "created", `Project diduplikat dari "${source.title}".`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     return { ok: true as const, data: newProject };
   } catch (err) {
@@ -1322,6 +1332,7 @@ export async function createProjectFromTemplate(templateId: string, data: { titl
     }
 
     await logProjectActivity(newProject.id, session.user.id, "created", `Project dibuat dari template "${template.title}".`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     return { ok: true as const, data: newProject };
   } catch (err) {
@@ -1353,6 +1364,7 @@ export async function toggleProjectTemplate(id: string) {
     const desc = nextIsTemplate
       ? `Project "${existing.title}" dijadikan template.`
       : `Project "${existing.title}" tidak lagi menjadi template.`;
+    updateTag(DASHBOARD_TAGS.projects);
     await logProjectActivity(projectId, session.user.id, "template_toggled", desc);
 
     revalidatePath("/projects");

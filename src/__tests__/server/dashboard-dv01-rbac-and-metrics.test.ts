@@ -9,6 +9,7 @@ const {
   computeScopedKepegawaianMetricsMock,
   getScopedPendingCutiListMock,
   dbSelectMock,
+  cacheEntries,
 } = vi.hoisted(() => ({
   requireSessionMock: vi.fn(),
   requireCapabilityMock: vi.fn(),
@@ -18,10 +19,16 @@ const {
   computeScopedKepegawaianMetricsMock: vi.fn(),
   getScopedPendingCutiListMock: vi.fn(),
   dbSelectMock: vi.fn(),
+  cacheEntries: new Map<string, unknown>(),
 }));
 
 vi.mock("next/cache", () => ({
-  unstable_cache: <T extends (...args: never[]) => unknown>(fn: T) => fn,
+  unstable_cache: <T extends (...args: never[]) => unknown>(fn: T, key: string[]) =>
+    (...args: Parameters<T>) => {
+      const cacheKey = JSON.stringify([key, args]);
+      if (!cacheEntries.has(cacheKey)) cacheEntries.set(cacheKey, fn(...args));
+      return cacheEntries.get(cacheKey);
+    },
   updateTag: vi.fn(),
   revalidatePath: vi.fn(),
 }));
@@ -169,6 +176,7 @@ function makeEffectiveDay(
 describe("DV-01 / PO-01 — Effective Attendance Summary & Independent RBAC Scopes", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    cacheEntries.clear();
     dbSelectMock.mockImplementation(() => makeChainResult([]));
   });
 
@@ -310,6 +318,48 @@ describe("DV-01 / PO-01 — Effective Attendance Summary & Independent RBAC Scop
     const withoutPerm = await getProjectCentricData();
     expect(withoutPerm.unreadAnnouncements).toBe(0);
     expect(countUnreadAnnouncementsMock).not.toHaveBeenCalled();
+  });
+
+  it("DV-04: gates agenda payload and query by calendar:view even after revoke, isolates users and consolidates task counts", async () => {
+    const caps = (calendar: boolean) => ({ role: "staff", roleId: null, isSuperAdmin: false,
+      capabilities: calendar ? ["projects:view", "calendar:view"] : ["projects:view"] });
+    requireCapabilityMock.mockResolvedValue({ user: { id: "user-1" } });
+    getCurrentUserAccessMock.mockResolvedValue(caps(true));
+    dbSelectMock.mockImplementation((fields: Record<string, unknown>) => {
+      if ("overdue" in fields) return makeChainResult([
+        { status: "todo", count: 3, overdue: 2 },
+        { status: "in_progress", count: 1, overdue: 0 },
+        { status: "done", count: 5, overdue: 0 },
+      ]);
+      if ("eventType" in fields) return makeChainResult([{ id: "private-1", title: "Allowed agenda", startDate: new Date("2026-12-18T03:00:00Z"), eventType: "other" }]);
+      if ("count" in fields && !("status" in fields)) return makeChainResult([{ count: 1 }]);
+      return makeChainResult([]);
+    });
+    const allowed = await getProjectCentricData();
+    expect(allowed).toMatchObject({ eventsToday: 1, overdueTasks: 2, myOpenTasks: 4, taskStats: { todo: 3, inProgress: 1, done: 5, overdue: 2 } });
+    expect(allowed.upcomingEvents).toHaveLength(1);
+    expect(dbSelectMock).toHaveBeenCalledTimes(6);
+
+    dbSelectMock.mockClear();
+    getCurrentUserAccessMock.mockResolvedValue(caps(false));
+    const denied = await getProjectCentricData();
+    expect(denied.eventsToday).toBe(0);
+    expect(denied.upcomingEvents).toEqual([]);
+    expect(dbSelectMock).toHaveBeenCalledTimes(3);
+    expect(dbSelectMock.mock.calls.every(([fields]) => !("eventType" in fields))).toBe(true);
+
+    dbSelectMock.mockClear();
+    await getProjectCentricData();
+    expect(dbSelectMock).not.toHaveBeenCalled();
+    requireCapabilityMock.mockResolvedValue({ user: { id: "user-2" } });
+    await getProjectCentricData();
+    expect(dbSelectMock).toHaveBeenCalledTimes(3);
+
+    dbSelectMock.mockClear();
+    getCurrentUserAccessMock.mockResolvedValue(caps(true));
+    const hidden = await getProjectCentricData({ tasks: false, projects: false, myTasks: true, agenda: false, announcements: false });
+    expect(hidden.upcomingEvents).toEqual([]);
+    expect(dbSelectMock).toHaveBeenCalledTimes(1);
   });
 
   it("enforces server-side RBAC in getRoleDashboardData: saldo_cuti:view_all gets hasGlobalCutiApprove=false and partial persuratan only loads permitted sub-scopes", async () => {

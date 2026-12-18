@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { useSearchParams, usePathname } from "next/navigation";
+import { useSearchParams, usePathname, useRouter } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   Tabs,
@@ -19,13 +18,12 @@ import {
   Banknote,
 } from "lucide-react";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
-import type { Capability } from "@/lib/rbac/capabilities";
+import { canOpenDashboardTab, type DashboardTab } from "@/lib/dashboard-fetch-plan";
 
 interface TabConfig {
-  value: string;
+  value: DashboardTab;
   label: string;
   icon: typeof LayoutDashboard;
-  capabilityGate?: Capability[];
 }
 
 const ALL_TABS: TabConfig[] = [
@@ -34,42 +32,37 @@ const ALL_TABS: TabConfig[] = [
     value: "persuratan",
     label: "Persuratan",
     icon: Mail,
-    capabilityGate: ["surat_masuk:view", "surat_keluar:view", "disposisi:view"],
   },
   {
     value: "kepegawaian",
     label: "Kepegawaian",
     icon: Users,
-    capabilityGate: ["absensi:view", "cuti:view"],
   },
   {
     value: "sertifikat",
     label: "Sertifikat",
     icon: Award,
-    capabilityGate: ["sertifikat:view"],
   },
   {
     value: "keuangan",
     label: "Keuangan",
     icon: Banknote,
-    capabilityGate: ["keuangan:view"],
   },
   {
     value: "ujian",
     label: "Ujian",
     icon: GraduationCap,
-    capabilityGate: ["jadwal_ujian:view"],
   },
   {
     value: "analitik",
     label: "Analitik Persuratan",
     icon: BarChart3,
-    capabilityGate: ["surat_masuk:view", "surat_keluar:view", "disposisi:view"],
   },
 ];
 
 interface DashboardTabsProps {
-  ringkasan: React.ReactNode;
+  activeTab: DashboardTab;
+  ringkasan?: React.ReactNode;
   persuratan?: React.ReactNode;
   kepegawaian?: React.ReactNode;
   sertifikat?: React.ReactNode;
@@ -78,14 +71,8 @@ interface DashboardTabsProps {
   analitik?: React.ReactNode;
 }
 
-function hasAnyCapability(
-  userCaps: Capability[],
-  required: Capability[],
-): boolean {
-  return userCaps.some((c) => required.includes(c));
-}
-
 export function DashboardTabs({
+  activeTab,
   ringkasan,
   persuratan,
   kepegawaian,
@@ -97,6 +84,7 @@ export function DashboardTabs({
   const { capabilities, isSuperAdmin } = useDashboard();
   const searchParams = useSearchParams();
   const pathname = usePathname();
+  const router = useRouter();
 
   const contentMap: Record<string, React.ReactNode> = {
     ringkasan,
@@ -108,23 +96,13 @@ export function DashboardTabs({
     analitik,
   };
 
-  const visibleTabs = ALL_TABS.filter((tab) => {
-    const hasContent = tab.value === "ringkasan" || contentMap[tab.value] !== undefined;
-    if (!hasContent) return false;
-    if (!tab.capabilityGate) return true;
-    return isSuperAdmin || hasAnyCapability(capabilities, tab.capabilityGate);
-  });
-
-  const [activeTab, setActiveTab] = useState(() => {
-    const tab = searchParams.get("tab") ?? "ringkasan";
-    return visibleTabs.some((t) => t.value === tab) ? tab : (visibleTabs[0]?.value ?? "ringkasan");
-  });
+  const visibleTabs = ALL_TABS.filter(tab => canOpenDashboardTab(tab.value, capabilities, isSuperAdmin));
 
   function onTabChange(value: string) {
-    setActiveTab(value);
     const params = new URLSearchParams(searchParams.toString());
-    params.set("tab", value);
-    window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
+    if (value === "ringkasan") params.delete("tab"); else params.set("tab", value);
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
 
   return (
@@ -161,7 +139,9 @@ export function DashboardTabs({
             transition={{ duration: 0.18, ease: "easeOut" }}
             className="space-y-5 sm:space-y-6"
           >
-            {contentMap[tab.value]}
+            {contentMap[tab.value] ?? (tab.value === activeTab ? (
+              <p className="rounded-2xl border border-border/60 bg-card p-4 text-sm text-muted-foreground">Tidak ada data yang tersedia sesuai akses Anda.</p>
+            ) : null)}
           </motion.div>
         </TabsContent>
       ))}

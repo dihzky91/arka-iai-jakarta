@@ -1,6 +1,6 @@
 "use client";
 
-import { StatsSummary } from "@/components/dashboard/StatsCharts";
+import { StatsSummary } from "@/components/dashboard/StatsSummary";
 import { LazyStatsCharts } from "@/components/dashboard/LazyStatsCharts";
 import { PersuratanWidget } from "@/components/dashboard/PersuratanWidget";
 import { KepegawaianWidget } from "@/components/dashboard/KepegawaianWidget";
@@ -13,6 +13,7 @@ import { DashboardWidgetGrid } from "@/components/dashboard/DashboardWidgetGrid"
 import { DashboardCustomizeDrawer } from "@/components/dashboard/DashboardCustomizeDrawer";
 import type { TodayClockStatus } from "@/server/actions/absensi-clock";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
+import type { DashboardTab } from "@/lib/dashboard-fetch-plan";
 import type { UserWidgetPreference } from "@/lib/dashboard-widgets";
 import type {
   RoleDashboardData,
@@ -27,6 +28,8 @@ interface DashboardContentProps {
   userName: string | null;
   banner?: React.ReactNode;
   attendanceRequired?: boolean;
+  activeTab: DashboardTab;
+  isProjectCentric: boolean;
 }
 
 export function DashboardContent({
@@ -37,32 +40,34 @@ export function DashboardContent({
   userName,
   banner,
   attendanceRequired = false,
+  activeTab,
+  isProjectCentric,
 }: DashboardContentProps) {
   const { capabilities, isSuperAdmin } = useDashboard();
-  const isProjectCentric = !!projectData;
 
   return (
     <div className="space-y-5 sm:space-y-6">
       <div className="flex items-start justify-between gap-4">
         <DashboardHeader userName={userName} />
-        <DashboardCustomizeDrawer
+        {activeTab === "ringkasan" && <DashboardCustomizeDrawer
           preferences={preferences ?? null}
           capabilities={capabilities}
           isSuperAdmin={isSuperAdmin}
           isProjectCentric={isProjectCentric}
           attendanceRequired={attendanceRequired}
-        />
+        />}
       </div>
       {banner}
       <DashboardTabs
+        activeTab={activeTab}
         ringkasan={
-          <DashboardWidgetGrid
+          activeTab === "ringkasan" ? <DashboardWidgetGrid
             data={data}
             projectData={projectData ?? null}
             preferences={preferences ?? null}
             clockStatus={clockStatus ?? null}
             attendanceRequired={attendanceRequired}
-          />
+          /> : undefined
         }
         persuratan={
           data.persuratan ? (

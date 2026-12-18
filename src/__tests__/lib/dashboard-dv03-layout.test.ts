@@ -74,6 +74,13 @@ describe("resolver widget DV-03", () => {
     expect(forced.find((w) => w.key === "clock_in_out")).toMatchObject({ visible: true, alwaysVisible: true });
   });
 
+  it("CP03-REV-04: Statistik Cepat dapat disembunyikan, termasuk saat wajib absen", () => {
+    const prefs = [pref("quick_stats", 0, false), pref("clock_in_out", 1, false)];
+    expect(resolve(prefs, { attendanceRequired: true }).find(w => w.key === "quick_stats"))
+      .toMatchObject({ visible: false, alwaysVisible: false });
+    expect(resolve(prefs, { attendanceRequired: true }).find(w => w.key === "clock_in_out")?.visible).toBe(true);
+  });
+
   it("PO-02 tidak membuka widget tanpa absensi:view", () => {
     const result = resolveVisibleWidgets(null, ["projects:view"], false, true, { attendanceRequired: true });
     expect(result.map((w) => w.key)).not.toContain("clock_in_out");

@@ -194,3 +194,27 @@ Basis `77932e6`. Tes regresi ditulis lebih dulu dan gagal pada kode lama (4 gaga
 Poin "Preferensi lama" pada laporan CP-03 di atas tidak berlaku lagi. Konsekuensi: pengguna yang pernah menyimpan preferensi sebelum DV-03 akan melihat urutan sesuai data tersimpan. Bila urutan itu mengikuti registry lama, kartu absensi pindah ke bagian bawah (dulu selalu di atas). Reset tampilan mengembalikan urutan default.
 
 Hasil: `dashboard-dv03` 43/43; set reviewer (DV-03, DV-01, A2) 80/80; regresi CP-02B 66/66; `npm test` 781 lulus, 29 dilewati, 9 gagal baseline; typecheck dan lint hanya baseline; ESLint file berubah, build dan `git diff --check` exit 0. Tidak ada uji browser ulang karena tidak ada perubahan tata letak.
+
+
+## CP-04A Optimasi dan remediasi CP03-REV-04
+
+Basis `600c7d751d8f5f79db16891baa28a07a3e03da66`; pengujian cloud workspace Linux, Node v24.24.0, Next.js 16.2.6, Vitest 4.1.6. DATABASE_URL hanya loopback invalid, auth build dummy. Tidak ada koneksi Neon/Vercel, perubahan environment remote, atau migrasi.
+
+- CP03-REV-04: `quick_stats` bukan widget wajib; test simpan dan baca ulang serta layout dengan attendance wajib. Tiga remediasi sebelumnya tetap tercakup.
+- DSH-05: cold-read project-centric existing, hitungan statement berdasarkan fixture builder query (bukan EXPLAIN/latency riil): 9 historis → 6 untuk seluruh widget dengan calendar:view, 3 tanpa calendar:view, 1 ketika hanya my_tasks terlihat. Task count open/overdue dikelompokkan dalam query yang sama. Tidak mengklaim penghematan CU aktual.
+- AC-09: grant/revoke calendar:view diuji dengan mock cache yang mempertimbangkan argumen aktual; user kedua tidak membaca cache user pertama. Tanpa izin agenda jumlah 0, array kosong, dan 0 query ke sumber agenda. Event calendar turunan project dikeluarkan; agenda project memakai membership dan mengecualikan template. Cache key memuat user, WIB date, izin kalender, selection.
+- DSH-06: tab dikendalikan URL melalui server navigation; capability gate juga server-side, pilihan widget visible menentukan pengambilan dataset; attendance eligibility masih dibaca di Ringkasan untuk PO-02, banner tetap kontekstual. Browser smoke transition/pref reload belum dijalankan.
+- DSH-09: invalidasi project/core/tasks/milestone/member serta calendar create/update/delete/sync. Ini belum meliputi invalidasi sebelas sumber agenda baru; perlu pengujian integrasi invalidasi runtime pada CP-04B.
+- DSH-10/PO-03 belum selesai: pembatasan 8 hari WIB hanya reader calendar/project existing; belum ada sebelas sumber, overlap multi-day, benchmark agenda terpisah ataupun matriks privasi seluruh sumber.
+
+| Pengujian | Sebelum CP-04A | Setelah perubahan |
+|---|---|---|
+| Full Vitest, loopback | 781 lulus, 29 skip, 9 gagal | 787 lulus, 29 skip, 9 gagal (tiga file baseline sama; exit 1) |
+| Focused DV-01/03/04 | — | 43/43 tes, 4 file, exit 0 |
+| ESLint file TS/TSX diubah/baru | — | Exit 0 |
+| Typecheck | 9 TS2345 `leave-workdays.test.ts` | 9 diagnostik sama; tidak ada error baru |
+| git diff --check | — | Exit 0 |
+
+Bundle dibandingkan terhadap baseline historis 20 chunk/1.097.806 bytes; pengukuran manifest pada build CP-04A mencakup union unique JS chunks dari clientModules. Build lokal bukan pengukuran trafik perangkat; baseline Windows dan build Linux dapat berbeda. Hasil final build dicatat berikutnya.
+
+Build final `npm run build` exit 0 (16/16 static pages), dengan warning Turbopack NFT trace pada konfigurasi/file route dan certificate action; tidak ada perubahan konfigurasi. Hasil manifest final: 17 chunk, 666.513 bytes uncompressed, berkurang 431.293 bytes (~39,29%) dibanding baseline historis; tidak ditemukan string recharts dalam 17 chunk awal. Lazy chart tetap melalui `LazyStatsCharts`. Tidak ada klaim benchmark network/runtime browser. `next-env.d.ts` generated dipulihkan, tidak ikut commit.

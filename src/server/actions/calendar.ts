@@ -1,5 +1,7 @@
 "use server";
 
+import { updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { db } from "@/server/db";
 import {
   calendarEvents,
@@ -66,6 +68,7 @@ export async function createCalendarEvent(input: CalendarEventInput): Promise<Ca
     throw new Error("Failed to create calendar event");
   }
 
+  updateTag(DASHBOARD_TAGS.agenda);
   return result[0];
 }
 
@@ -162,6 +165,7 @@ export async function updateCalendarEvent(
     throw new Error("Failed to update calendar event");
   }
 
+  updateTag(DASHBOARD_TAGS.agenda);
   return result[0];
 }
 
@@ -170,6 +174,7 @@ export async function deleteCalendarEvent(eventId: string, userId: string): Prom
   await db
     .delete(calendarEvents)
     .where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.userId, userId)));
+  updateTag(DASHBOARD_TAGS.agenda);
 
 }
 
@@ -203,6 +208,7 @@ export async function syncDisposisiDeadline(
         updatedAt: new Date(),
       })
       .where(eq(calendarEvents.id, existingEvent.id));
+    updateTag(DASHBOARD_TAGS.agenda);
   } else {
     // Create new event
     await createCalendarEvent({
@@ -250,6 +256,7 @@ export async function syncSuratKeluarEvent(
         updatedAt: new Date(),
       })
       .where(eq(calendarEvents.id, existingEvent.id));
+    updateTag(DASHBOARD_TAGS.agenda);
   } else {
     // Create new event
     await createCalendarEvent({
@@ -303,6 +310,7 @@ export async function syncUjianEvent(
       .update(calendarEvents)
       .set({ title, startDate, endDate, description: descParts.join(" | ") || undefined, updatedAt: new Date() })
       .where(eq(calendarEvents.id, existing[0].id));
+    updateTag(DASHBOARD_TAGS.agenda);
   } else {
     await createCalendarEvent({
       title,
@@ -324,6 +332,7 @@ export async function removeUjianEvent(ujianId: string): Promise<void> {
     .where(
       and(eq(calendarEvents.entitasType, "ujian"), eq(calendarEvents.entitasId, ujianId)),
     );
+  updateTag(DASHBOARD_TAGS.agenda);
 }
 
 export async function syncPenugasanPengawasEvent(
@@ -363,6 +372,7 @@ export async function syncPenugasanPengawasEvent(
         updatedAt: new Date(),
       })
       .where(eq(calendarEvents.id, existing[0].id));
+    updateTag(DASHBOARD_TAGS.agenda);
   } else {
     await createCalendarEvent({
       title,
@@ -385,6 +395,7 @@ export async function removePenugasanPengawasEvent(penugasanId: string): Promise
     .where(
       and(eq(calendarEvents.entitasType, "ujian_pengawas"), eq(calendarEvents.entitasId, penugasanId)),
     );
+  updateTag(DASHBOARD_TAGS.agenda);
 }
 
 export async function syncAdminJagaEvent(
@@ -424,6 +435,7 @@ export async function syncAdminJagaEvent(
         updatedAt: new Date(),
       })
       .where(eq(calendarEvents.id, existing[0].id));
+    updateTag(DASHBOARD_TAGS.agenda);
   } else {
     await createCalendarEvent({
       title,
@@ -446,6 +458,7 @@ export async function removeAdminJagaEvent(adminJagaId: string): Promise<void> {
     .where(
       and(eq(calendarEvents.entitasType, "admin_jaga"), eq(calendarEvents.entitasId, adminJagaId)),
     );
+  updateTag(DASHBOARD_TAGS.agenda);
 }
 
 export async function syncJadwalAdminJagaEvent(
@@ -485,6 +498,7 @@ export async function syncJadwalAdminJagaEvent(
         updatedAt: new Date(),
       })
       .where(eq(calendarEvents.id, existing[0].id));
+    updateTag(DASHBOARD_TAGS.agenda);
   } else {
     await createCalendarEvent({
       title,
@@ -507,6 +521,7 @@ export async function removeJadwalAdminJagaEvent(jadwalId: string): Promise<void
     .where(
       and(eq(calendarEvents.entitasType, "jadwal_admin_jaga"), eq(calendarEvents.entitasId, jadwalId)),
     );
+  updateTag(DASHBOARD_TAGS.agenda);
 }
 
 // ─── BACKFILL ─────────────────────────────────────────────────────────────────
@@ -519,6 +534,7 @@ export async function backfillCalendarEvents(): Promise<void> {
   await db.delete(calendarEvents).where(
     inArray(calendarEvents.entitasType, ["ujian", "ujian_pengawas", "admin_jaga", "jadwal_admin_jaga"]),
   );
+  updateTag(DASHBOARD_TAGS.agenda);
 
   // Backfill jadwalUjian + penugasanPengawas + adminJaga (linked to exam)
   const allUjian = await db
@@ -685,6 +701,7 @@ export async function syncProjectToCalendar(
         updatedAt: new Date(),
       })
       .where(eq(calendarEvents.id, existing[0].id));
+    updateTag(DASHBOARD_TAGS.agenda);
   } else {
     await createCalendarEvent({
       title: `Project: ${projectTitle}`,
@@ -706,6 +723,7 @@ export async function removeProjectCalendarEvent(projectId: string): Promise<voi
     .where(
       and(eq(calendarEvents.entitasType, "project"), eq(calendarEvents.entitasId, projectId)),
     );
+  updateTag(DASHBOARD_TAGS.agenda);
 }
 
 // ─── UNIFIED CALENDAR FEED (OPTIMIZED FOR NEON) ───────────────────────────────

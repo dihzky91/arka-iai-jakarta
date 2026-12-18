@@ -8,6 +8,16 @@
 
 ---
 
+## Checkpoint CP-04A (DV-04 parsial)
+
+PO menyetujui REV-04 dan DV-04; basis implementasi `600c7d751d8f5f79db16891baa28a07a3e03da66`. CP-03 ditutup pada gate lokal: `quick_stats` kini dapat disembunyikan, termasuk saat attendance wajib. Reader project-centric existing tidak mengirim atau query agenda tanpa `calendar:view`; cache menyertakan identitas, tanggal WIB, capability agenda dan selection. Konsolidasi query, selective fetching dan split Recharts sudah tersedia. Tidak ada migrasi, perubahan database/credential, deployment manual atau merge main.
+
+**HOLD penyelesaian CP-04/DV-04.** Langkah berikut CP-04B: implementasikan `dashboard-agenda.ts` untuk sebelas sumber PO-03, dengan proyeksi minimal, overlap multi-day, identitas unik, cakupan own/PIC/approver yang independen, project membership, dan cache invalidation atau cache request-only untuk data sensitif. Pisahkan benchmark agenda dari project metrics. Jangan menggunakan feed bulanan. Uji batas WIB, pergantian hak, penghapusan anggota, own-vs-other HR data, hidden widget, deduplikasi, dan browser URL transitions. Jangan mengubah kontrak kalender/absensi existing. Setelah CP-04B lulus baru DV-05, DV-06 lalu review dan persetujuan staging/UAT terpisah.
+
+Rincian, bukti, dan keterbatasan: [TEST_REPORT](./TEST_REPORT.md#cp-04a-optimasi-dan-remediasi-cp03-rev-04).
+
+---
+
 ## Remediasi HOLD CP-03
 
 `CP03-REV-01` s/d `03` diperbaiki; rincian di [laporan](./TEST_REPORT.md#remediasi-review-cp-03). Status tetap HOLD sampai re-review. `DV-04` wajib menegakkan `calendar:view` pada payload server (catatan di [tracker](./PROGRESS.md)).

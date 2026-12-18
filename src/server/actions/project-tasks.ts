@@ -1,7 +1,8 @@
 "use server";
 
 import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { db } from "@/server/db";
 import {
   jadwalUjian,
@@ -227,6 +228,8 @@ export async function createProjectTask(projectId: string, data: unknown) {
       return inserted;
     });
 
+    updateTag(DASHBOARD_TAGS.projects);
+
     revalidatePath(`/projects/${parsedId}`);
     revalidateNotificationPaths();
     return { ok: true as const, data: row };
@@ -415,6 +418,8 @@ export async function updateProjectTask(id: string, data: unknown) {
       await recalculateProjectProgress(row.projectId);
     }
 
+    updateTag(DASHBOARD_TAGS.projects);
+
     revalidatePath(`/projects/${row.projectId}`);
     revalidateNotificationPaths();
     return { ok: true as const, data: row };
@@ -464,6 +469,8 @@ export async function deleteProjectTask(id: string) {
     await logProjectActivity(existing.projectId, session.user.id, "task_deleted", `Task "${existing.title}" dihapus.`);
     await recalculateProjectProgress(existing.projectId);
 
+    updateTag(DASHBOARD_TAGS.projects);
+
     revalidatePath(`/projects/${existing.projectId}`);
     return { ok: true as const };
   } catch (err) {
@@ -510,6 +517,7 @@ export async function createProjectMilestone(projectId: string, data: unknown) {
     if (!row) throw new Error("INSERT_FAILED");
 
     await logProjectActivity(parsedId, session.user.id, "milestone_created", `Milestone "${row.title}" dibuat.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath(`/projects/${parsedId}`);
     return { ok: true as const, data: row };
   } catch (err) {
@@ -558,6 +566,7 @@ export async function updateProjectMilestone(id: string, data: unknown) {
     if (!row) return { ok: false as const, error: "Milestone tidak ditemukan." };
 
     await logProjectActivity(row.projectId, session.user.id, "milestone_updated", `Milestone "${row.title}" diperbarui.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath(`/projects/${row.projectId}`);
     return { ok: true as const, data: row };
   } catch (err) {
@@ -611,6 +620,8 @@ export async function toggleProjectMilestone(id: string) {
       : `Milestone "${row.title}" dibuka kembali.`;
     await logProjectActivity(row.projectId, session.user.id, action, desc);
 
+    updateTag(DASHBOARD_TAGS.projects);
+
     revalidatePath(`/projects/${row.projectId}`);
     return { ok: true as const, data: row };
   } catch (err) {
@@ -646,6 +657,7 @@ export async function deleteProjectMilestone(id: string) {
     await db.delete(projectMilestones).where(eq(projectMilestones.id, milestoneId));
 
     await logProjectActivity(existing.projectId, session.user.id, "milestone_deleted", `Milestone "${existing.title}" dihapus.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath(`/projects/${existing.projectId}`);
     return { ok: true as const };
   } catch (err) {
@@ -837,6 +849,7 @@ export async function autoGenerateBrevetTasks(projectId: string) {
     );
 
     await recalculateProjectProgress(parsedId);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath(`/projects/${parsedId}`);
     return { ok: true as const, count: newTasks.length };
   } catch (err) {
@@ -917,6 +930,7 @@ export async function syncBrevetTasks(projectId: string) {
     );
 
     await recalculateProjectProgress(parsedId);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath(`/projects/${parsedId}`);
     return { ok: true as const, count: newTasks.length };
   } catch (err) {
@@ -1077,6 +1091,7 @@ export async function applyTaskTemplateToProject(
       "task_template_applied",
       `${rowsToInsert.length} tugas ditambahkan dari ${sourceLabel}.`,
     );
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath(`/projects/${parsedProjectId}`);
     return { ok: true as const, count: rowsToInsert.length };
   } catch (err) {
