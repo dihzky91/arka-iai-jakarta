@@ -13,3 +13,9 @@ QA-F11: Clock In uses emerald-700 with white text, hover emerald-800 (both share
 - Focused Vitest dashboard-attendance-card + clock-in-out-controller: 25/25 pass including new validation/no GPS/no mutation test and button class.
 - Actual axe across themes, runtime and device QA remain open. CP-08A result unchanged. No changes to DB or deployment yet. Production HOLD.
 - Next CP-08C safe offline fallback (never cache sensitive authenticated HTML/API; no offline mutation queue), then CP-08D staging-only fixture and redeploy, CP-08E independent QA.
+
+## CP-08C — Safe PWA navigation fallback
+SW cache v3; same-origin GET document navigation network-only with no-store, generic offline 503 HTML document only on fetch rejection. No user data or URL embedded in fallback, no authenticated page/API/RSC caching, no queued writes. API, POST and cross-origin fetch untouched; server 403/other HTTP responses retained. Existing icon cache and push logic unchanged.
+- VM service-worker tests 3/3 pass; node --check SW and diff check pass. ESLint test pass, sw.js ignored by existing lint config.
+- Actual installation, offline reload, reconnect, and multi-account browser checks still open. No deployment or fixture mutation in CP-08A/B/C.
+- Safe handoff point: CP-08D prepare isolated staging synthetic data and preview for exact remote HEAD; inspect target and protect against real external actions. CP-08E Claude QA and PO gate. Production HOLD.
