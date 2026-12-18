@@ -116,6 +116,27 @@ run("DV-06 — SQL nyata pada PostgreSQL lokal", () => {
     expect(data.agenda.todayCountExact).toBe(false);
   });
 
+  it("QA-F01: 45 agenda multi-hari + awal besok dan H+2 tetap terlihat", async () => {
+    for (let i = 0; i < 45; i++) {
+      await pool.query(
+        "insert into calendar_events (id,title,event_type,start_date,end_date,all_day,is_public) values ($1,$2,'other',$3,$4,true,true)",
+        [`dv06-fixture-multi-${i}`, `Multi ${i}`, `${plus(-2)} 00:00`, `${plus(3)} 00:00`],
+      );
+    }
+    for (const offset of [1, 2]) {
+      await pool.query(
+        "insert into calendar_events (id,title,event_type,start_date,end_date,all_day,is_public) values ($1,$2,'other',$3,$3,true,true)",
+        [`dv06-fixture-new-${offset}`, `Mulai H+${offset}`, `${plus(offset)} 00:00`],
+      );
+    }
+    const { getProjectCentricData } = await import("@/server/actions/statistics");
+    const data = await getProjectCentricData();
+    expect(data.agenda.upcoming.map((i) => i.title)).toEqual(expect.arrayContaining(["Mulai H+1", "Mulai H+2"]));
+    expect(data.agenda.upcoming.some((i) => i.title.startsWith("Multi "))).toBe(true);
+    expect(data.agenda.upcoming).toHaveLength(10);
+    expect(data.agenda.todayCountExact).toBe(false);
+  });
+
   it("agenda menghitung pasti ≤ 40 dan tidak membocorkan event privat milik user lain", async () => {
     await seedEvents(12, 2, { priv: true });
     const { getProjectCentricData } = await import("@/server/actions/statistics");

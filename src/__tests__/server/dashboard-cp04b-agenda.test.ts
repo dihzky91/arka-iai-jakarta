@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Stmt = { table: string; joins: string[]; sql: string; params: unknown[]; limit?: number };
 const h = vi.hoisted(() => ({
   statements: [] as Stmt[],
-  rows: {} as Record<string, unknown[] | ((s: { params: unknown[]; limit?: number }) => unknown[])>,
+  rows: {} as Record<string, unknown[] | ((s: Stmt) => unknown[])>,
   cache: new Map<string, unknown>(),
   tagIndex: new Map<string, Set<string>>(),
   cacheRuns: { n: 0 },
@@ -47,7 +47,14 @@ vi.mock("@/server/db", async () => {
           const q = dialect.sqlToQuery(cond);
           stmt.sql = q.sql; stmt.params = q.params; return chain;
         };
-        chain.orderBy = () => chain;
+        chain.orderBy = (...order: Parameters<typeof dialect.sqlToQuery>[0][]) => {
+          for (const term of order) {
+            const q = dialect.sqlToQuery(term);
+            stmt.sql += ` ORDER BY ${q.sql}`;
+            stmt.params.push(...q.params);
+          }
+          return chain;
+        };
         chain.limit = (n: number) => { stmt.limit = n; h.statements.push(stmt); const src = h.rows[stmt.table]; const list = typeof src === "function" ? src(stmt) : (src ?? []); return Promise.resolve(list.slice(0, n)); };
         return chain;
       },
@@ -504,9 +511,9 @@ describe("CP04B-REV-02 (residual) — kuota hari ini tidak menghabiskan agenda b
     startDate: new Date(iso), endDate: null as Date | null, allDay: false,
   });
   /** Meniru DB: query "future" (parameter 00:00 WIB besok) hanya mengembalikan baris yang beririsan dengan besok. */
-  const dbLike = (all: ReturnType<typeof calRow>[]) => (stmt: { params: unknown[] }) => {
+  const dbLike = (all: ReturnType<typeof calRow>[]) => (stmt: { params: unknown[]; sql: string }) => {
     const future = stmt.params.some((p) => p instanceof Date && p.toISOString() === TOMORROW_TS);
-    return all.filter((r) => !future || (r.endDate ?? r.startDate).toISOString() >= TOMORROW_TS).sort((a, b) => +a.startDate - +b.startDate);
+    return all.filter((r) => !future || (r.endDate ?? r.startDate).toISOString() >= TOMORROW_TS).sort((a, b) => (future && stmt.sql.includes("CASE WHEN") ? Number(a.startDate.toISOString() < TOMORROW_TS) - Number(b.startDate.toISOString() < TOMORROW_TS) : 0) || +a.startDate - +b.startDate);
   };
   const read = (caps: Capability[], selection = { today: true, upcoming: true }, su = false) =>
     readDashboardAgenda({ userId: "me", todayIso: TODAY, access: access(caps, su), selection });
@@ -535,6 +542,25 @@ describe("CP04B-REV-02 (residual) — kuota hari ini tidak menghabiskan agenda b
     expect(out.upcoming.map((i) => i.id)).toEqual(["calendar_event:awal", "calendar_event:terpotong"]);
     expect(out.todayCount).toBe(41);
     expect(out.todayCountExact).toBe(false);
+  });
+
+  it("QA-F01: 45 agenda berkepanjangan tidak menutupi awal baru besok dan H+2", async () => {
+    h.rows.calendar_events = dbLike([
+      ...Array.from({ length: 45 }, (_, i) => ({
+        ...calRow(`multi-${i}`, "2026-12-16T00:00:00Z"),
+        endDate: new Date("2026-12-21T05:00:00Z"),
+      })),
+      calRow("besok", "2026-12-19T03:00:00Z"),
+      calRow("h2", "2026-12-20T03:00:00Z"),
+    ]);
+    const out = await read(["calendar:view"]);
+    expect(out.upcoming.map((i) => i.id)).toEqual(expect.arrayContaining(["calendar_event:besok", "calendar_event:h2"]));
+    expect(out.upcoming).toHaveLength(10);
+    expect(out.upcoming.some((i) => i.id.startsWith("calendar_event:multi-"))).toBe(true);
+    expect(out.todayCountExact).toBe(false);
+    const follow = h.statements.filter((s) => s.table === "calendar_events")[1]!;
+    expect(follow.sql).toContain("CASE WHEN");
+    expect(follow.limit).toBe(AGENDA_ROWS_PER_SOURCE);
   });
 
   it("dampak statement: +1 hanya untuk sumber yang penuh; query lanjutan LIMIT 40, mulai besok, predikat RBAC/entitas tetap", async () => {

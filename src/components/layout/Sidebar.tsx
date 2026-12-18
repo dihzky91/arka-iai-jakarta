@@ -343,7 +343,7 @@ export function Sidebar({
                       {appName}
                     </span>
                   </div>
-                  <p className="truncate text-[11px] leading-tight text-sidebar-foreground/55">
+                  <p className="truncate text-[11px] leading-tight text-sidebar-foreground">
                     IAI Jakarta
                   </p>
                 </div>
@@ -356,7 +356,7 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => setDesktopCollapsed(true)}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sidebar-foreground/50 transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label="Perkecil sidebar"
                   >
                     <PanelLeftClose className="h-4 w-4" />
@@ -378,7 +378,7 @@ export function Sidebar({
                     <button
                       type="button"
                       onClick={onOpenSearch}
-                      className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-sidebar-foreground/10 bg-sidebar-accent/55 text-sidebar-foreground/70 transition-all hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-sidebar-foreground/10 bg-sidebar-accent/55 text-sidebar-foreground transition-all hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-label="Cari cepat (Ctrl+K)"
                     >
                       <Search className="h-4 w-4" />
@@ -392,11 +392,11 @@ export function Sidebar({
                 <button
                   type="button"
                   onClick={onOpenSearch}
-                  className="group flex w-full items-center gap-2.5 rounded-xl border border-sidebar-foreground/10 bg-sidebar-accent/50 px-3 py-2 text-left text-xs text-sidebar-foreground/60 transition-all hover:border-sidebar-foreground/20 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="group flex w-full items-center gap-2.5 rounded-xl border border-sidebar-foreground/10 bg-sidebar-accent/50 px-3 py-2 text-left text-xs text-sidebar-foreground transition-all hover:border-sidebar-foreground/20 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <Search className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground/50 transition-colors group-hover:text-sidebar-foreground" />
+                  <Search className="h-3.5 w-3.5 shrink-0 text-sidebar-foreground transition-colors group-hover:text-sidebar-foreground" />
                   <span className="flex-1 truncate">Cari cepat...</span>
-                  <kbd className="rounded-md border border-sidebar-foreground/15 bg-sidebar-bg/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sidebar-foreground/60">
+                  <kbd className="rounded-md border border-sidebar-foreground/15 bg-sidebar-bg/70 px-1.5 py-0.5 font-mono text-[10px] font-medium text-sidebar-foreground">
                     Ctrl K
                   </kbd>
                 </button>
@@ -422,7 +422,7 @@ export function Sidebar({
                   (desktopCollapsed ? (
                     <div className="mx-auto my-2.5 h-px w-7 bg-sidebar-foreground/12" />
                   ) : (
-                    <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-sidebar-foreground/45">
+                    <p className="mb-1.5 px-2.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-sidebar-foreground">
                       {cluster.label}
                     </p>
                   ))}
@@ -457,7 +457,7 @@ export function Sidebar({
                                   "relative mx-auto flex h-10 w-10 items-center justify-center rounded-xl transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                   isItemActive
                                     ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
-                                    : "text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                                    : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
                                 )}
                               >
                                 <section.icon
@@ -498,7 +498,7 @@ export function Sidebar({
                               ? "bg-primary text-primary-foreground shadow-sm shadow-primary/25"
                               : isFlyoutOpen
                                 ? "bg-sidebar-accent text-sidebar-foreground"
-                                : "text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                                : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-foreground",
                           )}
                         >
                           <section.icon
@@ -521,7 +521,7 @@ export function Sidebar({
                         return (
                           <div
                             key={section.title}
-                            className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] text-sidebar-foreground/45"
+                            className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] text-sidebar-foreground"
                           >
                             <singleItem.icon className="h-4 w-4 shrink-0" />
                             <span className="flex-1 truncate">
@@ -541,7 +541,7 @@ export function Sidebar({
                             "group relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-[13.5px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                             isItemActive
                               ? "font-medium text-primary-foreground"
-                              : "font-medium text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
+                              : "font-medium text-sidebar-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
                           )}
                         >
                           {isItemActive && (
@@ -560,7 +560,7 @@ export function Sidebar({
                               "relative z-10 h-4 w-4 shrink-0 transition-transform duration-150 group-hover:scale-105",
                               isItemActive
                                 ? "text-primary-foreground"
-                                : "text-sidebar-foreground/55 group-hover:text-sidebar-foreground",
+                                : "text-sidebar-foreground group-hover:text-sidebar-foreground",
                             )}
                             strokeWidth={isItemActive ? 2.3 : 1.9}
                           />
@@ -592,7 +592,7 @@ export function Sidebar({
                             "group flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13.5px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                             isSectionActive
                               ? "font-semibold text-sidebar-foreground"
-                              : "font-medium text-sidebar-foreground/75 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
+                              : "font-medium text-sidebar-foreground hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
                           )}
                         >
                           <section.icon
@@ -600,7 +600,7 @@ export function Sidebar({
                               "h-4 w-4 shrink-0 transition-colors",
                               isSectionActive
                                 ? "text-primary"
-                                : "text-sidebar-foreground/55 group-hover:text-sidebar-foreground",
+                                : "text-sidebar-foreground group-hover:text-sidebar-foreground",
                             )}
                             strokeWidth={isSectionActive ? 2.3 : 1.9}
                           />
@@ -616,8 +616,8 @@ export function Sidebar({
 
                           <ChevronDown
                             className={cn(
-                              "h-3.5 w-3.5 shrink-0 text-sidebar-foreground/45 transition-transform duration-200",
-                              isOpen && "rotate-180 text-sidebar-foreground/70",
+                              "h-3.5 w-3.5 shrink-0 text-sidebar-foreground transition-transform duration-200",
+                              isOpen && "rotate-180 text-sidebar-foreground",
                             )}
                           />
                         </button>
@@ -654,11 +654,11 @@ export function Sidebar({
                                       return (
                                         <li key={item.href}>
                                           {showGroupLabel && (
-                                            <p className="mb-1 mt-2.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/40 first:mt-1">
+                                            <p className="mb-1 mt-2.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground first:mt-1">
                                               {item.group}
                                             </p>
                                           )}
-                                          <div className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-sidebar-foreground/40">
+                                          <div className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] text-sidebar-foreground">
                                             <item.icon className="h-3.5 w-3.5 shrink-0" />
                                             <span className="flex-1 truncate">
                                               {item.label}
@@ -672,7 +672,7 @@ export function Sidebar({
                                     return (
                                       <li key={item.href}>
                                         {showGroupLabel && (
-                                          <p className="mb-1 mt-2.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground/40 first:mt-1">
+                                          <p className="mb-1 mt-2.5 px-2.5 text-[10px] font-semibold uppercase tracking-wider text-sidebar-foreground first:mt-1">
                                             {item.group}
                                           </p>
                                         )}
@@ -685,7 +685,7 @@ export function Sidebar({
                                             "group relative flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                             isItemActive
                                               ? "font-medium text-primary-foreground"
-                                              : "text-sidebar-foreground/70 hover:bg-sidebar-accent/65 hover:text-sidebar-foreground",
+                                              : "text-sidebar-foreground hover:bg-sidebar-accent/65 hover:text-sidebar-foreground",
                                           )}
                                         >
                                           {isItemActive && (
@@ -704,7 +704,7 @@ export function Sidebar({
                                               "relative z-10 h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:scale-105",
                                               isItemActive
                                                 ? "text-primary-foreground"
-                                                : "text-sidebar-foreground/50 group-hover:text-sidebar-foreground",
+                                                : "text-sidebar-foreground group-hover:text-sidebar-foreground",
                                             )}
                                             strokeWidth={
                                               isItemActive ? 2.3 : 1.9
@@ -757,7 +757,7 @@ export function Sidebar({
                   <button
                     type="button"
                     onClick={() => setDesktopCollapsed(false)}
-                    className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-sidebar-foreground/10 bg-sidebar-accent/55 text-sidebar-foreground/75 transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl border border-sidebar-foreground/10 bg-sidebar-accent/55 text-sidebar-foreground transition-colors hover:bg-primary hover:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     aria-label="Perlebar sidebar"
                   >
                     <PanelLeftOpen className="h-4 w-4" />
@@ -768,14 +768,14 @@ export function Sidebar({
                 </TooltipContent>
               </Tooltip>
             ) : (
-              <div className="flex items-center justify-between text-[11px] text-sidebar-foreground/55">
+              <div className="flex items-center justify-between text-[11px] text-sidebar-foreground">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500/90 shadow-[0_0_6px_rgba(16,185,129,0.5)]" />
-                  <span className="truncate font-medium text-sidebar-foreground/75">
+                  <span className="truncate font-medium text-sidebar-foreground">
                     {appName} Workspace
                   </span>
                 </div>
-                <span className="shrink-0 font-mono text-[10px] opacity-75">
+                <span className="shrink-0 font-mono text-[10px]">
                   IAI JKT
                 </span>
               </div>

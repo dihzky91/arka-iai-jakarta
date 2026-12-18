@@ -311,7 +311,7 @@
   --warning-foreground: hsl(194 14% 40%);
   --ring: hsl(175 59% 40%);
   --sidebar-bg: hsl(44 60% 89%);
-  --sidebar-foreground: hsl(194 14% 40%);
+  --sidebar-foreground: hsl(194 20% 25%);
   --sidebar-accent: hsl(44 45% 83%);
 }
 
@@ -392,7 +392,7 @@
   --popover-foreground: hsl(210 40% 98%);
   --border: hsl(217.2 32.6% 22%);
   --input: hsl(217.2 32.6% 22%);
-  --primary: hsl(239 84% 67%);
+  --primary: hsl(239 84% 62%);
   --primary-foreground: hsl(0 0% 100%);
   --secondary: hsl(217.2 32.6% 17.5%);
   --secondary-foreground: hsl(210 40% 98%);
