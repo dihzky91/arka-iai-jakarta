@@ -1,3 +1,6 @@
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
+import { gpsEvents } from "@/server/lib/attendance-gps";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -55,6 +58,10 @@ vi.mock("@/server/lib/attendance-schedule", async (importOriginal) => {
   return {
     ...actual,
     resolveAttendanceSchedule: resolveAttendanceScheduleMock,
+    resolveAttendanceScheduleBatch: async ({ userIds, dates, now, executor }: Parameters<typeof actual.resolveAttendanceScheduleBatch>[0]) =>
+      new Map(await Promise.all(userIds.flatMap((uid) => dates.map(async (date) =>
+        [`${uid}:${date}`, await resolveAttendanceScheduleMock(uid, date, { now, executor })] as const
+      )))),
     ensureAttendanceDaySnapshot: ensureAttendanceDaySnapshotMock,
     acquireAttendanceDayLock: acquireAttendanceDayLockMock,
     getGroupShiftStartTimesForDateInTx: getGroupShiftStartTimesForDateInTxMock,
@@ -151,6 +158,17 @@ function makeLegacySchedule(workDate: string): ResolvedAttendanceSchedule {
     leave: "none",
     requiredIntervals: [],
   };
+}
+
+const GPS = { latitude: -6.2088, longitude: 106.8456, accuracy: 10 };
+const params = (condition: SQL) => new PgDialect().sqlToQuery(condition).params;
+function emptyQuery() {
+  const empty = Promise.resolve([] as never[]);
+  const builder = {
+    where: () => builder, orderBy: () => builder, limit: () => empty,
+    then: (resolve: (value: never[]) => unknown) => empty.then(resolve),
+  };
+  return builder;
 }
 
 function makeScheduledShift(
@@ -263,18 +281,21 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
     dbMock.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => {
       const tx = {
         select: () => ({
-          from: (table: unknown) => ({
-            where: () => ({
+          from: (table: unknown) => {
+            if (table === attendancePenugasanSessions || table === pengajuanPenugasan || table === gpsEvents) return emptyQuery();
+            return {
+            where: (condition: SQL) => ({
               limit: () => {
                 if (table === users) return Promise.resolve([{ id: "u-1", isActive: true }]);
-                if (table === absensiKaryawan) return Promise.resolve(storedRows[0] ? [storedRows[0]] : []);
+                if (table === absensiKaryawan) return Promise.resolve(storedRows.filter((row) => params(condition).includes(row.tanggal)));
                 return Promise.resolve([]);
               },
             }),
-          }),
+          }; },
         }),
-        insert: () => ({
+        insert: (table: unknown) => ({
           values: (val: Record<string, unknown>) => {
+            if (table !== absensiKaryawan) return Promise.resolve([]);
             storedRows.push({
               id: String(val.id),
               tanggal: String(val.tanggal),
@@ -304,7 +325,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
     // Pemanggil mencoba menyisipkan options.now palsu (08:00 WIB) -> harus diabaikan!
     const spoofedClockIn = await (
       clockIn as unknown as (i: unknown, extra: unknown) => Promise<{ ok: boolean; data?: { jamMasuk: string; keterlambatanMenit: number } }>
-    )({ modeKerja: "wfo" }, { now: new Date("2026-12-10T01:00:00.000Z") });
+    )({ modeKerja: "wfo", ...GPS }, { now: new Date("2026-12-10T01:00:00.000Z") });
 
     expect(spoofedClockIn.ok).toBe(true);
     expect(spoofedClockIn.data?.jamMasuk).toBe("2026-12-10T02:15:00.000Z");
@@ -314,7 +335,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
     vi.setSystemTime(new Date("2026-12-10T10:30:00.000Z"));
     const spoofedClockOut = await (
       clockOut as unknown as (i: unknown, extra: unknown) => Promise<{ ok: boolean; data?: { jamPulang: string } }>
-    )({}, { now: new Date("2026-12-10T11:30:00.000Z") });
+    )(GPS, { now: new Date("2026-12-10T11:30:00.000Z") });
     expect(spoofedClockOut.ok).toBe(true);
     expect(spoofedClockOut.data?.jamPulang).toBe("2026-12-10T10:30:00.000Z");
 
@@ -668,7 +689,6 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
     ];
 
     // Helper mock sederhana yang membaca `absensiKaryawan` khusus sumber='arka' per tanggal
-    let requestedDateForArka: string = "2026-12-10";
     const makeExec = () => ({
       select: () => ({
         from: (table: unknown) => {
@@ -695,13 +715,14 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
           if (table === absensiLocations) {
             return { orderBy: () => Promise.resolve([]) };
           }
+          if (table === attendancePenugasanSessions || table === pengajuanPenugasan || table === gpsEvents) return emptyQuery();
           return {
-            where: () => ({
+            where: (condition: SQL) => ({
               limit: () => {
                 if (table === users) return Promise.resolve([{ id: "u-1", isActive: true }]);
                 if (table === absensiKaryawan) {
                   const found = dbRows.find(
-                    (r) => r.sumber === "arka" && r.tanggal === requestedDateForArka,
+                    (r) => r.sumber === "arka" && params(condition).includes(r.tanggal),
                   );
                   return Promise.resolve(found ? [found] : []);
                 }
@@ -711,8 +732,9 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
           };
         },
       }),
-      insert: () => ({
+      insert: (table: unknown) => ({
         values: (val: Record<string, unknown>) => {
+          if (table !== absensiKaryawan) return Promise.resolve([]);
           dbRows.push({
             id: String(val.id),
             userId: "u-1",
@@ -733,9 +755,9 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
       }),
       update: () => ({
         set: (patch: Record<string, unknown>) => ({
-          where: () => {
+          where: (condition: SQL) => {
             const target = dbRows.find(
-              (r) => r.sumber === "arka" && r.tanggal === requestedDateForArka,
+              (r) => r.sumber === "arka" && params(condition).includes(r.id),
             );
             if (target && patch.jamPulang) {
               target.jamPulang = patch.jamPulang as Date;
@@ -755,14 +777,13 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
     resolveAttendanceScheduleMock.mockImplementation(async (_uid: string, d: string) =>
       makeLegacySchedule(d),
     );
-    requestedDateForArka = "2026-12-10";
 
     // Clock Out sebelum Clock In ARKA ditolak meski ada baris manual lokal hari ini
-    const badLegacyOut = await clockOut({});
+    const badLegacyOut = await clockOut(GPS);
     expect(badLegacyOut.ok).toBe(false);
 
     // Clock In hari ini LULUS pada 2026-12-10 (tidak terblokir baris kemarin maupun manual lokal)
-    const legacyIn = await clockIn({ modeKerja: "wfo" });
+    const legacyIn = await clockIn({ modeKerja: "wfo", ...GPS });
     expect(legacyIn.ok).toBe(true);
     if (legacyIn.ok) {
       expect(legacyIn.data.workDate).toBe("2026-12-10");
@@ -777,57 +798,12 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
       d === "2026-12-09" ? makeLegacySchedule(d) : makeScheduledShift(d),
     );
 
-    // `getLegacyArkaRow` dipanggil dulu untuk todayWib (kosong), lalu yesterdayWib (open legacy row)
-    let arkaCallSeq = 0;
-    const makeCutoverExec = () => ({
-      ...makeExec(),
-      select: () => ({
-        from: (table: unknown) => {
-          if (table === absensiConfig || table === absensiLocations) {
-            return makeExec().select().from(table);
-          }
-          return {
-            where: () => ({
-              limit: () => {
-                if (table === users) return Promise.resolve([{ id: "u-1", isActive: true }]);
-                if (table === absensiKaryawan) {
-                  // Urutan query di cutover: todayWib (kosong) -> yesterdayWib (open legacy) -> targetWorkDate yesterdayWib
-                  const isTodayCheck = arkaCallSeq % 3 === 0;
-                  arkaCallSeq += 1;
-                  const target = isTodayCheck
-                    ? undefined
-                    : dbRows.find((r) => r.id === "legacy-yest-open");
-                  return Promise.resolve(target ? [target] : []);
-                }
-                return Promise.resolve([]);
-              },
-            }),
-          };
-        },
-      }),
-      update: () => ({
-        set: (patch: Record<string, unknown>) => ({
-          where: () => {
-            const row = dbRows.find((r) => r.id === "legacy-yest-open");
-            if (row && patch.jamPulang) row.jamPulang = patch.jamPulang as Date;
-            return Promise.resolve([]);
-          },
-        }),
-      }),
-    });
-
-    dbMock.select.mockImplementation(() => makeCutoverExec().select());
-    dbMock.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) =>
-      cb(makeCutoverExec()),
-    );
-
     const statusDuringCutover = await getTodayClockStatus();
     expect(statusDuringCutover?.tanggal).toBe("2026-12-09");
     expect(statusDuringCutover?.managed?.canClockOut).toBe(true);
     expect(statusDuringCutover?.managed?.canClockIn).toBe(false);
 
-    arkaCallSeq = 0;
-    const cutoverOut = await clockOut({});
+    const cutoverOut = await clockOut(GPS);
     expect(cutoverOut.ok).toBe(true);
     if (cutoverOut.ok) {
       expect(cutoverOut.data.workDate).toBe("2026-12-09");
@@ -1063,7 +1039,6 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
       };
     });
 
-    let activeQueryDate = "2026-12-10";
     const makeExec = () => ({
       select: () => ({
         from: (table: unknown) => {
@@ -1088,22 +1063,13 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
             };
           }
           if (table === absensiLocations) return { orderBy: () => Promise.resolve([]) };
-          if (table === pengajuanPenugasan || table === attendancePenugasanSessions) {
-            const empty = Promise.resolve([] as never[]);
-            const builder = {
-              where: () => builder,
-              orderBy: () => empty,
-              limit: () => empty,
-              then: (resolve: (value: never[]) => unknown) => empty.then(resolve),
-            };
-            return builder;
-          }
+          if (table === attendancePenugasanSessions || table === pengajuanPenugasan || table === gpsEvents) return emptyQuery();
           return {
-            where: () => ({
+            where: (condition: SQL) => ({
               limit: () => {
                 if (table === users) return Promise.resolve([{ id: "u-1", isActive: true }]);
                 if (table === absensiKaryawan) {
-                  const found = rows.find((r) => r.tanggal === activeQueryDate);
+                  const found = rows.find((r) => params(condition).includes(r.tanggal));
                   return Promise.resolve(found ? [found] : []);
                 }
                 return Promise.resolve([]);
@@ -1112,8 +1078,9 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
           };
         },
       }),
-      insert: () => ({
+      insert: (table: unknown) => ({
         values: (val: Record<string, unknown>) => {
+          if (table !== absensiKaryawan) return Promise.resolve([]);
           rows.push({
             id: String(val.id),
             tanggal: String(val.tanggal),
@@ -1133,8 +1100,8 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
       }),
       update: () => ({
         set: (patch: Record<string, unknown>) => ({
-          where: () => {
-            const target = rows.find((r) => r.tanggal === activeQueryDate);
+          where: (condition: SQL) => {
+            const target = rows.find((r) => params(condition).includes(r.id));
             if (target && patch.jamPulang) target.jamPulang = patch.jamPulang as Date;
             return Promise.resolve([]);
           },
@@ -1162,13 +1129,12 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
       catatan: null,
       attendanceSnapshotId: null,
     });
-    activeQueryDate = "2026-12-10";
     const statusBeforeClose = await getTodayClockStatus();
     expect(statusBeforeClose?.tanggal).toBe("2026-12-10");
     expect(statusBeforeClose?.managed?.canClockOut).toBe(true);
     expect(statusBeforeClose?.managed?.canClockIn).toBe(false);
 
-    const closedToday = await clockOut({});
+    const closedToday = await clockOut(GPS);
     expect(closedToday.ok).toBe(true);
     expect(rows[0]?.jamPulang).toBeTruthy();
 
@@ -1178,38 +1144,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
     expect(statusAfterClose?.managed?.isManaged).toBe(true);
     expect(statusAfterClose?.managed?.canClockIn).toBe(true);
 
-    // Pada `clockIn` untuk 2026-12-11: query pertama cek legacy 2026-12-10 (sudah ditutup),
-    // query kedua cek existingArka untuk 2026-12-11 (kosong -> insert baris baru dengan snapshotId!)
-    let arkaSelectSeq = 0;
-    const makeClockInTomorrowExec = () => ({
-      ...makeExec(),
-      select: () => ({
-        from: (table: unknown) => {
-          if (table === absensiConfig || table === absensiLocations) {
-            return makeExec().select().from(table);
-          }
-          return {
-            where: () => ({
-              limit: () => {
-                if (table === users) return Promise.resolve([{ id: "u-1", isActive: true }]);
-                if (table === absensiKaryawan) {
-                  const seq = arkaSelectSeq++;
-                  const targetDate = seq === 0 ? "2026-12-10" : "2026-12-11";
-                  const found = rows.find((r) => r.tanggal === targetDate);
-                  return Promise.resolve(found ? [found] : []);
-                }
-                return Promise.resolve([]);
-              },
-            }),
-          };
-        },
-      }),
-    });
-    dbMock.transaction.mockImplementationOnce(async (cb: (tx: unknown) => Promise<unknown>) =>
-      cb(makeClockInTomorrowExec()),
-    );
-
-    const ciTomorrow = await clockIn({ modeKerja: "wfo" });
+    const ciTomorrow = await clockIn({ modeKerja: "wfo", ...GPS });
     expect(ciTomorrow.ok).toBe(true);
     if (ciTomorrow.ok) {
       expect(ciTomorrow.data.workDate).toBe("2026-12-11");

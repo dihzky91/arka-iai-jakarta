@@ -56,7 +56,7 @@ export const AGENDA_WINDOW_DAYS = 8;
 export const AGENDA_ROWS_PER_SOURCE = 40;
 export const AGENDA_TODAY_LIMIT = 8;
 export const AGENDA_UPCOMING_LIMIT = 10;
-export const AGENDA_CACHE_VERSION = "agenda-cp04b-v3";
+export const AGENDA_CACHE_VERSION = "agenda-cp04b-v4";
 
 export interface DashboardAgendaItem {
   /** Stabil, unik per sumber: `${source}:${rowId}`. */
@@ -391,7 +391,7 @@ type SourceKey = (typeof SOURCE_KEYS)[number];
  * Kuota "hari ini" dan "mendatang" dipisah secara hemat: query utama per sumber mengambil jendela penuh urut
  * tanggal mulai dengan `LIMIT cap+1`. Hanya bila sebuah sumber penuh DAN baris ke-`cap` masih mulai pada/sebelum
  * hari ini (volume hari ini menghabiskan kuota), dijalankan SATU query lanjutan untuk sumber itu yang hanya
- * mengambil agenda yang mulai besok s/d hari ke-7 (`LIMIT cap`). Total statement dengan demikian 11 pada volume
+ * mengambil agenda yang beririsan dengan besok s/d hari ke-7 (`LIMIT cap`). Total statement dengan demikian 11 pada volume
  * normal dan paling banyak 11 + jumlah sumber yang penuh (maks. 22), dan query lanjutan tidak jalan bila widget
  * "Event Mendatang" tidak tampil.
  */
@@ -403,7 +403,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
   const tomorrowIso = addDaysToIsoDate(todayIso, 1);
   const tomorrowTs = parseIsoDateTimeInJakarta(tomorrowIso, "00:00");
   const none = <T,>() => Promise.resolve([] as T[]);
-  // "window": beririsan dengan [hari ini, H+7]; "future": hanya yang mulai besok s/d H+7.
+  // "window": beririsan dengan [hari ini, H+7]; "future": beririsan dengan [besok, H+7].
   const lower = (m: RangeMode) => (m === "future" ? tomorrowIso : todayIso);
   const limit = (m: RangeMode) => (m === "future" ? cap : cap + 1);
 
@@ -418,7 +418,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
           or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
           sql`${calendarEvents.startDate} < ${endExclusiveTs}`,
           m === "future"
-            ? sql`${calendarEvents.startDate} >= ${tomorrowTs}`
+            ? sql`COALESCE(${calendarEvents.endDate}, ${calendarEvents.startDate}) >= ${tomorrowTs}`
             : sql`COALESCE(${calendarEvents.endDate}, ${calendarEvents.startDate}) >= ${startTs}`,
           sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project'`,
           sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project_milestone'`,
@@ -454,7 +454,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
           isNull(coursePauses.cancelledAt),
           or(isNull(coursePauses.kelasId), ne(kelasPelatihan.status, "cancelled")),
           lte(coursePauses.startDate, endIso),
-          m === "future" ? gte(coursePauses.startDate, tomorrowIso) : gte(coursePauses.endDate, todayIso),
+          gte(coursePauses.endDate, lower(m)),
         )).orderBy(asc(coursePauses.startDate)).limit(limit(m))
       : none(),
 
@@ -488,7 +488,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
         }).from(pengajuanCuti).innerJoin(users, eq(users.id, pengajuanCuti.userId)).where(and(
           eq(pengajuanCuti.status, "disetujui"),
           lte(pengajuanCuti.tanggalMulai, endIso),
-          m === "future" ? gte(pengajuanCuti.tanggalMulai, tomorrowIso) : gte(pengajuanCuti.tanggalSelesai, todayIso),
+          gte(pengajuanCuti.tanggalSelesai, lower(m)),
           scopes.cutiAll ? undefined : eq(pengajuanCuti.userId, userId),
         )).orderBy(asc(pengajuanCuti.tanggalMulai)).limit(limit(m))
       : none(),
@@ -512,7 +512,7 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
         }).from(projects).innerJoin(projectMembers, eq(projectMembers.projectId, projects.id)).where(and(
           eq(projectMembers.userId, userId), eq(projects.isTemplate, false), isNotNull(projects.startDate),
           lte(projects.startDate, endIso),
-          m === "future" ? gte(projects.startDate, tomorrowIso) : sql`COALESCE(${projects.endDate}, ${projects.startDate}) >= ${todayIso}`,
+          sql`COALESCE(${projects.endDate}, ${projects.startDate}) >= ${lower(m)}`,
         )).orderBy(asc(projects.startDate)).limit(limit(m))
       : none(),
 
@@ -567,8 +567,12 @@ export async function fetchAgendaRows({ userId, scopes, window }: AgendaQueryCon
     if (saturated.length > 0) {
       const extra = await Promise.all(saturated.map((key) => q[key]("future")));
       saturated.forEach((key, i) => {
-        // Baris lanjutan mulai >= besok sedangkan baris utama mulai <= hari ini, jadi tidak ada duplikat.
-        (result[key] as unknown[]).push(...(extra[i] as unknown[]));
+        // Agenda multi-hari dapat muncul pada kedua hasil. Gabungkan per ID.
+        const target = result[key] as { id: string }[];
+        const seen = new Set(target.map((row) => row.id));
+        for (const row of extra[i] as { id: string }[]) {
+          if (!seen.has(row.id)) { target.push(row); seen.add(row.id); }
+        }
       });
     }
   }

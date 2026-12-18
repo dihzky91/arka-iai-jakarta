@@ -99,7 +99,7 @@ export function DashboardAttendanceCard({
           <div className="flex items-center gap-2">
             <Clock className="size-4 text-primary-text" aria-hidden="true" />
             <CardTitle className="text-base">Absensi Harian</CardTitle>
-            <Badge variant={state === "working" ? "default" : "secondary"} className={state === "working" ? "text-primary-text" : undefined}>{stateLabel}</Badge>
+            <Badge variant={state === "working" ? "default" : "secondary"} className={state === "working" ? "text-foreground" : undefined}>{stateLabel}</Badge>
           </div>
           <p className="text-sm font-semibold tabular-nums">
             {now === null ? "—" : formatNowWib(new Date(now))}{" "}

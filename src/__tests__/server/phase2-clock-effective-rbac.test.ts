@@ -1,3 +1,6 @@
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
+import { gpsEvents } from "@/server/lib/attendance-gps";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
@@ -54,6 +57,10 @@ vi.mock("@/server/lib/attendance-schedule", async (importOriginal) => {
   return {
     ...actual,
     resolveAttendanceSchedule: resolveAttendanceScheduleMock,
+    resolveAttendanceScheduleBatch: async ({ userIds, dates, now, executor }: Parameters<typeof actual.resolveAttendanceScheduleBatch>[0]) =>
+      new Map(await Promise.all(userIds.flatMap((uid) => dates.map(async (date) =>
+        [`${uid}:${date}`, await resolveAttendanceScheduleMock(uid, date, { now, executor })] as const
+      )))),
     ensureAttendanceDaySnapshot: ensureAttendanceDaySnapshotMock,
     acquireAttendanceDayLock: acquireAttendanceDayLockMock,
   };
@@ -83,6 +90,8 @@ import {
 import { createAttendanceShift } from "@/server/actions/attendance-management";
 import {
   absensiKaryawan,
+  attendancePenugasanSessions,
+  pengajuanPenugasan,
   attendanceDaySnapshots,
   attendanceGroupMemberships,
   pengajuanCuti,
@@ -94,6 +103,17 @@ import {
   SYNTHETIC_LOCATIONS,
   SYNTHETIC_RAW_ATTENDANCE_ROWS,
 } from "@/__tests__/fixtures/attendance-phase2.fixtures";
+
+const GPS = { latitude: -6.2088, longitude: 106.8456, accuracy: 10 };
+const params = (condition: SQL) => new PgDialect().sqlToQuery(condition).params;
+function emptyQuery() {
+  const empty = Promise.resolve([] as never[]);
+  const builder = {
+    where: () => builder, orderBy: () => builder, limit: () => empty,
+    then: (resolve: (value: never[]) => unknown) => empty.then(resolve),
+  };
+  return builder;
+}
 
 function makeScheduledShift(
   workDate: string,
@@ -470,20 +490,22 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
 
           const tx = {
             select: () => ({
-              from: (table: unknown) => ({
-                where: () => ({
+              from: (table: unknown) => {
+                if (table === attendancePenugasanSessions || table === pengajuanPenugasan || table === gpsEvents) return emptyQuery();
+                return {
+                where: (condition: SQL) => ({
                   limit: () => {
                     if (table === users) {
                       return Promise.resolve([{ id: "user-night-1", isActive: true }]);
                     }
                     if (table === absensiKaryawan) {
-                      const found = draftRows.find((r) => r.tanggal === workDate);
+                      const found = draftRows.find((r) => params(condition).includes(r.tanggal));
                       return Promise.resolve(found ? [found] : []);
                     }
                     return Promise.resolve([]);
                   },
                 }),
-              }),
+              }; },
             }),
             insert: (table: unknown) => ({
               values: (val: Record<string, unknown>) => {
@@ -530,13 +552,13 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
     const clockInTime = new Date("2026-12-10T15:05:00.000Z"); // 22:05 WIB
     vi.setSystemTime(clockInTime);
     writeAuditLogMock.mockRejectedValueOnce(new Error("Audit DB error"));
-    await expect(clockIn({ modeKerja: "wfo" })).rejects.toThrow("Gagal mencatat Clock In.");
+    await expect(clockIn({ modeKerja: "wfo", ...GPS })).rejects.toThrow("Gagal mencatat Clock In.");
     expect(arkaRows).toHaveLength(0);
 
     // 2. Dua clock-in paralel -> hanya 1 berhasil, 1 ditolak
     const [ci1, ci2] = await Promise.all([
-      clockIn({ modeKerja: "wfo" }),
-      clockIn({ modeKerja: "wfo" }),
+      clockIn({ modeKerja: "wfo", ...GPS }),
+      clockIn({ modeKerja: "wfo", ...GPS }),
     ]);
     expect([ci1.ok, ci2.ok].sort()).toEqual([false, true]);
     expect(arkaRows).toHaveLength(1);
@@ -547,7 +569,7 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
     //    tercatat pada workDate awal (2026-12-10)!
     const clockOutTime = new Date("2026-12-10T23:15:00.000Z");
     vi.setSystemTime(clockOutTime);
-    const co = await clockOut({});
+    const co = await clockOut(GPS);
     expect(co.ok).toBe(true);
     if (co.ok) {
       expect(co.data.workDate).toBe("2026-12-10");

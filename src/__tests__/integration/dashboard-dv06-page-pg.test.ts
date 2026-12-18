@@ -1,15 +1,17 @@
 /**
  * DV-06 — halaman `/dashboard` (server) dijalankan terhadap PostgreSQL lokal sementara (BUKAN Neon/staging):
  * pemilihan tab, gerbang RBAC tab, selective fetching per tab, dan preferensi tersimpan terbaca kembali oleh page.
- * Dilewati kecuali `DV06_LOCAL_PG_URL` menunjuk host lokal.
+ * Dilewati bila `DV06_LOCAL_PG_URL` kosong; guard disposable DB + opt-in wajib.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@/server/db/schema";
 
-const url = process.env.DV06_LOCAL_PG_URL ?? "";
-const run = url && /@(127\.0\.0\.1|localhost)[:/]/.test(url) ? describe : describe.skip;
+import { assertDv06Database, validateDv06LocalUrl } from "./dv06-local-db";
+
+const url = validateDv06LocalUrl(process.env.DV06_LOCAL_PG_URL, process.env.DV06_ALLOW_DESTRUCTIVE_TESTS);
+const run = url ? describe : describe.skip;
 const h = vi.hoisted(() => ({
   n: { v: 0 },
   dbRef: { db: null as unknown },
@@ -41,10 +43,11 @@ run("DV-06 — halaman dashboard pada SQL nyata", () => {
   let pool: Pool;
   beforeAll(async () => {
     pool = new Pool({ connectionString: url });
+    await assertDv06Database(pool, url!);
     const q = pool.query.bind(pool) as (...a: unknown[]) => unknown;
     (pool as unknown as { query: unknown }).query = (...a: unknown[]) => { h.n.v += 1; return q(...a); };
     h.dbRef.db = drizzle(pool, { schema });
-    await pool.query("delete from user_dashboard_preferences");
+    await pool.query("delete from user_dashboard_preferences where user_id='pg-user'");
     await pool.query("delete from users where id='pg-user'");
     await pool.query("insert into users (id, nama_lengkap, email) values ('pg-user','Pengguna PG','pg@example.test')");
   });
@@ -94,7 +97,7 @@ run("DV-06 — halaman dashboard pada SQL nyata", () => {
   it("preferensi tersimpan terbaca kembali oleh page dan data project hanya untuk widget yang tampil", async () => {
     h.access = { isSuperAdmin: false, capabilities: ["projects:view", "calendar:view"], role: "staff" };
     const { saveUserDashboardPreferences } = await import("@/server/actions/dashboard-preferences");
-    await pool.query("delete from user_dashboard_preferences");
+    await pool.query("delete from user_dashboard_preferences where user_id='pg-user'");
     const all = ["quick_stats", "projects_overview", "tasks_overview", "my_tasks", "upcoming_events", "today_agenda"];
     expect((await saveUserDashboardPreferences(all.map((widgetKey, i) => ({ widgetKey, visible: widgetKey === "today_agenda", sortOrder: all.length - i })))).ok).toBe(true);
     const { props, statements } = await page(undefined);

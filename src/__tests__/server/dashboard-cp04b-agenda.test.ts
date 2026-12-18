@@ -501,12 +501,12 @@ describe("CP04B-REV-02 (residual) — kuota hari ini tidak menghabiskan agenda b
   const TOMORROW_TS = "2026-12-18T17:00:00.000Z";
   const calRow = (id: string, iso: string) => ({
     id, title: id, eventType: "other", entitasType: null, entitasId: null,
-    startDate: new Date(iso), endDate: null, allDay: false,
+    startDate: new Date(iso), endDate: null as Date | null, allDay: false,
   });
-  /** Meniru DB: query "future" (parameter 00:00 WIB besok) hanya mengembalikan baris yang mulai >= besok. */
+  /** Meniru DB: query "future" (parameter 00:00 WIB besok) hanya mengembalikan baris yang beririsan dengan besok. */
   const dbLike = (all: ReturnType<typeof calRow>[]) => (stmt: { params: unknown[] }) => {
     const future = stmt.params.some((p) => p instanceof Date && p.toISOString() === TOMORROW_TS);
-    return all.filter((r) => !future || r.startDate.toISOString() >= TOMORROW_TS).sort((a, b) => +a.startDate - +b.startDate);
+    return all.filter((r) => !future || (r.endDate ?? r.startDate).toISOString() >= TOMORROW_TS).sort((a, b) => +a.startDate - +b.startDate);
   };
   const read = (caps: Capability[], selection = { today: true, upcoming: true }, su = false) =>
     readDashboardAgenda({ userId: "me", todayIso: TODAY, access: access(caps, su), selection });
@@ -520,6 +520,21 @@ describe("CP04B-REV-02 (residual) — kuota hari ini tidak menghabiskan agenda b
     expect(out.todayCountExact).toBe(false);
     expect(out.todayCount).toBe(AGENDA_ROWS_PER_SOURCE);
     expect(out.today.length).toBeLessThanOrEqual(8);
+  });
+
+  it("agenda multi-hari yang terpotong tetap muncul, tanpa duplikasi", async () => {
+    const ongoing = (id: string, start: string) => ({
+      ...calRow(id, start), endDate: new Date("2026-12-19T05:00:00Z"),
+    });
+    h.rows.calendar_events = dbLike([
+      ongoing("awal", "2026-12-18T00:00:00Z"),
+      ...Array.from({ length: 45 }, (_, i) => calRow(`t${i}`, "2026-12-18T01:00:00Z")),
+      ongoing("terpotong", "2026-12-18T10:00:00Z"),
+    ]);
+    const out = await read(["calendar:view"]);
+    expect(out.upcoming.map((i) => i.id)).toEqual(["calendar_event:awal", "calendar_event:terpotong"]);
+    expect(out.todayCount).toBe(41);
+    expect(out.todayCountExact).toBe(false);
   });
 
   it("dampak statement: +1 hanya untuk sumber yang penuh; query lanjutan LIMIT 40, mulai besok, predikat RBAC/entitas tetap", async () => {
@@ -565,7 +580,7 @@ describe("CP04B-REV-02 (residual) — kuota hari ini tidak menghabiskan agenda b
     ];
     h.rows.pengajuan_cuti = (stmt) => {
       const future = stmt.params.includes("2026-12-19");
-      return all.filter((r) => !future || r.tanggalMulai >= "2026-12-19");
+      return all.filter((r) => !future || r.tanggalSelesai >= "2026-12-19");
     };
     const out = await read(["calendar:view", "cuti:view"]);
     expect(out.upcoming.map((i) => i.id)).toEqual(["cuti:cuti-besok"]);

@@ -1,6 +1,6 @@
 /**
  * DV-06 — benchmark jumlah statement & waktu `getProjectCentricData()` pada PostgreSQL lokal sementara.
- * Dilewati kecuali `DV06_LOCAL_PG_URL` menunjuk host lokal. Berkas yang sama dijalankan pada baseline `main`
+ * Dilewati bila `DV06_LOCAL_PG_URL` kosong; guard disposable DB + opt-in wajib. Berkas yang sama dijalankan pada baseline `main`
  * (5fc59cd) dan pada HEAD agar perbandingannya apel-dengan-apel. Waktu pada DB lokal bukan indikasi latensi Neon;
  * yang bermakna adalah jumlah statement (round-trip) dan kebenaran hasil.
  */
@@ -9,8 +9,10 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@/server/db/schema";
 
-const url = process.env.DV06_LOCAL_PG_URL ?? "";
-const run = url && /@(127\.0\.0\.1|localhost)[:/]/.test(url) ? describe : describe.skip;
+import { assertDv06Database, validateDv06LocalUrl } from "./dv06-local-db";
+
+const url = validateDv06LocalUrl(process.env.DV06_LOCAL_PG_URL, process.env.DV06_ALLOW_DESTRUCTIVE_TESTS);
+const run = url ? describe : describe.skip;
 const h = vi.hoisted(() => ({ n: { v: 0 }, dbRef: { db: null as unknown } }));
 
 vi.mock("next/cache", () => ({
@@ -36,14 +38,15 @@ run("DV-06 benchmark dashboard project-centric", () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: url });
+    await assertDv06Database(pool, url!);
     const q = pool.query.bind(pool) as (...a: unknown[]) => unknown;
     (pool as unknown as { query: unknown }).query = (...a: unknown[]) => { h.n.v += 1; return q(...a); };
     h.dbRef.db = drizzle(pool, { schema });
-    await pool.query("delete from calendar_events");
+    await pool.query("delete from calendar_events where id like 'dv06-fixture-%'");
     await pool.query("delete from users where id='bench-user'");
     await pool.query("insert into users (id, nama_lengkap, email) values ('bench-user','Bench','bench@example.test')");
-    const rows = Array.from({ length: 12 }, (_, i) => `('b${i}','Agenda ${i}','other','${today} 00:00','${today} 00:00',true,true,null)`)
-      .concat([`('bt','Besok','other','${tomorrow} 00:00','${tomorrow} 00:00',true,true,null)`]);
+    const rows = Array.from({ length: 12 }, (_, i) => `('dv06-fixture-bench-${i}','Agenda ${i}','other','${today} 00:00','${today} 00:00',true,true,null)`)
+      .concat([`('dv06-fixture-bench-t','Besok','other','${tomorrow} 00:00','${tomorrow} 00:00',true,true,null)`]);
     await pool.query(`insert into calendar_events (id,title,event_type,start_date,end_date,all_day,is_public,user_id) values ${rows.join(",")}`);
   });
   afterAll(async () => { await pool?.end(); });

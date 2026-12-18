@@ -62,3 +62,6 @@ Pengujian responsif 8 viewport, 12 tema, reduced motion, offline/resume sintetis
 ## CP-06 / DV-06 (menunggu review independen akhir)
 
 Audit DV-01..05, verifikasi SQL nyata pada PostgreSQL lokal sementara (bukan Neon), tes DV-05 deterministik, token `--primary-text`, target sentuh tablet (`pointer-coarse`), lima tes baseline diperbaiki (baseline 9 → 4 gagal), benchmark sebelum/sesudah. Rekomendasi: **GO bersyarat ke staging/UAT, HOLD production** — lihat [FINAL_REPORT.md](./FINAL_REPORT.md). Tidak ada perubahan DB bersama, deployment, kredensial, atau merge ke `main`.
+
+### Remediasi independen CP-06
+R-01: 4 tes absensi sebelumnya gagal lulus tanpa perubahan logika produksi. R-06: overlap multi-hari dan deduplikasi; R-05: badge status absensi menggunakan foreground. Guard integrasi diperketat dan cleanup dibatasi fixture. Bukti dan batasan di FINAL_REPORT §12 dan TEST_REPORT. Tidak ada staging/production/DB/merge main.

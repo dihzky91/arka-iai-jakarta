@@ -196,3 +196,7 @@ Harness pengujian ada di `dv05-harness/` (README di dalamnya); bukan route aplik
 ## CP-06 — Final verification
 
 Baca [FINAL_REPORT.md](./FINAL_REPORT.md). Tes integrasi SQL nyata: `src/__tests__/integration/*` (dilewati tanpa `DV06_LOCAL_PG_URL`; hanya host lokal; jalankan `--no-file-parallelism`). Database lokal dibuat dengan `drizzle-kit push` terhadap PostgreSQL lokal sementara — jangan arahkan ke Neon. Item terbuka untuk agent berikutnya: perbaiki 4 tes absensi basi (R-01), UAT perangkat, ukur Neon staging, keputusan PO R-03..R-06.
+
+## Handover remediasi CP-06 independen
+
+Basis `7b65756`. R-01 ditutup pada level unit (14/14 tes dua berkas). R-06 query overlap interval + deduplikasi (cache v4), SQL lokal perlu retest. R-05 badge absensi diperbaiki, browser/axe ulang diperlukan; Midnight Header dan risiko sidebar tetap terbuka. Guard integrasi sekarang memerlukan database lokal disposable dan opt-in, lihat FINAL_REPORT §12. Benchmark `BENCH_SU=1` bukan page Super Admin. Gate tersisa: PostgreSQL disposable dengan guard baru, preview/UAT staging setelah persetujuan, pengukuran Neon, perangkat fisik/PWA, kontras layout dan persetujuan merge. Jangan merge main.

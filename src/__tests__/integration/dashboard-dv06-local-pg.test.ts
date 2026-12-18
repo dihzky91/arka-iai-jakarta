@@ -1,7 +1,7 @@
 /**
  * DV-06 — verifikasi SQL nyata pada PostgreSQL lokal sementara (BUKAN Neon/staging/production).
  *
- * Dilewati kecuali `DV06_LOCAL_PG_URL` diisi dan menunjuk host lokal.
+ * Dilewati bila `DV06_LOCAL_PG_URL` kosong; guard disposable DB + opt-in wajib.
  * Jalankan berurutan (`vitest run src/__tests__/integration --no-file-parallelism`): berkas berbagi satu database. Schema dibuat oleh `drizzle-kit push`
  * pada database lokal itu. Menutup celah suite lain yang seluruhnya memakai mock DB: sintaks SQL, hitungan
  * statement, kuota agenda, scope RBAC, dan persistensi preferensi diuji terhadap mesin SQL sungguhan.
@@ -11,9 +11,10 @@ import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "@/server/db/schema";
 
-const url = process.env.DV06_LOCAL_PG_URL ?? "";
-const isLocal = /@(127\.0\.0\.1|localhost)[:/]/.test(url);
-const run = url && isLocal ? describe : describe.skip;
+import { assertDv06Database, validateDv06LocalUrl } from "./dv06-local-db";
+
+const url = validateDv06LocalUrl(process.env.DV06_LOCAL_PG_URL, process.env.DV06_ALLOW_DESTRUCTIVE_TESTS);
+const run = url ? describe : describe.skip;
 
 const h = vi.hoisted(() => ({
   statements: { n: 0 },
@@ -47,6 +48,7 @@ run("DV-06 — SQL nyata pada PostgreSQL lokal", () => {
 
   beforeAll(async () => {
     pool = new Pool({ connectionString: url });
+    await assertDv06Database(pool, url!);
     const original = pool.query.bind(pool) as (...a: unknown[]) => unknown;
     (pool as unknown as { query: unknown }).query = (...a: unknown[]) => {
       h.statements.n += 1;
@@ -59,8 +61,8 @@ run("DV-06 — SQL nyata pada PostgreSQL lokal", () => {
   });
 
   beforeEach(async () => {
-    await pool.query("delete from user_dashboard_preferences");
-    await pool.query("delete from calendar_events");
+    await pool.query("delete from user_dashboard_preferences where user_id in ('dv06-user','dv06-other')");
+    await pool.query("delete from calendar_events where id like 'dv06-fixture-%'");
     await pool.query("delete from users where id in ('dv06-user','dv06-other')");
     await pool.query(
       "insert into users (id, nama_lengkap, email) values ('dv06-user','DV06 User','dv06@example.test'),('dv06-other','DV06 Other','dv06o@example.test')",
@@ -71,9 +73,9 @@ run("DV-06 — SQL nyata pada PostgreSQL lokal", () => {
 
   async function seedEvents(todayCount: number, tomorrowCount: number, extra: { priv?: boolean } = {}) {
     const rows: string[] = [];
-    for (let i = 0; i < todayCount; i++) rows.push(`('t${i}','Hari ini ${i}','other','${today} 00:00','${today} 00:00',true,true,null)`);
-    for (let i = 0; i < tomorrowCount; i++) rows.push(`('b${i}','Besok ${i}','other','${plus(1)} 00:00','${plus(1)} 00:00',true,true,null)`);
-    if (extra.priv) rows.push(`('priv','RAHASIA orang lain','other','${today} 00:00','${today} 00:00',true,false,'dv06-other')`);
+    for (let i = 0; i < todayCount; i++) rows.push(`('dv06-fixture-t${i}','Hari ini ${i}','other','${today} 00:00','${today} 00:00',true,true,null)`);
+    for (let i = 0; i < tomorrowCount; i++) rows.push(`('dv06-fixture-b${i}','Besok ${i}','other','${plus(1)} 00:00','${plus(1)} 00:00',true,true,null)`);
+    if (extra.priv) rows.push(`('dv06-fixture-priv','RAHASIA orang lain','other','${today} 00:00','${today} 00:00',true,false,'dv06-other')`);
     if (rows.length === 0) return;
     await pool.query(
       `insert into calendar_events (id,title,event_type,start_date,end_date,all_day,is_public,user_id) values ${rows.join(",")}`,
@@ -100,6 +102,18 @@ run("DV-06 — SQL nyata pada PostgreSQL lokal", () => {
     expect(data.agenda.todayCountExact).toBe(false); // >40 pada satu sumber → "N+"
     expect(data.agenda.upcoming.map((i) => i.title)).toContain("Besok 0");
     console.log(`[bench] 45 hari ini + 1 besok: ${h.statements.n} statement, ${ms.toFixed(1)} ms (DB lokal, bukan indikasi latensi Neon)`);
+  });
+
+  it("agenda multi-hari yang terpotong oleh kuota hari ini tetap tampil besok", async () => {
+    await seedEvents(45, 0);
+    await pool.query(
+      "insert into calendar_events (id,title,event_type,start_date,end_date,all_day,is_public) values ($1,$2,'other',$3,$4,true,true)",
+      ["dv06-fixture-multiday", "Agenda multi-hari", `${today} 12:00`, `${plus(1)} 12:00`],
+    );
+    const { getProjectCentricData } = await import("@/server/actions/statistics");
+    const data = await getProjectCentricData();
+    expect(data.agenda.upcoming.map((i) => i.title)).toContain("Agenda multi-hari");
+    expect(data.agenda.todayCountExact).toBe(false);
   });
 
   it("agenda menghitung pasti ≤ 40 dan tidak membocorkan event privat milik user lain", async () => {

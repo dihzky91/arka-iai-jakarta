@@ -382,3 +382,20 @@ Artefak: `screenshots/dv05/{before,after,themes}/` (390 dan 1280, bagian atas da
 ## CP-06 / DV-06 Verifikasi akhir
 
 Rincian lengkap, matriks AC-01..18, benchmark, audit sembilan kegagalan baseline, dan "belum diuji" ada di [FINAL_REPORT.md](./FINAL_REPORT.md). Ringkas: Vitest 873 lulus / 4 gagal baseline (identik di `main`) / 40 dilewati; integrasi SQL nyata 11/11 (PostgreSQL 16 lokal); `tsc` 9 baseline, 0 baru; ESLint 0 pada berkas yang diubah (1 error pra-ada di `attendance-workbook.ts`); build sukses; bundle `/dashboard` 669.304 B (17 chunk, 0 `recharts`).
+
+## Remediasi independen CP-06 (18 Desember 2026 WIB, basis 7b65756)
+
+Semua eksekusi tanpa koneksi database bersama; DATABASE_URL loopback dummy untuk pengujian/build. Tidak ada schema push, migrasi, deployment manual atau merge.
+
+| Gate | Hasil |
+|---|---|
+| 2 file absensi (A-05, F2-REV-01/04/07) | 14/14 lulus, termasuk empat yang sebelumnya gagal; assertion dipertahankan |
+| Guard integrasi + agenda CP04B | 55/55 lulus, termasuk overlap multi-hari terpotong dan deduplikasi |
+| Fokus final (termasuk kartu absensi) | 88 lulus, 12 integrasi SQL dilewati |
+| Vitest penuh final | Exit 0 · 107 file lulus / 9 dilewati · **885 lulus, 41 dilewati, 0 gagal** (29 skip lama + 12 SQL) |
+| Typecheck | 9 TS2345 baseline di leave-workdays.test.ts, 0 baru |
+| ESLint file source/test berubah | 0 error, 0 warning |
+| Next build | Exit 0 · compile 25 s, TypeScript 68 s, 16/16 static pages. 1 warning tracing NFT pada next.config.ts di jalur files/certificates; tidak disentuh |
+| git diff --check | Lulus |
+
+SQL nyata historis 11/11 pada CP-06 tidak ditransfer menjadi klaim PASS remediasi. Tes integrasi SQL baru berjumlah 12, seluruhnya belum dijalankan di lingkungan ini. Guard baru dan fixture terisolasi perlu diverifikasi pada database disposable sesuai FINAL_REPORT §12. Pengujian axe ulang untuk badge, PWA/device nyata, sesi Better Auth nyata, kinerja Neon serta staging UAT belum dilakukan. Tidak ada perubahan logika produksi absensi.
