@@ -1,9 +1,10 @@
-import { CoursePauseNotice } from "@/components/jadwal-otomatis/CoursePauseNotice";
+import { CompactCoursePauseBanner } from "@/components/jadwal-otomatis/CoursePauseNotice";
 import type { Metadata } from "next";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import { getRoleDashboardData, getProjectCentricData } from "@/server/actions/statistics";
 import { getUserDashboardPreferences } from "@/server/actions/dashboard-preferences";
 import { getTodayClockStatus } from "@/server/actions/absensi-clock";
+import { isAttendanceRequired } from "@/server/lib/dashboard-attendance-requirement";
 import { DashboardContent } from "@/components/dashboard/DashboardContent";
 
 export const metadata: Metadata = {
@@ -38,14 +39,19 @@ export default async function DashboardPage() {
       : Promise.resolve(null),
   ]);
 
+  const attendanceRequired = userId
+    ? await isAttendanceRequired({ userId, role: access?.role ?? null, clockStatus })
+    : false;
+
   return (
-    <><CoursePauseNotice/>
     <DashboardContent
+      banner={<CompactCoursePauseBanner />}
+      attendanceRequired={attendanceRequired}
       data={data}
       projectData={projectData}
       preferences={preferences}
       clockStatus={clockStatus}
       userName={userName}
-    /></>
+    />
   );
 }

@@ -8,6 +8,28 @@
 
 ---
 
+## Pembaruan checkpoint CP-03
+
+Matriks 14 state CP-02B diterima BA sebagai matriks kerja. DV-03 selesai pada gate lokal; rincian dan keputusan implementasi di [laporan](./TEST_REPORT.md#cp-03-personalisasi-dan-layout). Status acceptance criteria di bawah ini menggantikan tabel bagian 3 untuk baris terkait.
+
+| ID | Status CP-03 | Catatan |
+|---|---|---|
+| `AC-01` | PASS lokal | Auto-packing diuji unit dan visual sintetis |
+| `AC-02` | PASS lokal, sebagian | Urutan dan drag terbukti; reload diuji dengan DB tiruan |
+| `AC-03` | PASS lokal | Visibilitas dan PO-02 |
+| `AC-04` | PASS lokal | Matriks 14 state dipertahankan |
+| `AC-05` | PASS | Controller dan server absensi tidak berubah |
+| `AC-09` | PASS lokal | Widget baru hanya memakai data yang sudah disaring |
+| `AC-10` | PASS | Tanpa polling; ada maksimal 3 query baca saat muat untuk eligibility |
+| `AC-12` | Sebagian | 320/390/1440 bersih; 8 viewport di DV-05 |
+| `AC-13` | Sebagian | `ocean` dan `midnight`; preset lain di DV-05 |
+| `AC-14` | PENDING | Perangkat fisik dan PWA standalone |
+| `AC-15` | PASS lokal | Lihat aturan preferensi lama di laporan |
+
+Berhenti di sini untuk review Codex. `DV-04` belum dimulai.
+
+---
+
 ## Pembaruan checkpoint CP-02B
 
 `DashboardAttendanceCard` terpasang di Ringkasan di atas `useClockInOutController`. Form dan sesi Penugasan dipakai bersama lewat `src/components/absensi/ClockInOutParts.tsx`; perubahan di sana berdampak pada dashboard dan halaman Absensi. Gate lokal setara baseline; rincian di [laporan](./TEST_REPORT.md#cp-02b-adaptive-attendance-card).

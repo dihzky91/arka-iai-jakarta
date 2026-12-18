@@ -6,7 +6,8 @@ import {
   DndContext,
   closestCenter,
   KeyboardSensor,
-  PointerSensor,
+  MouseSensor,
+  TouchSensor,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -29,6 +30,7 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import {
@@ -55,6 +57,7 @@ interface DashboardCustomizeDrawerProps {
   capabilities: Capability[];
   isSuperAdmin: boolean;
   isProjectCentric: boolean;
+  attendanceRequired?: boolean;
 }
 
 export function DashboardCustomizeDrawer({
@@ -62,6 +65,7 @@ export function DashboardCustomizeDrawer({
   capabilities,
   isSuperAdmin,
   isProjectCentric,
+  attendanceRequired = false,
 }: DashboardCustomizeDrawerProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -76,6 +80,7 @@ export function DashboardCustomizeDrawer({
       capabilities,
       isSuperAdmin,
       isProjectCentric,
+      { attendanceRequired },
     );
 
     const widgetDefs = new Map(DASHBOARD_WIDGETS.map((w) => [w.key, w]));
@@ -86,14 +91,16 @@ export function DashboardCustomizeDrawer({
         label: widgetDefs.get(r.key)?.label ?? r.key,
         visible: r.visible,
         sortOrder: r.sortOrder,
-        alwaysVisible: widgetDefs.get(r.key)?.alwaysVisible ?? false,
+        alwaysVisible: r.alwaysVisible,
       })),
     );
     setHasChanges(false);
-  }, [preferences, capabilities, isSuperAdmin, isProjectCentric]);
+    // `open` disertakan agar perubahan yang tidak disimpan dibuang saat dibuka ulang.
+  }, [open, preferences, capabilities, isSuperAdmin, isProjectCentric, attendanceRequired]);
 
   const sensors = useSensors(
-    useSensor(PointerSensor),
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 150, tolerance: 8 } }),
     useSensor(KeyboardSensor, {
       coordinateGetter: sortableKeyboardCoordinates,
     }),
@@ -122,13 +129,22 @@ export function DashboardCustomizeDrawer({
 
   const handleSave = useCallback(() => {
     startTransition(async () => {
-      await saveUserDashboardPreferences(
-        widgets.map((w, idx) => ({
-          widgetKey: w.key,
-          visible: w.visible,
-          sortOrder: idx,
-        })),
-      );
+      try {
+        const result = await saveUserDashboardPreferences(
+          widgets.map((w, idx) => ({
+            widgetKey: w.key,
+            visible: w.visible,
+            sortOrder: idx,
+          })),
+        );
+        if (!result.ok) {
+          toast.error(result.error);
+          return;
+        }
+      } catch {
+        toast.error("Gagal menyimpan tampilan dashboard.");
+        return;
+      }
       setHasChanges(false);
       setOpen(false);
       router.refresh();
@@ -150,7 +166,8 @@ export function DashboardCustomizeDrawer({
         <Button
           variant="ghost"
           size="sm"
-          className="gap-2 text-muted-foreground hover:text-foreground"
+          aria-label="Atur Tampilan"
+          className="min-h-[44px] min-w-[44px] gap-2 text-muted-foreground hover:text-foreground"
         >
           <Settings2 className="h-4 w-4" />
           <span className="hidden sm:inline">Atur Tampilan</span>
@@ -243,14 +260,15 @@ function SortableWidgetItem({
       ref={setNodeRef}
       style={style}
       className={cn(
-        "flex items-center gap-3 rounded-xl border border-border/60 bg-card px-3 py-2.5 transition-shadow",
+        "flex items-center gap-2 rounded-xl border border-border/60 bg-card py-1 pl-1 pr-3 transition-shadow",
         isDragging && "shadow-lg ring-2 ring-primary/20",
         !widget.visible && "opacity-50",
       )}
     >
       <button
         type="button"
-        className="shrink-0 cursor-grab touch-none text-muted-foreground hover:text-foreground active:cursor-grabbing"
+        aria-label={`Ubah urutan ${widget.label}`}
+        className="flex size-[44px] shrink-0 cursor-grab touch-none items-center justify-center rounded-lg text-muted-foreground hover:text-foreground active:cursor-grabbing"
         {...attributes}
         {...listeners}
       >
@@ -262,12 +280,13 @@ function SortableWidgetItem({
       </div>
 
       {widget.alwaysVisible ? (
-        <Eye className="h-4 w-4 shrink-0 text-muted-foreground/40" />
+        <Eye aria-label={`${widget.label} selalu tampil`} className="h-4 w-4 shrink-0 text-muted-foreground/40" />
       ) : (
         <Switch
           checked={widget.visible}
           onCheckedChange={() => onToggle(widget.key)}
-          className="shrink-0"
+          aria-label={`Tampilkan ${widget.label}`}
+          className="relative shrink-0 after:absolute after:-inset-3"
         />
       )}
     </div>

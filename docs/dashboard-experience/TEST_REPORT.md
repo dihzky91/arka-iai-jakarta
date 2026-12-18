@@ -141,3 +141,42 @@ Temuan: root font-size aplikasi 14,4px sehingga `min-h-11` hanya 39,6px. Kartu d
 - PWA standalone terpasang: resume dari background, safe area, pergantian tanggal WIB di perangkat.
 - Smoke test dashboard terautentikasi terhadap data staging.
 - Preset gelap `pine`, `kimbie`, `obsidian` dan 7 preset terang lain.
+
+## CP-03 Personalisasi dan layout
+
+Basis `9d25973`. Controller absensi, `absensi-clock.ts`, skema DB, environment dan dependency tidak diubah. Tidak ada polling atau reader agenda baru.
+
+### Perubahan dan keputusan implementasi
+
+- `DashboardWidgetGrid.tsx` menggantikan dua cabang layout dan `ProjectCentricRingkasan.tsx`. `sortOrder` dan `visible` berlaku untuk kedua mode. `packWidgetBlocks` memasangkan widget setengah lebar tanpa mengubah urutan.
+- Urutan default mengikuti rencana (absensi, aksi cepat, KPI, perhatian, agenda, panel).
+- **Preferensi lama:** drawer lama menyimpan urutan registry, yang menaruh absensi di bawah walau tampil di atas. Bila preferensi belum memuat widget DV-03 dan urutannya masih sama dengan registry, urutan default dipakai saat dibaca; visibilitas tetap. Data tersimpan tidak diubah. Urutan yang pernah digeser pengguna dipertahankan.
+- **PO-02** (`dashboard-attendance-requirement.ts`): wajib bila ada sesi reguler/Penugasan terbuka, membership berlaku hari ini, atau `staff` dengan rollout `attendance_management` = `off`. Rollout `pilot` di luar allowlist tidak dihitung `off`. Query tambahan per muat halaman hanya saat tidak ada sesi terbuka: maksimal membership, sesi Penugasan, mode rollout.
+- Simpan preferensi: Zod strict, maksimal sebanyak registry, key harus terdaftar dan sesuai capability, duplikat dibuang. Hanya baris yang dikirim yang diganti, sehingga preferensi mode lain atau capability yang hilang tidak terhapus. Reset tetap menghapus semua.
+- `needs_attention` tidak punya `requiredCapability`; itemnya berasal dari data yang sudah disaring server. Dua asersi DV-01 disesuaikan.
+- `today_agenda` hanya mode project dengan `calendar:view`, memakai `upcomingEvents` yang sudah ada. Acara multi-hari yang sedang berlangsung belum tampil (DV-04). Mode admin belum punya sumber data agenda.
+- Perlu Perhatian mode admin tidak menampilkan pengumuman belum dibaca karena data admin tidak memuatnya.
+
+### Command dan hasil
+
+`DATABASE_URL` loopback, dari PowerShell.
+
+| Command | Exit | Hasil |
+|---|---|---|
+| `npx vitest run` 5 file CP-02B | 0 | 66/66 |
+| `npx vitest run dashboard-dv03` | 0 | 37/37 (resolver, packing, preferensi, eligibility, grid, drawer keyboard, banner) |
+| `npm test` | 1 | 775 lulus, 29 dilewati, 9 gagal (baseline `main`) |
+| `npm run typecheck` | 2 | 9 error baseline, 0 baru |
+| `npm run lint` | 1 | 1 error dan 13 warning baseline; file berubah bersih |
+| `npm run build` | 0 | Lulus |
+| `git diff --check` | 0 | Bersih |
+
+### Verifikasi browser
+
+Chrome headless, data sintetis pada halaman sementara yang sudah dihapus. Mode project dan admin, 320/390/1440 px, preset `ocean` dan `midnight`: tanpa overflow horizontal. Drag nyata mouse (1440) dan touch emulasi (390) menukar urutan; handle 44px. Screenshot di [screenshots/cp-03](./screenshots/cp-03/). Banner jeda tidak masuk screenshot karena membaca DB; diuji lewat render test.
+
+### Belum diuji
+
+- Simpan lalu muat ulang terhadap database nyata (diuji dengan DB tiruan).
+- Query eligibility terhadap data staging.
+- Perangkat fisik dan PWA standalone (gate sebelum production).

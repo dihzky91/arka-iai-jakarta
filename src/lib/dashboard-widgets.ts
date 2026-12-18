@@ -30,6 +30,9 @@ export const DASHBOARD_WIDGETS: DashboardWidgetDef[] = [
   { key: "antrean_persuratan", label: "Antrean Persuratan", category: "persuratan", mode: "admin", requiredCapability: "surat_masuk:view" },
 
   // General widgets
+  // needs_attention: isinya sudah disaring server per capability, tanpa gate tunggal.
+  { key: "needs_attention", label: "Perlu Perhatian", category: "general", mode: "both" },
+  { key: "today_agenda", label: "Agenda Hari Ini", category: "general", mode: "project", requiredCapability: "calendar:view" },
   { key: "clock_in_out", label: "Absensi Harian (Clock In/Out)", category: "kepegawaian", mode: "both", requiredCapability: "absensi:view" },
   { key: "quick_actions", label: "Aksi Cepat", category: "general", mode: "both" },
 ];
@@ -38,15 +41,18 @@ export type WidgetKey = (typeof DASHBOARD_WIDGETS)[number]["key"];
 
 /**
  * Default widget keys untuk project-centric view (staff/pejabat).
+ * Urutan array = urutan tampil default.
  */
 export const DEFAULT_PROJECT_CENTRIC_WIDGETS: string[] = [
   "clock_in_out",
+  "quick_actions",
   "quick_stats",
+  "needs_attention",
+  "today_agenda",
+  "upcoming_events",
+  "my_tasks",
   "projects_overview",
   "tasks_overview",
-  "my_tasks",
-  "upcoming_events",
-  "quick_actions",
 ];
 
 /**
@@ -54,13 +60,17 @@ export const DEFAULT_PROJECT_CENTRIC_WIDGETS: string[] = [
  */
 export const DEFAULT_ADMIN_WIDGETS: string[] = [
   "clock_in_out",
+  "quick_actions",
   "metric_persuratan",
   "metric_kepegawaian",
   "metric_sertifikat",
   "metric_keuangan",
+  "needs_attention",
   "antrean_persuratan",
-  "quick_actions",
 ];
+
+/** Widget yang belum ada sebelum DV-03; absennya menandai preferensi lama. */
+const DV03_WIDGET_KEYS = new Set(["needs_attention", "today_agenda"]);
 
 export interface UserWidgetPreference {
   widgetKey: string;
@@ -68,58 +78,92 @@ export interface UserWidgetPreference {
   sortOrder: number;
 }
 
+export interface ResolvedWidget {
+  key: string;
+  visible: boolean;
+  sortOrder: number;
+  alwaysVisible: boolean;
+}
+
+export function canAccessWidget(
+  widget: DashboardWidgetDef,
+  capabilities: Capability[],
+  isSuperAdmin: boolean,
+): boolean {
+  return isSuperAdmin || !widget.requiredCapability || capabilities.includes(widget.requiredCapability);
+}
+
+/**
+ * Preferensi pra-DV-03 yang urutannya masih sama dengan registry lama tidak pernah
+ * diurutkan pengguna (dulu posisi absensi tetap di atas). Urutan default dipakai.
+ */
+function isUntouchedLegacyOrder(preferences: UserWidgetPreference[]): boolean {
+  if (preferences.some((p) => DV03_WIDGET_KEYS.has(p.widgetKey))) return false;
+  const registry = DASHBOARD_WIDGETS.map((w) => w.key);
+  const positions = [...preferences]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((p) => registry.indexOf(p.widgetKey));
+  return positions.every((pos, i) => pos >= 0 && (i === 0 || pos > positions[i - 1]!));
+}
+
 /**
  * Resolve widget mana yang tampil berdasarkan:
  * 1. Mode dashboard (project-centric vs admin overview)
- * 2. User preference (jika ada)
+ * 2. User preference (jika ada), tanpa mengubah data tersimpan
  * 3. Default berdasarkan role & capability user
+ * 4. PO-02: `clock_in_out` wajib tampil bila pengguna wajib absen
  */
 export function resolveVisibleWidgets(
   preferences: UserWidgetPreference[] | null,
   capabilities: Capability[],
   isSuperAdmin: boolean,
   isProjectCentric: boolean,
-): { key: string; visible: boolean; sortOrder: number }[] {
-  const capSet = new Set(capabilities);
+  options: { attendanceRequired?: boolean } = {},
+): ResolvedWidget[] {
   const targetMode = isProjectCentric ? "project" : "admin";
+  const defaultKeys = isProjectCentric ? DEFAULT_PROJECT_CENTRIC_WIDGETS : DEFAULT_ADMIN_WIDGETS;
+  const defaultRank = (key: string) => {
+    const rank = defaultKeys.indexOf(key);
+    return rank === -1 ? defaultKeys.length : rank;
+  };
 
-  // Filter widgets yang sesuai mode & user punya akses
-  const accessibleWidgets = DASHBOARD_WIDGETS.filter(
+  const accessible = DASHBOARD_WIDGETS.filter(
     (w) =>
       (w.mode === targetMode || w.mode === "both") &&
-      (isSuperAdmin ||
-        !w.requiredCapability ||
-        capSet.has(w.requiredCapability)),
-  );
+      canAccessWidget(w, capabilities, isSuperAdmin),
+  ).sort((a, b) => defaultRank(a.key) - defaultRank(b.key));
 
-  // Jika user punya preference, pakai itu
-  if (preferences && preferences.length > 0) {
-    const prefMap = new Map(preferences.map((p) => [p.widgetKey, p]));
+  const hasPreferences = Boolean(preferences && preferences.length > 0);
+  const prefMap = new Map((preferences ?? []).map((p) => [p.widgetKey, p]));
 
-    return accessibleWidgets
-      .map((w, idx) => {
-        const pref = prefMap.get(w.key);
-        return {
-          key: w.key,
-          visible: w.alwaysVisible ? true : (pref?.visible ?? true),
-          sortOrder: pref?.sortOrder ?? idx,
-        };
-      })
-      .sort((a, b) => a.sortOrder - b.sortOrder);
+  let ordered = accessible;
+  if (hasPreferences && !isUntouchedLegacyOrder(preferences!)) {
+    ordered = accessible
+      .filter((w) => prefMap.has(w.key))
+      .sort((a, b) => prefMap.get(a.key)!.sortOrder - prefMap.get(b.key)!.sortOrder);
+    // Widget tanpa preferensi disisipkan setelah pendahulu default-nya,
+    // tanpa mengubah urutan relatif pilihan lama.
+    for (const widget of accessible) {
+      if (prefMap.has(widget.key)) continue;
+      const earlier = new Set(accessible.slice(0, accessible.indexOf(widget)).map((w) => w.key));
+      let at = 0;
+      ordered.forEach((w, i) => {
+        if (earlier.has(w.key)) at = i + 1;
+      });
+      ordered.splice(at, 0, widget);
+    }
   }
 
-  // Default berdasarkan role
-  const defaultKeys = isProjectCentric
-    ? DEFAULT_PROJECT_CENTRIC_WIDGETS
-    : DEFAULT_ADMIN_WIDGETS;
-
-  const defaultSet = new Set(defaultKeys);
-
-  return accessibleWidgets
-    .map((w, idx) => ({
+  return ordered.map((w, index) => {
+    const alwaysVisible =
+      Boolean(w.alwaysVisible) || (w.key === "clock_in_out" && Boolean(options.attendanceRequired));
+    return {
       key: w.key,
-      visible: defaultSet.has(w.key),
-      sortOrder: idx,
-    }))
-    .sort((a, b) => a.sortOrder - b.sortOrder);
+      alwaysVisible,
+      visible:
+        alwaysVisible ||
+        (hasPreferences ? (prefMap.get(w.key)?.visible ?? true) : defaultKeys.includes(w.key)),
+      sortOrder: index,
+    };
+  });
 }

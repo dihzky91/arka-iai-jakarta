@@ -267,7 +267,7 @@ describe("DV-01 / PO-01 — Effective Attendance Summary & Independent RBAC Scop
       false,
       true,
     ).map((w) => w.key);
-    expect(zeroCapProjectWidgets).toEqual(["quick_actions"]);
+    expect(zeroCapProjectWidgets).toEqual(["quick_actions", "needs_attention"]);
 
     const zeroCapAdminWidgets = resolveVisibleWidgets(
       null,
@@ -275,10 +275,11 @@ describe("DV-01 / PO-01 — Effective Attendance Summary & Independent RBAC Scop
       false,
       false,
     ).map((w) => w.key);
-    expect(zeroCapAdminWidgets).toEqual(["quick_actions"]);
+    expect(zeroCapAdminWidgets).toEqual(["quick_actions", "needs_attention"]);
 
     for (const def of DASHBOARD_WIDGETS) {
-      if (def.key !== "quick_actions") {
+      // needs_attention tanpa data sendiri: itemnya sudah disaring server.
+      if (def.key !== "quick_actions" && def.key !== "needs_attention") {
         expect(def.requiredCapability).toBeDefined();
       }
     }

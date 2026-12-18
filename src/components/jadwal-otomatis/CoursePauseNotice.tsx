@@ -6,7 +6,7 @@ import {addDaysToIsoDate,getTodayIsoInJakarta} from "@/lib/utils";
 import {getCurrentUserAccess} from "@/server/actions/auth";
 import {isCoursePauseProgram, intersectsCoursePause} from "@/lib/course-pause-policy";
 
-export async function CoursePauseNotice({from,to,kelasId}:{from?:string;to?:string;kelasId?:string}){
+export async function CoursePauseNotice({from,to,kelasId,compact}:{from?:string;to?:string;kelasId?:string;compact?:boolean}){
  const access=await getCurrentUserAccess();
  if(!access||(!access.isSuperAdmin&&!access.capabilities.includes("jadwal_pelatihan:view")&&!access.capabilities.includes("jadwal_ujian:view")&&!access.capabilities.includes("course_logbook:view")))return null;
  const start=from??getTodayIsoInJakarta(new Date()),end=to??addDaysToIsoDate(start,7);
@@ -17,5 +17,8 @@ export async function CoursePauseNotice({from,to,kelasId}:{from?:string;to?:stri
   visible=rows.filter(r=>r.kelasId || (course && isCoursePauseProgram(course.code,course.name) && intersectsCoursePause(course,r.start,r.end)));
  }
  if(!visible.length)return null;
+ if(compact){const first=visible[0]!;return <details className="rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 text-sm"><summary className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-x-2 py-2"><span className="font-semibold">Jeda Kegiatan Kursus</span><span className="text-muted-foreground">{first.name??"Seluruh kursus"} · {first.start} – {first.end}{visible.length>1?` · +${visible.length-1} lainnya`:""}</span></summary><div className="space-y-2 pb-3">{visible.map(r=><div key={r.id}><Link className="inline-flex min-h-[44px] items-center font-medium underline" href={r.kelasId?"/jadwal-otomatis/"+r.kelasId:"/jadwal-otomatis"}>{r.name??"Seluruh kursus (Brevet AB, C, BFA)"}</Link><p className="text-muted-foreground">{r.start} – {r.end} · Aktif kembali {addDaysToIsoDate(r.end,1)}</p></div>)}</div></details>;}
  return <section className="mb-4 rounded-2xl border bg-card p-4 space-y-2"><h2 className="text-sm font-semibold">Jeda Kegiatan Kursus</h2>{visible.map(r=><div key={r.id} className="text-sm"><Link className="font-medium hover:underline" href={r.kelasId?"/jadwal-otomatis/"+r.kelasId:"/jadwal-otomatis"}>{r.name??"Seluruh kursus (Brevet AB, C, BFA)"}</Link><p className="text-muted-foreground">{r.start} – {r.end} · Aktif kembali {addDaysToIsoDate(r.end,1)}</p></div>)}</section>;
 }
+
+export function CompactCoursePauseBanner(){return <CoursePauseNotice compact/>;}
