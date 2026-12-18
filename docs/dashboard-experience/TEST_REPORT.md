@@ -82,3 +82,62 @@ Perbaikan terbatas pada tes A2. Mock batch membentuk hasil per pengguna dan tang
 Uji ulang terfokus `node node_modules/vitest/vitest.mjs run src/__tests__/server/a2-attendance-security.test.ts src/__tests__/server/dashboard-dv01-rbac-and-metrics.test.ts src/__tests__/lib/dashboard-quick-actions.test.ts src/__tests__/lib/clock-in-out-controller.test.tsx` exit 0, 47/47 tes di empat file.
 
 Uji ulang `npm test` dengan `DATABASE_URL` loopback exit 1, dengan 719 lulus, 29 dilewati, dan sembilan kegagalan yang sama dengan baseline `main` `5fc59cd`: dua di `cuti-files.test.ts`, satu di `phase2-clock-effective-rbac.test.ts`, dan enam di `phase2-review-fixes.test.ts`. A2 lulus dan tidak ada kegagalan suite baru terhadap baseline. ESLint pada empat file source dan tes exit 0. `npm run typecheck` exit 1 dengan sembilan TS2345 baseline di `leave-workdays.test.ts`. `git diff --check` exit 0. Gate regresi lokal CP-02A lulus untuk handover DV-02B.
+
+## CP-02B Adaptive Attendance Card
+
+Basis `c01ec7a`. `absensi-clock.ts` dan `useClockInOutController.ts` tidak diubah. Tidak ada dependency, polling, layanan, migrasi atau perubahan konfigurasi.
+
+### Perubahan
+
+- `src/components/dashboard/DashboardAttendanceCard.tsx` (baru): tiga state utama, ringkasan Masuk/Pulang/Durasi, `<details>` untuk rincian. Aksi, peringatan dan sesi Penugasan yang belum ditutup selalu di luar detail.
+- `src/components/absensi/ClockInOutParts.tsx` (baru): blok JSX yang dipindahkan dari `ClockInOutCard.tsx` agar kedua kartu memakai form dan handler yang sama. Kartu di halaman Absensi ikut memakai berkas ini.
+- `DashboardContent.tsx`: kartu lama diganti kartu baru. Gate `visibleKeys` dan capability tidak berubah.
+- Indikator offline bersifat tampilan (`online`/`offline` event). Guard aksi tetap di controller.
+
+### Command dan hasil
+
+`DATABASE_URL` loopback, Node `v22.12.0`, dijalankan dari PowerShell (Git Bash dengan huruf drive kecil membuat Vitest gagal memuat suite).
+
+| Command | Exit | Hasil |
+|---|---|---|
+| `npx vitest run` pada 5 file (kartu baru + 4 file CP-02A) | 0 | 66/66 lulus: 47 regresi CP-02A dan 19 tes kartu |
+| `npm test` | 1 | 738 lulus, 29 dilewati, 9 gagal. File gagal sama dengan baseline `main` |
+| `npm run typecheck` | 2 | 9 error baseline di `leave-workdays.test.ts`, 0 baru |
+| `npm run lint` | 1 | 1 error dan 13 warning baseline |
+| `npx eslint` pada 5 file yang berubah | 0 | Bersih |
+| `npm run build` | 0 | Lulus (1 warning NFT Turbopack pada `next.config.ts`, di luar diff) |
+| `git diff --check` | 0 | Bersih |
+
+`@testing-library/dom` tidak terpasang, sehingga tes komponen memakai `createRoot`.
+
+### Matriks 14 state khusus
+
+Dokumen rencana menyebut "14 state khusus" tanpa merincinya. Daftar berikut diturunkan dari source kartu existing dan controller, dan perlu dikonfirmasi BA.
+
+1. Hari libur
+2. Diblokir dengan alasan
+3. Di luar jadwal tanpa Penugasan
+4. Di luar jadwal, wajib memilih Penugasan
+5. Hadir di luar jadwal dengan Penugasan tertaut
+6. Konflik pencatatan
+7. Shift lintas hari (work date)
+8. Terlambat dan sumber ARKA/Manual
+9. Dinas luar aktif
+10. Sesi Penugasan terbuka (malam hari yang sama), termasuk varian sudah ditutup
+11. GPS ditolak
+12. Di luar radius
+13. Proses kirim dan sukses
+14. Offline
+
+### Verifikasi visual
+
+Chrome headless dengan emulasi viewport 320, 390 dan 1440 px, preset `ocean` dan `midnight`, fixture sintetis pada halaman sementara yang sudah dihapus. Tidak ada overflow horizontal. Seluruh tombol, input, summary dan tautan yang terlihat di kartu berukuran minimal 44px. Screenshot di [screenshots/cp-02b](./screenshots/cp-02b/) (banner install PWA dan badge Next dev berasal dari lingkungan dev).
+
+Temuan: root font-size aplikasi 14,4px sehingga `min-h-11` hanya 39,6px. Kartu dashboard memakai `min-h-[44px]`. Elemen lain di aplikasi, termasuk kartu di halaman Absensi, tidak diubah dan dicatat untuk `DV-05`.
+
+### Belum diuji
+
+- Perangkat fisik Android/iOS: GPS asli, keyboard virtual, getaran.
+- PWA standalone terpasang: resume dari background, safe area, pergantian tanggal WIB di perangkat.
+- Smoke test dashboard terautentikasi terhadap data staging.
+- Preset gelap `pine`, `kimbie`, `obsidian` dan 7 preset terang lain.

@@ -34,7 +34,7 @@ import { DashboardActivityList } from "@/components/dashboard/DashboardActivityL
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { ProjectCentricRingkasan } from "@/components/dashboard/ProjectCentricRingkasan";
 import { DashboardCustomizeDrawer } from "@/components/dashboard/DashboardCustomizeDrawer";
-import { ClockInOutCard } from "@/components/absensi/ClockInOutCard";
+import { DashboardAttendanceCard } from "@/components/dashboard/DashboardAttendanceCard";
 import type { TodayClockStatus } from "@/server/actions/absensi-clock";
 import { useDashboard } from "@/components/dashboard/DashboardContext";
 import {
@@ -171,7 +171,7 @@ function RingkasanTab({
     return (
       <div className="space-y-6">
         {visibleKeys.has("clock_in_out") && clockStatus && (
-          <ClockInOutCard initialStatus={clockStatus} compact />
+          <DashboardAttendanceCard initialStatus={clockStatus} />
         )}
         <ProjectCentricRingkasan
           data={projectData}
@@ -283,7 +283,7 @@ function RingkasanTab({
   return (
     <div className="space-y-6">
       {visibleKeys.has("clock_in_out") && clockStatus && (
-        <ClockInOutCard initialStatus={clockStatus} compact />
+        <DashboardAttendanceCard initialStatus={clockStatus} />
       )}
       {/* Hero metric cards */}
       {orderedMetrics.length > 0 && (

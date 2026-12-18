@@ -8,6 +8,14 @@
 
 ---
 
+## Pembaruan checkpoint CP-02B
+
+`DashboardAttendanceCard` terpasang di Ringkasan di atas `useClockInOutController`. Form dan sesi Penugasan dipakai bersama lewat `src/components/absensi/ClockInOutParts.tsx`; perubahan di sana berdampak pada dashboard dan halaman Absensi. Gate lokal setara baseline; rincian di [laporan](./TEST_REPORT.md#cp-02b-adaptive-attendance-card).
+
+Status `AC-04`: PASS pada component test dan visual sintetis, menunggu konfirmasi daftar 14 state. `AC-05`: controller dan server tidak berubah, 47 tes regresi lulus. `AC-14`: belum diuji pada perangkat. Rekomendasi: GO bersyarat ke `DV-03` setelah review; uji perangkat fisik tetap wajib sebelum staging/UAT. Tabel status di bagian 3 merekam kondisi `CP-01`.
+
+---
+
 ## Pembaruan checkpoint CP-02A
 
 Controller absensi sudah diekstrak dan terhubung ke kartu existing. HOLD BA dan Technical Coordinator ditindaklanjuti dengan reproduksi A2 AF-06 pada CP-01 `e18511a` dan working tree CP-02A. Keduanya gagal dengan expected 3 dan actual 1. Fixture lama memakai total raw dan respons batch tetap. Remediasi tes kini memakai resolver harian produksi untuk memverifikasi PO-01 dan D-04, override revoke, isolasi cache, pengguna tanpa record, serta laporan raw historis. Hasil terfokus 47/47 lulus. Suite penuh mencatat 719 lulus, 29 dilewati, dan sembilan kegagalan baseline `main`. Gate regresi lokal lulus. Lihat [laporan](./TEST_REPORT.md#investigasi-dan-remediasi-a2-af-06).
