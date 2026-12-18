@@ -158,3 +158,7 @@ Perangkat fisik; Safari/WebKit/Firefox; PWA standalone, instalasi, update SW pad
 - Integrasi SQL: guard memerlukan `DV06_ALLOW_DESTRUCTIVE_TESTS=1`, URL PostgreSQL literal 127.0.0.1, port eksplisit, nama DB disposable `arka_dv06_test` (atau suffix underscore alfanumerik kecil), tanpa query/fragment; sebelum mutasi cocokkan nama database dan alamat server. DELETE dibatasi prefix ID fixture serta ID user fixture. Pakai DB lokal kosong, bukan koneksi proxy/tunnel atau DB dengan data nyata. Setup schema hanya pada DB disposable yang telah diverifikasi. Jalankan:
   `DV06_ALLOW_DESTRUCTIVE_TESTS=1 DV06_LOCAL_PG_URL=postgresql://USER@127.0.0.1:PORT/arka_dv06_test npx vitest run src/__tests__/integration --no-file-parallelism`.
 - Status pengujian dan gate terbaru: lihat TEST_REPORT. Tidak ada akses database, staging, production, perubahan environment Vercel maupun merge main pada remediasi ini.
+
+## 13. CP-09 — Remediasi final (`4615b55`)
+
+QA-F14 (P2) dan temuan keamanan terkait diperbaiki pada server; F15/F16/F17 diperbaiki; F09 dimitigasi. Rekomendasi: **CONDITIONAL GO, production HOLD** sampai preview `4615b55` diverifikasi di staging dengan lima akun sintetis, PO memutuskan D-1, serta review Codex dan ChatGPT selesai. Rollback: `git revert` (tanpa migrasi). Detail, bukti, AC matrix dan risiko residual: [CP09_REMEDIATION_REPORT.md](./CP09_REMEDIATION_REPORT.md).

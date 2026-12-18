@@ -399,3 +399,8 @@ Semua eksekusi tanpa koneksi database bersama; DATABASE_URL loopback dummy untuk
 | git diff --check | Lulus |
 
 SQL nyata historis 11/11 pada CP-06 tidak ditransfer menjadi klaim PASS remediasi. Tes integrasi SQL baru berjumlah 12, seluruhnya belum dijalankan di lingkungan ini. Guard baru dan fixture terisolasi perlu diverifikasi pada database disposable sesuai FINAL_REPORT §12. Pengujian axe ulang untuk badge, PWA/device nyata, sesi Better Auth nyata, kinerja Neon serta staging UAT belum dilakukan. Tidak ada perubahan logika produksi absensi.
+
+
+## CP-09 (commit `4615b55`)
+
+Lokal, tanpa Neon/staging/production. Vitest penuh: 110 file lulus / 11 dilewati, **899 lulus, 52 dilewati, 0 gagal**. Integrasi PG lokal sekali pakai: 5 file, **23 tes lulus** (9 isolasi project + 1 nominal honorarium non-nol baru; kontrol negatif: 8/9 isolasi gagal pada kode lama). `tsc`: hanya 9 baseline, 0 baru. ESLint, `git diff --check`, `npm run build`: lulus. Belum diuji: staging pada `4615b55`, axe/responsif/PWA ulang di staging, perangkat fisik, konsumsi Neon/Vercel. Rincian di [CP09_REMEDIATION_REPORT.md](./CP09_REMEDIATION_REPORT.md).

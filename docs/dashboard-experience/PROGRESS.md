@@ -65,3 +65,8 @@ Audit DV-01..05, verifikasi SQL nyata pada PostgreSQL lokal sementara (bukan Neo
 
 ### Remediasi independen CP-06
 R-01: 4 tes absensi sebelumnya gagal lulus tanpa perubahan logika produksi. R-06: overlap multi-hari dan deduplikasi; R-05: badge status absensi menggunakan foreground. Guard integrasi diperketat dan cleanup dibatasi fixture. Bukti dan batasan di FINAL_REPORT §12 dan TEST_REPORT. Tidak ada staging/production/DB/merge main.
+
+
+## CP-09 — Remediasi final (menunggu review Codex lalu ChatGPT)
+
+Commit kode `4615b55`. QA-F14 (isolasi project/milestone kalender) diperbaiki dengan helper visibilitas server-side bersama, plus penutupan aksi kalender tak terautentikasi, IDOR `userId`, kebocoran laporan/timesheet/pencarian chat, dan direktori Undang Massal. F15, F16, F17 diperbaiki; F09 dimitigasi lewat trusted origin preview terbatas. Tes lokal: Vitest 899 lulus, PG 23 lulus, 0 error TS baru. **Verifikasi staging terhadap `4615b55` belum dilakukan** (preview belum terbentuk). Production HOLD. Lihat [CP09_REMEDIATION_REPORT.md](./CP09_REMEDIATION_REPORT.md).
