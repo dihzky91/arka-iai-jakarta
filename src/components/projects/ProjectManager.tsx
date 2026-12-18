@@ -380,10 +380,14 @@ export function ProjectManager({
   initialProjectList,
   labels,
   eventOptions,
+  canCreate,
+  canSyncSemnas,
 }: {
   initialProjectList: ProjectListResult;
   labels: ProjectLabelRow[];
   eventOptions: EventOption[];
+  canCreate: boolean;
+  canSyncSemnas: boolean;
 }) {
   const router = useRouter();
   const [filters, setFilters] = useState<Filters>(defaultFilters);
@@ -698,7 +702,10 @@ export function ProjectManager({
     })),
   ];
 
-  function renderActionMenu(project: ProjectListRow) {
+  function renderActionMenu(project: ProjectListResult["rows"][number]) {
+    const role = project.currentUserProjectRole;
+    const canEdit = role === "admin" || role === "owner" || role === "manager";
+    const canDelete = role === "admin" || role === "owner";
     return (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -718,14 +725,15 @@ export function ProjectManager({
               Buka Detail
             </Link>
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => openEdit(project)} className="gap-2">
+          {canEdit && <DropdownMenuItem onClick={() => openEdit(project)} className="gap-2">
             <Pencil className="h-4 w-4" />
             Edit Project
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => dup(project)} className="gap-2">
+          </DropdownMenuItem>}
+          {canCreate && <DropdownMenuItem onClick={() => dup(project)} className="gap-2">
             <Copy className="h-4 w-4" />
             Duplikat
-          </DropdownMenuItem>
+          </DropdownMenuItem>}
+          {canDelete && <>
           <DropdownMenuSeparator />
           <DropdownMenuItem
             variant="destructive"
@@ -734,7 +742,7 @@ export function ProjectManager({
           >
             <Trash2 className="h-4 w-4" />
             Hapus
-          </DropdownMenuItem>
+          </DropdownMenuItem></>}
         </DropdownMenuContent>
       </DropdownMenu>
     );
@@ -866,7 +874,7 @@ export function ProjectManager({
             </div>
 
             <div className="flex items-center gap-2">
-              <Button
+              {data.canBulkInvite && <Button
                 type="button"
                 variant="outline"
                 size="sm"
@@ -875,9 +883,9 @@ export function ProjectManager({
               >
                 <UserPlus className="h-4 w-4" />
                 Undang Massal
-              </Button>
+              </Button>}
 
-              <DropdownMenu>
+              {(canCreate || canSyncSemnas) && <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     type="button"
@@ -894,11 +902,12 @@ export function ProjectManager({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem onClick={handleSyncSemnas} disabled={isPending}>
+                  {canSyncSemnas && <DropdownMenuItem onClick={handleSyncSemnas} disabled={isPending}>
                     <RefreshCw className="mr-2 h-4 w-4" />
                     Sync Semnas
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
+                  </DropdownMenuItem>}
+                  {canCreate && <>
+                  {canSyncSemnas && <DropdownMenuSeparator />}
                   <DropdownMenuItem onClick={() => setLabelManagerOpen(true)}>
                     <Tag className="mr-2 h-4 w-4" />
                     Kelola Label
@@ -906,14 +915,14 @@ export function ProjectManager({
                   <DropdownMenuItem onClick={openFromTemplate}>
                     <Copy className="mr-2 h-4 w-4" />
                     Dari Template
-                  </DropdownMenuItem>
+                  </DropdownMenuItem></>}
                 </DropdownMenuContent>
-              </DropdownMenu>
+              </DropdownMenu>}
 
-              <Button type="button" size="sm" onClick={openCreate}>
+              {canCreate && <Button type="button" size="sm" onClick={openCreate}>
                 <Plus className="h-4 w-4" />
                 Project Baru
-              </Button>
+              </Button>}
             </div>
           </div>
         </div>
@@ -1295,7 +1304,7 @@ export function ProjectManager({
               <EmptyText
                 icon={FolderOpen}
                 title="Tidak ada project"
-                text="Belum ada project yang cocok dengan filter saat ini. Ubah filter atau buat project baru untuk mulai mengelola pekerjaan."
+                text={canCreate ? "Belum ada project yang cocok dengan filter saat ini. Ubah filter atau buat project baru untuk mulai mengelola pekerjaan." : "Belum ada project yang cocok dengan filter saat ini."}
                 action={
                   <div className="flex gap-2">
                     {hasActiveFilters ? (
@@ -1304,10 +1313,10 @@ export function ProjectManager({
                         Reset Filter
                       </Button>
                     ) : null}
-                    <Button type="button" size="sm" onClick={openCreate}>
+                    {canCreate && <Button type="button" size="sm" onClick={openCreate}>
                       <Plus className="h-4 w-4" />
                       Project Baru
-                    </Button>
+                    </Button>}
                   </div>
                 }
               />
@@ -1471,7 +1480,7 @@ export function ProjectManager({
                 );
               })}
 
-              {data.rows.length < 6 && !hasActiveFilters ? (
+              {canCreate && data.rows.length < 6 && !hasActiveFilters ? (
                 <div className="flex min-h-[188px] flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/80 bg-muted/20 p-5 text-center transition-colors hover:border-primary/50 hover:bg-accent/20">
                   <div className="flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
                     <Plus className="h-5 w-5" />
@@ -1505,13 +1514,13 @@ export function ProjectManager({
               <EmptyText
                 icon={FolderOpen}
                 title="Tidak ada project"
-                text="Belum ada project yang cocok dengan filter saat ini. Ubah filter atau buat project baru untuk mulai mengelola pekerjaan."
-                action={
+                text={canCreate ? "Belum ada project yang cocok dengan filter saat ini. Ubah filter atau buat project baru untuk mulai mengelola pekerjaan." : "Belum ada project yang cocok dengan filter saat ini."}
+                action={canCreate ? (
                   <Button type="button" size="sm" onClick={openCreate}>
                     <Plus className="h-4 w-4" />
                     Project Baru
                   </Button>
-                }
+                ) : undefined}
               />
             </div>
           )}

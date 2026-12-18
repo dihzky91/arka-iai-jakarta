@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { SuratMasukManager } from "@/components/surat-masuk/SuratMasukManager";
-import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
+import { getCurrentUserAccess, getSession, requirePermission } from "@/server/actions/auth";
 import {
   listDisposisiRecipients,
   listDisposisiTimeline,
@@ -13,6 +14,11 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
+  const sessionAccess = await requirePermission("suratMasuk", "view").catch((error: unknown) => {
+    if (error instanceof Error && error.message === "Forbidden") return null;
+    throw error;
+  });
+  if (!sessionAccess) return <AccessDenied />;
   const [session, access, data, timeline, recipients] = await Promise.all([
     getSession(),
     getCurrentUserAccess(),

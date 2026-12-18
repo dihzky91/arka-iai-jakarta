@@ -64,7 +64,8 @@ export type ProjectListInsights = {
 };
 
 export type ProjectListResult = {
-  rows: ProjectListRow[];
+  rows: (ProjectListRow & { currentUserProjectRole: ProjectMemberRole | "admin" | null })[];
+  canBulkInvite: boolean;
   total: number;
   page: number;
   pageSize: number;
@@ -218,6 +219,9 @@ export async function listProjects(
       .select({
         upcomingCount: sql<number>`count(*) filter (where ${projects.status} in ('not_started', 'in_progress') and ${projects.startDate} >= ${nowJakarta} and ${projects.startDate} <= ${in14DaysJakarta})`,
         avgProgress: sql<number>`coalesce(round(avg(${projects.progress}) filter (where ${projects.status} <> 'cancelled')), 0)`,
+        canBulkInvite: sql<boolean>`exists (select 1 from project_members pm
+          join projects p on p.id = pm.project_id
+          where pm.user_id = ${session.user.id} and pm.role in ('owner', 'manager') and p.is_template = false)`,
         nonCancelledCount: sql<number>`count(*) filter (where ${projects.status} <> 'cancelled')`,
       })
       .from(projects)
@@ -225,6 +229,7 @@ export async function listProjects(
     db
       .select({
         id: projects.id,
+        actorRole: sql<ProjectMemberRole | null>`(select pm.role from project_members pm where pm.project_id = ${projects.id} and pm.user_id = ${session.user.id} limit 1)`,
         title: projects.title,
         type: projects.type,
         status: projects.status,
@@ -279,11 +284,15 @@ export async function listProjects(
     statusCounts.all += qty;
   }
 
-  const hydrated = await attachProjectMeta(rows.map(mapProjectBase));
+  const hydrated = await attachProjectMeta(rows.map((row) => {
+    const { actorRole, ...base } = row;
+    return { ...mapProjectBase(base), currentUserProjectRole: access.isAdmin ? "admin" as const : actorRole };
+  }));
   const total = Number(totalRow[0]?.total ?? 0);
   const insight = insightRows[0];
   return {
     rows: hydrated,
+    canBulkInvite: access.isAdmin || Boolean(insight?.canBulkInvite),
     total,
     page,
     pageSize,

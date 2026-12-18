@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -23,7 +24,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { FinancePaymentTrendChart } from "@/components/keuangan/FinancePaymentTrendChart";
-import { getCurrentUserAccess } from "@/server/actions/auth";
+import { getCurrentUserAccess, requireAnyCapability } from "@/server/actions/auth";
 import { getKeuanganDashboardMetrics } from "@/server/actions/statistics";
 import { formatTanggalPendek } from "@/lib/utils";
 
@@ -73,6 +74,11 @@ function stageLabel(status: string) {
 }
 
 export default async function Page() {
+  const sessionAccess = await requireAnyCapability(["keuangan:view", "honorarium:view"]).catch((error: unknown) => {
+    if (error instanceof Error && error.message === "Forbidden") return null;
+    throw error;
+  });
+  if (!sessionAccess) return <AccessDenied />;
   const [access, metrics] = await Promise.all([
     getCurrentUserAccess(),
     getKeuanganDashboardMetrics(),

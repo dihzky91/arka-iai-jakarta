@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
   requireSessionMock,
@@ -175,10 +175,13 @@ function makeEffectiveDay(
 
 describe("DV-01 / PO-01 — Effective Attendance Summary & Independent RBAC Scopes", () => {
   beforeEach(() => {
+    vi.setSystemTime(new Date("2026-12-18T03:00:00Z"));
     vi.clearAllMocks();
     cacheEntries.clear();
     dbSelectMock.mockImplementation(() => makeChainResult([]));
   });
+
+  afterEach(() => vi.useRealTimers());
 
   it("counts Hadir Hari Ini as hadir + terlambat + dinas_luar without double counting", () => {
     const days: EffectiveAttendanceDay[] = [
