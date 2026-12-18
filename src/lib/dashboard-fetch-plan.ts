@@ -46,13 +46,15 @@ export function roleDashboardSelection(tab: DashboardTab, visible: readonly stri
   };
 }
 
-export type ProjectDashboardSelection = { tasks: boolean; projects: boolean; myTasks: boolean; agenda: boolean; announcements: boolean };
+/** `agenda` = hanya hari ini (quick_stats/today_agenda); `upcoming` = rentang 8 hari WIB (upcoming_events). */
+export type ProjectDashboardSelection = { tasks: boolean; projects: boolean; myTasks: boolean; agenda: boolean; upcoming: boolean; announcements: boolean };
 export function projectDashboardSelection(visible: readonly string[]): ProjectDashboardSelection {
   const has = (key: string) => visible.includes(key);
   return {
     tasks: has("quick_stats") || has("tasks_overview") || has("needs_attention"),
     projects: has("projects_overview"), myTasks: has("my_tasks"),
-    agenda: has("quick_stats") || has("today_agenda") || has("upcoming_events"),
+    agenda: has("quick_stats") || has("today_agenda"),
+    upcoming: has("upcoming_events"),
     announcements: has("quick_stats") || has("needs_attention"),
   };
 }

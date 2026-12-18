@@ -25,7 +25,9 @@ describe("DV-04 selective dashboard fetch", () => {
   });
 
   it("does not load project/agenda datasets for hidden widgets", () => {
-    expect(projectDashboardSelection(["my_tasks"])).toEqual({ tasks: false, projects: false, myTasks: true, agenda: false, announcements: false });
-    expect(projectDashboardSelection(["quick_stats"])).toEqual({ tasks: true, projects: false, myTasks: false, agenda: true, announcements: true });
+    expect(projectDashboardSelection(["my_tasks"])).toEqual({ tasks: false, projects: false, myTasks: true, agenda: false, upcoming: false, announcements: false });
+    expect(projectDashboardSelection(["upcoming_events"])).toMatchObject({ agenda: false, upcoming: true });
+    expect(projectDashboardSelection(["today_agenda"])).toMatchObject({ agenda: true, upcoming: false });
+    expect(projectDashboardSelection(["quick_stats"])).toEqual({ tasks: true, projects: false, myTasks: false, agenda: true, upcoming: false, announcements: true });
   });
 });

@@ -332,21 +332,22 @@ describe("DV-01 / PO-01 — Effective Attendance Summary & Independent RBAC Scop
         { status: "done", count: 5, overdue: 0 },
       ]);
       if ("eventType" in fields) return makeChainResult([{ id: "private-1", title: "Allowed agenda", startDate: new Date("2026-12-18T03:00:00Z"), eventType: "other" }]);
-      if ("count" in fields && !("status" in fields)) return makeChainResult([{ count: 1 }]);
       return makeChainResult([]);
     });
     const allowed = await getProjectCentricData();
     expect(allowed).toMatchObject({ eventsToday: 1, overdueTasks: 2, myOpenTasks: 4, taskStats: { todo: 3, inProgress: 1, done: 5, overdue: 2 } });
     expect(allowed.upcomingEvents).toHaveLength(1);
-    expect(dbSelectMock).toHaveBeenCalledTimes(6);
+    // CP-04B: 3 statement project-centric + 5 statement agenda (calendar, cuti bersama, libur, project, milestone).
+    expect(dbSelectMock).toHaveBeenCalledTimes(8);
 
     dbSelectMock.mockClear();
     getCurrentUserAccessMock.mockResolvedValue(caps(false));
     const denied = await getProjectCentricData();
     expect(denied.eventsToday).toBe(0);
     expect(denied.upcomingEvents).toEqual([]);
-    expect(dbSelectMock).toHaveBeenCalledTimes(3);
-    expect(dbSelectMock.mock.calls.every(([fields]) => !("eventType" in fields))).toBe(true);
+    expect(denied.agenda).toEqual({ today: [], upcoming: [], todayCount: 0 });
+    // Data project tidak bergantung pada calendar:view sehingga dibaca dari cache; agenda tidak diquery sama sekali.
+    expect(dbSelectMock).not.toHaveBeenCalled();
 
     dbSelectMock.mockClear();
     await getProjectCentricData();
@@ -357,7 +358,7 @@ describe("DV-01 / PO-01 — Effective Attendance Summary & Independent RBAC Scop
 
     dbSelectMock.mockClear();
     getCurrentUserAccessMock.mockResolvedValue(caps(true));
-    const hidden = await getProjectCentricData({ tasks: false, projects: false, myTasks: true, agenda: false, announcements: false });
+    const hidden = await getProjectCentricData({ tasks: false, projects: false, myTasks: true, agenda: false, upcoming: false, announcements: false });
     expect(hidden.upcomingEvents).toEqual([]);
     expect(dbSelectMock).toHaveBeenCalledTimes(1);
   });

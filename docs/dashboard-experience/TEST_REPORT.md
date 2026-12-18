@@ -218,3 +218,60 @@ Basis `600c7d751d8f5f79db16891baa28a07a3e03da66`; pengujian cloud workspace Linu
 Bundle dibandingkan terhadap baseline historis 20 chunk/1.097.806 bytes; pengukuran manifest pada build CP-04A mencakup union unique JS chunks dari clientModules. Build lokal bukan pengukuran trafik perangkat; baseline Windows dan build Linux dapat berbeda. Hasil final build dicatat berikutnya.
 
 Build final `npm run build` exit 0 (16/16 static pages), dengan warning Turbopack NFT trace pada konfigurasi/file route dan certificate action; tidak ada perubahan konfigurasi. Hasil manifest final: 17 chunk, 666.513 bytes uncompressed, berkurang 431.293 bytes (~39,29%) dibanding baseline historis; tidak ditemukan string recharts dalam 17 chunk awal. Lazy chart tetap melalui `LazyStatsCharts`. Tidak ada klaim benchmark network/runtime browser. `next-env.d.ts` generated dipulihkan, tidak ikut commit.
+
+## CP-04B Agenda operasional terpadu
+
+Basis `07b1b85a1fceb78d6247ed9858167f297445d401`; pengujian cloud workspace Linux, Node v22.23.5, Next.js 16.2.6, Vitest 4.1.6. `DATABASE_URL` hanya loopback invalid dan auth build dummy. Tidak ada koneksi Neon/Vercel, perubahan environment, migrasi, atau dependency baru.
+
+**Implementasi.** `src/server/lib/dashboard-agenda.ts` (`readDashboardAgenda`) menggantikan tiga query agenda lama di `getProjectCentricDataInternal`. Sumber: calendar_events, class_sessions, makeup_sessions, course_pauses, pengajuan_penugasan, pengajuan_lembur, pengajuan_cuti, cuti_bersama, national_holidays, projects, project_milestones. `getCalendarMonthFeed` tidak dipakai.
+
+**Keputusan scope (lebih ketat daripada feed kalender bulanan, sesuai PO-03).**
+
+| Sumber | Syarat | Cakupan baris |
+|---|---|---|
+| Semua | `calendar:view` (gerbang widget) atau Super Admin | — |
+| calendar_events | gerbang | publik atau milik sendiri; entitas project dan milestone dikeluarkan |
+| class/makeup sessions | `jadwal_pelatihan:view` | non-cancelled |
+| course_pauses | `jadwal_pelatihan:view`, `jadwal_ujian:view`, atau `course_logbook:view` | belum dibatalkan |
+| cuti | `cuti:view`/`cuti:create` sendiri; `cuti:approve` semua | status disetujui; tanpa alasan |
+| lembur | `lembur:view`/`lembur:create` sendiri; `lembur:approve` semua | disetujui/diajukan; tanpa alasan |
+| penugasan | sendiri atau PIC; `lembur:approve`/`cuti:approve` semua | tidak dibatalkan; tanpa lokasi/keterangan |
+| cuti bersama, libur nasional | gerbang | publik |
+| project, milestone | `projects:view` dan keanggotaan `project_members` | bukan template, termasuk untuk Super Admin |
+
+`saldo_cuti:view_all` dan `absensi:report_all` tidak membuka sumber agenda mana pun. Perubahan perilaku: nama cuti pegawai lain tidak lagi tampil bagi non-approver, dan project non-anggota tidak lagi muncul.
+
+**Hasil pengujian aktual.**
+
+| Pengujian | Hasil |
+|---|---|
+| `dashboard-cp04b-agenda.test.ts` + `dashboard-cp04b-invalidation-guard.test.ts` | 45 lulus |
+| Terfokus (dua file di atas, DV-01, grid DV-03, fetch plan DV-04) | 63/63 lulus, 5 file, exit 0 |
+| Full Vitest, loopback | 819 lulus, 29 skip, 9 gagal (file dan tes sama dengan baseline: `cuti-files` 2, `phase2-clock-effective-rbac` 1, `phase2-review-fixes` 6); exit 1 |
+| Baseline sebelum perubahan, direproduksi pada `07b1b85` | 787 lulus, 29 skip, 9 gagal |
+| ESLint file TS/TSX diubah/baru | exit 0, 0 error, 0 warning |
+| Typecheck | 9 TS2345 `leave-workdays.test.ts`, tidak ada diagnostik baru |
+| `npm run build` | exit 0 |
+| `git diff --check` | exit 0 |
+
+Dua tes lama (`delete-kelas-otomatis`, `phase4-reminder-shared-holiday`) gagal sementara karena mock `next/cache` tidak memiliki `updateTag`; mock diperbarui, bukan logika tes.
+
+**Cakupan uji.** Batas WIB (23:59:59 vs 00:00, awal dan akhir rentang); multi-hari berjalan, sudah berakhir, belum mulai; RBAC lintas user dan matriks capability; grant/revoke (key cache berubah, tidak ada data approver setelah revoke); isolasi user; penghapusan membership via `updateTag(projects)` (tanpa invalidasi entri lama masih tersaji, kasus ini diuji eksplisit); widget tersembunyi (0 query, 0 entri cache); deduplikasi (id, entitas, signature, libur vs cuti bersama); proyeksi kolom tidak memuat `description`, `alasan`, `lokasi`, catatan, `riwayat`; predikat SQL dirender dengan `PgDialect` untuk memeriksa parameter WIB, filter `user_id`, join `project_members`, `is_template`.
+
+**Benchmark jumlah statement agenda (terpisah dari project-centric; hitungan dari mock db, bukan EXPLAIN atau latensi).**
+
+| Skenario | Statement agenda |
+|---|---|
+| Super Admin, semua widget agenda | 11 |
+| Staf `calendar`+`cuti`+`lembur`+`projects` | 8 |
+| Hanya `calendar:view` | 3 |
+| Tanpa `calendar:view` | 0 |
+| Semua widget agenda tersembunyi | 0 |
+| Pembacaan kedua (cache hit) | 0 |
+
+Project-centric kini maksimal 3 statement (sebelumnya 6 termasuk 3 query agenda); total gabungan untuk staf `calendar:view` + `projects:view` pada fixture: 8 (3 + 5). Setiap statement dibatasi `LIMIT 40`, sehingga maksimum 440 baris per pembacaan. Jumlah statement agenda tidak turun dari 11 pada skenario penuh; perbaikan ada pada jendela 8 hari (bukan 1 bulan + buffer 12 hari), proyeksi kolom, limit baris, dan pembacaan hanya untuk sumber ber-scope. Penghematan CU atau latensi aktual tidak diukur.
+
+**Bundle.** Metode sama dengan CP-04A (union chunk JS unik dari `page_client-reference-manifest`): 17 chunk, 667.036 bytes, 0 chunk memuat `recharts`. Baseline CP-04A 666.513 bytes (+523 bytes, +0,08%, akibat widget agenda diperluas); terhadap baseline historis 1.097.806 bytes berkurang 430.770 bytes (39,24%).
+
+**Belum diuji / tidak diklaim.** Eksekusi SQL pada PostgreSQL nyata (predikat hanya diperiksa pada teks SQL; filter baris mengandalkan mock plus lapis penyaringan kedua di aplikasi); perilaku `unstable_cache`/`updateTag` runtime Next (disimulasikan dengan mock berbasis tag); transisi tab dan simpan-reload preferensi di browser; perangkat fisik dan PWA; performa pada data produksi. Guard invalidasi bersifat statis (memeriksa isi file), bukan uji integrasi.
+

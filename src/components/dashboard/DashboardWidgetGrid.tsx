@@ -188,9 +188,9 @@ export function DashboardWidgetGrid({
           </div>
         );
       case "today_agenda":
-        return <TodayAgendaWidget events={projectData.upcomingEvents} eventsToday={projectData.eventsToday} />;
+        return <TodayAgendaWidget agenda={projectData.agenda} />;
       case "upcoming_events":
-        return <UpcomingEventsWidget events={projectData.upcomingEvents} />;
+        return <UpcomingEventsWidget agenda={projectData.agenda} />;
       case "my_tasks":
         return <MyTasksWidget tasks={projectData.myTasks} />;
       case "projects_overview":

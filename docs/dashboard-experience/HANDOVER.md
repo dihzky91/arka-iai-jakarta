@@ -165,3 +165,14 @@ Detail lengkap baseline vs `CP-01` tercatat di [TEST_REPORT.md](./TEST_REPORT.md
 5. **Lanjutkan `DV-05` (`CP-05`) & `DV-06` (`CP-06`)**:
    - Verifikasi 8 viewport (`320px`–`1440px`), 12 preset tema ARKA, `loading.tsx`, reduced motion, touch target, dan clearance elemen floating.
    - Lengkapi seluruh unit/component test, browser smoke test + screenshot, benchmark terukur, dan `FINAL_REPORT.md`, lalu push `refactor/dashboard-experience` untuk review Codex (tanpa merge ke `main` dan tanpa mengubah `vercel.json` sebelum persetujuan PO).
+
+---
+
+## CP-04B — Agenda operasional terpadu (untuk reviewer dan agent berikutnya)
+
+- **File baru**: `src/server/lib/dashboard-agenda.ts` (reader, scope, dedup, cache), `src/__tests__/server/dashboard-cp04b-agenda.test.ts`, `src/__tests__/server/dashboard-cp04b-invalidation-guard.test.ts`.
+- **Diubah**: `statistics.ts` (project-centric tanpa query agenda; `ProjectCentricData.agenda` baru, `eventsToday` dan `upcomingEvents` diturunkan dari agenda), `dashboard-fetch-plan.ts` (`ProjectDashboardSelection.upcoming`; `agenda` = hari ini saja), `TodayAgendaWidget`, `UpcomingEventsWidget`, `DashboardWidgetGrid`, serta invalidasi tag pada `cuti.ts`, `lembur.ts`, `penugasan.ts`, `jadwal-otomatis/{assignments,course-pauses,forceMajeure,holidays,kelasOtomatis}.ts`, `ppl-evaluasi/project-sync.ts`.
+- **Cache**: argumen `(userId, todayWib, scopeSignature, scopes, includeUpcoming)`, tag `agenda` dan `projects`, `revalidate: 120`. Tambahkan sumber atau penulis baru hanya bersama pemanggilan `updateTag(DASHBOARD_TAGS.agenda)` dan scope baru di `resolveAgendaScopes`.
+- **Risiko terbuka**: (1) SQL belum dijalankan pada database nyata; (2) invalidasi runtime Next belum diuji integrasi, TTL 120 detik menjadi batas ketidakbaruan terburuk bila ada penulis di luar daftar (mis. skrip atau job di luar server action); (3) perilaku privasi lebih ketat daripada feed kalender bulanan dan perlu konfirmasi PO bila ada ekspektasi lama; (4) approver cuti berbasis step (bukan capability `cuti:approve`) tidak melihat cuti orang lain di agenda; (5) agenda hanya dirender untuk dashboard project-centric, tidak untuk Super Admin; (6) browser smoke tab transition dan PWA belum dijalankan.
+- **Jangan dibuka sebelum review**: DV-05.
+

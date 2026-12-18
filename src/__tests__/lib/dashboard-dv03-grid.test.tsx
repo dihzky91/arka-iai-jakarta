@@ -33,6 +33,7 @@ const project: ProjectCentricData = {
   taskStats: { todo: 0, inProgress: 0, done: 0, overdue: 0 },
   myTasks: [],
   upcomingEvents: [],
+  agenda: { today: [], upcoming: [], todayCount: 0 },
 };
 
 let container: HTMLDivElement;

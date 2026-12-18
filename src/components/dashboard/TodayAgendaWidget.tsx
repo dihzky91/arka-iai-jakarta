@@ -3,34 +3,30 @@
 import Link from "next/link";
 import { CalendarDays } from "lucide-react";
 import { getTodayIsoInJakarta } from "@/lib/utils";
-import type { ProjectCentricData } from "@/server/actions/statistics";
+import type { DashboardAgenda } from "@/server/lib/dashboard-agenda";
 
-/**
- * Memakai data agenda yang sudah dimuat. Sumber operasional terpadu (termasuk
- * acara multi-hari yang sedang berlangsung) adalah scope DV-04.
- */
-export function TodayAgendaWidget({
-  events,
-  eventsToday,
-}: {
-  events: ProjectCentricData["upcomingEvents"];
-  eventsToday: number;
-}) {
+function describeTime(item: DashboardAgenda["today"][number], today: string) {
+  if (item.endDate > item.startDate && item.startDate <= today) {
+    return item.startDate < today ? `Berlangsung hingga ${item.endDate}` : `Hingga ${item.endDate}`;
+  }
+  if (item.allDay || !item.startTime) return "Sepanjang hari";
+  return item.endTime ? `${item.startTime}–${item.endTime}` : item.startTime;
+}
+
+/** Agenda operasional terpadu hari ini (WIB), termasuk item multi-hari yang sedang berlangsung. */
+export function TodayAgendaWidget({ agenda }: { agenda: DashboardAgenda }) {
   const today = getTodayIsoInJakarta(new Date());
-  const todays = events.filter(
-    (event) => event.startDate && getTodayIsoInJakarta(new Date(event.startDate)) === today,
-  );
+  const items = agenda.today;
+  const hidden = Math.max(0, agenda.todayCount - items.length);
 
-  if (todays.length === 0) {
+  if (items.length === 0) {
     return (
       <Link
         href="/kalender"
         className="flex min-h-[44px] items-center gap-2 rounded-2xl border border-border/60 bg-card px-4 py-2 text-sm text-muted-foreground hover:bg-muted/40"
       >
         <CalendarDays className="size-4 shrink-0" aria-hidden="true" />
-        {eventsToday > 0
-          ? `${eventsToday} agenda hari ini · buka kalender`
-          : "Tidak ada agenda hari ini."}
+        Tidak ada agenda hari ini.
       </Link>
     );
   }
@@ -44,12 +40,16 @@ export function TodayAgendaWidget({
         </Link>
       </div>
       <ul className="space-y-1.5">
-        {todays.map((event) => (
-          <li key={event.id} className="break-words rounded-xl bg-muted/40 px-3 py-2 text-sm">
-            {event.title}
+        {items.map((item) => (
+          <li key={item.id} className="break-words rounded-xl bg-muted/40 px-3 py-2 text-sm">
+            <span className="block">{item.title}</span>
+            <span className="block text-xs text-muted-foreground">{describeTime(item, today)}</span>
           </li>
         ))}
       </ul>
+      {hidden > 0 ? (
+        <p className="mt-2 text-xs text-muted-foreground">+{hidden} agenda lain di kalender.</p>
+      ) : null}
     </section>
   );
 }

@@ -11,7 +11,8 @@ import {
   type MakeupSession,
 } from "@/server/db/schema";
 import { eq, and, or, gte, lte, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { nanoid } from "nanoid";
 import { requirePermission } from "@/server/actions/auth";
 import { parseIsoDateInJakarta } from "@/lib/utils";
@@ -90,6 +91,8 @@ export async function cancelSession(
     await recomputeStatusPesertaByKelas(existingSession.kelasId);
 
     revalidatePath("/kelas-jadwal");
+
+    updateTag(DASHBOARD_TAGS.agenda);
     revalidatePath(`/jadwal-otomatis/${existingSession.kelasId}`);
 
     return {
@@ -325,6 +328,8 @@ export async function scheduleMakeup(
     await recomputeStatusPesertaByKelas(kelasId);
 
     revalidatePath("/kelas-jadwal");
+
+    updateTag(DASHBOARD_TAGS.agenda);
     revalidatePath(`/jadwal-otomatis/${kelasId}`);
 
     return {
@@ -439,6 +444,8 @@ export async function deleteMakeup(
     await recomputeStatusPesertaByKelas(makeupSession.kelasId);
 
     revalidatePath("/kelas-jadwal");
+
+    updateTag(DASHBOARD_TAGS.agenda);
     revalidatePath(`/jadwal-otomatis/${makeupSession.kelasId}`);
 
     return {

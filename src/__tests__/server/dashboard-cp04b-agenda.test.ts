@@ -1,0 +1,399 @@
+import { PgDialect } from "drizzle-orm/pg-core";
+import { getTableName } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+type Stmt = { table: string; joins: string[]; sql: string; params: unknown[] };
+const h = vi.hoisted(() => ({
+  statements: [] as Stmt[],
+  rows: {} as Record<string, unknown[]>,
+  cache: new Map<string, unknown>(),
+  tagIndex: new Map<string, Set<string>>(),
+  cacheRuns: { n: 0 },
+}));
+
+vi.mock("next/cache", () => ({
+  unstable_cache: <T extends (...a: never[]) => Promise<unknown>>(fn: T, key: string[], opts: { tags?: string[] }) =>
+    async (...args: Parameters<T>) => {
+      const k = JSON.stringify([key, args]);
+      if (!h.cache.has(k)) {
+        h.cacheRuns.n += 1;
+        h.cache.set(k, await fn(...args));
+        for (const tag of opts.tags ?? []) {
+          if (!h.tagIndex.has(tag)) h.tagIndex.set(tag, new Set());
+          h.tagIndex.get(tag)!.add(k);
+        }
+      }
+      return h.cache.get(k);
+    },
+  updateTag: (tag: string) => {
+    for (const k of h.tagIndex.get(tag) ?? []) h.cache.delete(k);
+    h.tagIndex.delete(tag);
+  },
+}));
+
+vi.mock("@/server/db", async () => {
+  const { PgDialect: Dialect } = await import("drizzle-orm/pg-core");
+  const { getTableName: nameOf } = await import("drizzle-orm");
+  const dialect = new Dialect();
+  return {
+    db: {
+      select: () => {
+        const stmt: Stmt = { table: "", joins: [], sql: "", params: [] };
+        const chain: Record<string, unknown> = {};
+        chain.from = (t: never) => { stmt.table = nameOf(t); return chain; };
+        chain.innerJoin = (t: never) => { stmt.joins.push(nameOf(t)); return chain; };
+        chain.leftJoin = chain.innerJoin;
+        chain.where = (cond: never) => {
+          const q = dialect.sqlToQuery(cond);
+          stmt.sql = q.sql; stmt.params = q.params; return chain;
+        };
+        chain.orderBy = () => chain;
+        chain.limit = () => { h.statements.push(stmt); return Promise.resolve(h.rows[stmt.table] ?? []); };
+        return chain;
+      },
+    },
+  };
+});
+
+import { updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
+import type { Capability } from "@/lib/rbac/capabilities";
+import {
+  AGENDA_ROWS_PER_SOURCE,
+  assembleAgenda,
+  buildAgendaScopeSignature,
+  buildAgendaWindow,
+  dedupeAgendaItems,
+  EMPTY_ROWS,
+  fetchAgendaRows,
+  readDashboardAgenda,
+  resolveAgendaScopes,
+  type AgendaRowSet,
+  type AgendaScopes,
+  type DashboardAgendaItem,
+} from "@/server/lib/dashboard-agenda";
+
+void PgDialect; void getTableName;
+
+const TODAY = "2026-12-18";
+const access = (caps: Capability[], isSuperAdmin = false) => ({ isSuperAdmin, capabilities: caps });
+const scopesFor = (caps: Capability[], su = false) => resolveAgendaScopes(access(caps, su));
+const rows = (patch: Partial<AgendaRowSet>): AgendaRowSet => ({ ...EMPTY_ROWS, ...patch });
+const run = (r: AgendaRowSet, opts: { userId?: string; scopes?: AgendaScopes; upcoming?: boolean } = {}) =>
+  assembleAgenda(r, {
+    userId: opts.userId ?? "me",
+    scopes: opts.scopes ?? scopesFor([], true),
+    window: buildAgendaWindow(TODAY, opts.upcoming ?? true),
+    includeUpcoming: opts.upcoming ?? true,
+  });
+
+beforeEach(() => {
+  h.statements.length = 0;
+  h.rows = {};
+  h.cache.clear();
+  h.tagIndex.clear();
+  h.cacheRuns.n = 0;
+});
+
+describe("CP-04B — jendela WIB", () => {
+  it("rentang 8 hari mulai 00:00 WIB dan eksklusif di 00:00 WIB hari ke-9", () => {
+    const w = buildAgendaWindow(TODAY, true);
+    expect(w.endIso).toBe("2026-12-25");
+    expect(w.startTs.toISOString()).toBe("2026-12-17T17:00:00.000Z");
+    expect(w.endExclusiveTs.toISOString()).toBe("2026-12-25T17:00:00.000Z");
+    expect(buildAgendaWindow(TODAY, false).endIso).toBe(TODAY);
+  });
+
+  it("batas hari WIB: 23:59:59 WIB tanggal 18 hari ini, 00:00 WIB tanggal 19 bukan hari ini", () => {
+    const base = { entitasType: null, entitasId: null, eventType: "other", allDay: false };
+    const out = run(rows({ calendar: [
+      { ...base, id: "late", title: "Late", startDate: new Date("2026-12-18T16:59:59Z"), endDate: null },
+      { ...base, id: "next", title: "Next", startDate: new Date("2026-12-18T17:00:00Z"), endDate: null },
+      { ...base, id: "early", title: "Early", startDate: new Date("2026-12-17T17:00:00Z"), endDate: null },
+      { ...base, id: "prevday", title: "Prev", startDate: new Date("2026-12-17T16:59:59Z"), endDate: null },
+      { ...base, id: "edge", title: "Edge", startDate: new Date("2026-12-25T16:59:59Z"), endDate: null },
+      { ...base, id: "out", title: "Out", startDate: new Date("2026-12-25T17:00:00Z"), endDate: null },
+    ] }));
+    expect(out.today.map((i) => i.id)).toEqual(["calendar_event:early", "calendar_event:late"]);
+    expect(out.upcoming.map((i) => i.id)).toContain("calendar_event:next");
+    expect(out.upcoming.map((i) => i.id)).toContain("calendar_event:edge");
+    expect([...out.today, ...out.upcoming].map((i) => i.id)).not.toContain("calendar_event:out");
+    expect([...out.today, ...out.upcoming].map((i) => i.id)).not.toContain("calendar_event:prevday");
+  });
+
+  it("predikat SQL memakai batas WIB sebagai parameter dan overlap (bukan start >= today)", async () => {
+    await fetchAgendaRows({ userId: "me", scopes: scopesFor([], true), window: buildAgendaWindow(TODAY, true) });
+    const cal = h.statements.find((s) => s.table === "calendar_events")!;
+    expect(cal.params).toContainEqual(new Date("2026-12-25T17:00:00.000Z"));
+    expect(cal.params).toContainEqual(new Date("2026-12-17T17:00:00.000Z"));
+    expect(cal.sql).toMatch(/COALESCE\("calendar_events"\."end_date", "calendar_events"\."start_date"\)\s*>=/);
+    const cuti = h.statements.find((s) => s.table === "pengajuan_cuti")!;
+    expect(cuti.params).toEqual(expect.arrayContaining(["disetujui", "2026-12-25", TODAY]));
+    expect(cuti.sql).toContain('"pengajuan_cuti"."tanggal_mulai" <=');
+    expect(cuti.sql).toContain('"pengajuan_cuti"."tanggal_selesai" >=');
+  });
+});
+
+describe("CP-04B — agenda multi-hari yang sedang berlangsung", () => {
+  it("menyertakan item yang mulai sebelum hari ini tetapi belum selesai, dan membuang yang sudah selesai atau mulai setelah jendela", () => {
+    const out = run(rows({
+      cuti: [
+        { id: "c-ongoing", userId: "me", namaLengkap: "Saya", jenisCuti: "tahunan", tanggalMulai: "2026-12-15", tanggalSelesai: "2026-12-20" },
+        { id: "c-ended", userId: "me", namaLengkap: "Saya", jenisCuti: "tahunan", tanggalMulai: "2026-12-10", tanggalSelesai: "2026-12-17" },
+        { id: "c-later", userId: "me", namaLengkap: "Saya", jenisCuti: "tahunan", tanggalMulai: "2026-12-26", tanggalSelesai: "2026-12-28" },
+        { id: "c-last-day", userId: "me", namaLengkap: "Saya", jenisCuti: "tahunan", tanggalMulai: "2026-12-16", tanggalSelesai: "2026-12-18" },
+      ],
+      projects: [{ id: "p1", title: "Panjang", startDate: "2026-12-01", endDate: "2027-01-10", waktuMulai: null, waktuSelesai: null }],
+      pauses: [{ id: "z1", kelasId: null, name: null, startDate: "2026-12-17", endDate: "2026-12-19" }],
+    }));
+    const ids = out.today.map((i) => i.id);
+    expect(ids).toEqual(expect.arrayContaining(["cuti:c-ongoing", "cuti:c-last-day", "project:p1", "course_pause:z1"]));
+    expect(ids).not.toContain("cuti:c-ended");
+    expect(ids).not.toContain("cuti:c-later");
+    expect(out.upcoming.map((i) => i.id)).not.toContain("cuti:c-later");
+    expect(out.todayCount).toBe(4);
+  });
+
+  it("end date < start date dinormalisasi menjadi satu hari", () => {
+    const out = run(rows({ projects: [{ id: "p", title: "Rusak", startDate: TODAY, endDate: "2026-12-01", waktuMulai: "09:00", waktuSelesai: "10:00" }] }));
+    expect(out.today[0]).toMatchObject({ startDate: TODAY, endDate: TODAY, startTime: "09:00", endTime: "10:00", allDay: false });
+  });
+
+  it("jendela hanya-hari-ini memotong upcoming dan hanya menyertakan item hari ini", () => {
+    const out = run(rows({ cutiBersama: [{ id: 1, tanggal: TODAY, keterangan: "A" }, { id: 2, tanggal: "2026-12-20", keterangan: "B" }] }), { upcoming: false });
+    expect(out.upcoming).toEqual([]);
+    expect(out.today.map((i) => i.id)).toEqual(["cuti_bersama:1"]);
+  });
+});
+
+describe("CP-04B — deduplikasi", () => {
+  const cal = (id: string, title: string, entitas?: [string, string]) => ({
+    id, title, eventType: "ujian", entitasType: entitas?.[0] ?? null, entitasId: entitas?.[1] ?? null,
+    startDate: new Date("2026-12-18T03:00:00Z"), endDate: null, allDay: false,
+  });
+
+  it("calendar_events dengan entitas sama atau identik hanya tampil sekali", () => {
+    const out = run(rows({ calendar: [
+      cal("a", "Ujian CPA", ["ujian", "u1"]), cal("b", "Ujian CPA (sinkron ulang)", ["ujian", "u1"]),
+      cal("c", "Rapat Tim"), cal("d", "  rapat tim "), cal("e", "Rapat Lain"),
+    ] }));
+    expect(out.today.map((i) => i.id).sort()).toEqual(["calendar_event:a", "calendar_event:c", "calendar_event:e"]);
+  });
+
+  it("libur nasional pada tanggal cuti bersama disembunyikan; id duplikat dibuang", () => {
+    const out = run(rows({
+      cutiBersama: [{ id: 7, tanggal: "2026-12-24", keterangan: "Natal" }],
+      holidays: [{ id: "h1", date: "2026-12-24", name: "Hari Natal" }, { id: "h2", date: "2026-12-25", name: "Natal" }, { id: "h2", date: "2026-12-25", name: "Natal" }],
+    }));
+    expect(out.upcoming.map((i) => i.id)).toEqual(["cuti_bersama:7", "national_holiday:h2"]);
+  });
+
+  it("dedupeAgendaItems menjaga item non-kalender dengan judul sama dari sumber berbeda", () => {
+    const mk = (source: DashboardAgendaItem["source"], id: string): DashboardAgendaItem => ({ id: `${source}:${id}`, source, title: "Sama", startDate: TODAY, endDate: TODAY, startTime: null, endTime: null, allDay: true, href: null });
+    expect(dedupeAgendaItems([mk("project", "1"), mk("lembur", "1"), mk("project", "1")])).toHaveLength(2);
+  });
+
+  it("project dari calendar_events (entitas project/milestone) tidak diteruskan agar tidak melewati keanggotaan", () => {
+    const out = run(rows({ calendar: [cal("p", "Project X", ["project", "p1"]), cal("m", "Milestone X", ["project_milestone", "m1"])] }));
+    expect(out.today).toEqual([]);
+  });
+});
+
+describe("CP-04B — scope RBAC server-side independen per modul", () => {
+  it("tanpa calendar:view tidak ada scope (sekalipun punya capability modul lain)", () => {
+    const s = scopesFor(["cuti:approve", "lembur:approve", "projects:view", "jadwal_pelatihan:view"]);
+    expect(Object.values(s).every((v) => v === false)).toBe(true);
+  });
+
+  it("saldo_cuti:view_all dan absensi:report_all tidak membuka cuti/lembur/penugasan", () => {
+    const s = scopesFor(["calendar:view", "saldo_cuti:view_all", "absensi:report_all", "absensi:view"]);
+    expect(s).toMatchObject({ cutiOwn: false, cutiAll: false, lemburOwn: false, lemburAll: false, penugasanOwn: false, penugasanAll: false, projectMember: false, classSessions: false, coursePauses: false });
+  });
+
+  it("matriks capability → scope", () => {
+    expect(scopesFor(["calendar:view", "cuti:view"])).toMatchObject({ cutiOwn: true, cutiAll: false, lemburOwn: false });
+    expect(scopesFor(["calendar:view", "cuti:approve"])).toMatchObject({ cutiAll: true, penugasanAll: true, lemburAll: false, lemburOwn: false });
+    expect(scopesFor(["calendar:view", "lembur:approve"])).toMatchObject({ lemburAll: true, penugasanAll: true, cutiAll: false });
+    expect(scopesFor(["calendar:view", "lembur:create"])).toMatchObject({ lemburOwn: true, penugasanOwn: true, penugasanAll: false });
+    expect(scopesFor(["calendar:view", "jadwal_ujian:view"])).toMatchObject({ coursePauses: true, classSessions: false });
+    expect(scopesFor(["calendar:view", "projects:view"])).toMatchObject({ projectMember: true });
+    expect(scopesFor([], true)).toMatchObject({ entry: true, cutiAll: true, lemburAll: true, projectMember: true });
+  });
+
+  it("jumlah statement mengikuti scope; tanpa entry tidak ada query", async () => {
+    const win = buildAgendaWindow(TODAY, true);
+    await fetchAgendaRows({ userId: "me", scopes: scopesFor(["cuti:approve"]), window: win });
+    expect(h.statements).toHaveLength(0);
+    await fetchAgendaRows({ userId: "me", scopes: scopesFor(["calendar:view"]), window: win });
+    expect(h.statements.map((s) => s.table).sort()).toEqual(["calendar_events", "cuti_bersama", "national_holidays"]);
+    h.statements.length = 0;
+    await fetchAgendaRows({ userId: "me", scopes: scopesFor([], true), window: win });
+    expect(h.statements).toHaveLength(11);
+  });
+
+  it("cuti/lembur/penugasan non-approver dibatasi pada user sendiri (dan PIC) di SQL; approver tidak", async () => {
+    const win = buildAgendaWindow(TODAY, true);
+    await fetchAgendaRows({ userId: "me", scopes: scopesFor(["calendar:view", "cuti:view", "lembur:view"]), window: win });
+    const own = Object.fromEntries(h.statements.map((s) => [s.table, s]));
+    expect(own.pengajuan_cuti!.sql).toContain('"pengajuan_cuti"."user_id" =');
+    expect(own.pengajuan_cuti!.params).toContain("me");
+    expect(own.pengajuan_lembur!.sql).toContain('"pengajuan_lembur"."user_id" =');
+    expect(own.pengajuan_penugasan!.sql).toContain('"pengajuan_penugasan"."pic_user_id" =');
+    h.statements.length = 0;
+    await fetchAgendaRows({ userId: "me", scopes: scopesFor(["calendar:view", "cuti:approve", "lembur:approve"]), window: win });
+    const all = Object.fromEntries(h.statements.map((s) => [s.table, s]));
+    expect(all.pengajuan_cuti!.sql).not.toContain('"pengajuan_cuti"."user_id" =');
+    expect(all.pengajuan_lembur!.sql).not.toContain('"pengajuan_lembur"."user_id" =');
+    expect(all.pengajuan_penugasan!.sql).not.toContain('"pengajuan_penugasan"."user_id" =');
+  });
+
+  it("project & milestone hanya lewat project_members milik user, bukan template", async () => {
+    await fetchAgendaRows({ userId: "me", scopes: scopesFor(["calendar:view", "projects:view"]), window: buildAgendaWindow(TODAY, true) });
+    for (const table of ["projects", "project_milestones"]) {
+      const s = h.statements.find((x) => x.table === table)!;
+      expect(s.joins).toContain("project_members");
+      expect(s.sql).toContain('"project_members"."user_id" =');
+      expect(s.params).toContain("me");
+      expect(s.sql).toContain('"projects"."is_template" =');
+    }
+  });
+
+  it("lapis kedua: baris di luar scope dibuang walau query mengembalikannya", () => {
+    const data = rows({
+      cuti: [{ id: "x", userId: "other", namaLengkap: "Budi", jenisCuti: "sakit", tanggalMulai: TODAY, tanggalSelesai: TODAY }],
+      lembur: [{ id: "y", userId: "other", namaLengkap: "Budi", tanggal: TODAY, jamMulai: "18:00", jamSelesai: "20:00" }],
+      penugasan: [
+        { id: "z", userId: "other", picUserId: "someone", namaLengkap: "Budi", judulKegiatan: "Ujian", tanggal: TODAY, jamMulai: "08:00", jamSelesai: "10:00" },
+        { id: "z2", userId: "other", picUserId: "me", namaLengkap: "Budi", judulKegiatan: "Kelas", tanggal: TODAY, jamMulai: "10:00", jamSelesai: "12:00" },
+      ],
+    });
+    const limited = run(data, { scopes: scopesFor(["calendar:view", "cuti:view", "lembur:view"]) });
+    expect(limited.today.map((i) => i.id)).toEqual(["penugasan:z2"]);
+    const hr = run(data, { scopes: scopesFor(["calendar:view", "cuti:approve", "lembur:approve"]) });
+    expect(hr.todayCount).toBe(4);
+  });
+
+  it("payload tidak memuat teks sensitif (alasan, lokasi, keterangan) dan cuti sendiri tidak membawa nama orang lain", () => {
+    const out = run(rows({
+      cuti: [{ id: "x", userId: "me", namaLengkap: "Saya", jenisCuti: "sakit", tanggalMulai: TODAY, tanggalSelesai: TODAY }],
+      lembur: [{ id: "y", userId: "me", namaLengkap: "Saya", tanggal: TODAY, jamMulai: "18:00", jamSelesai: "20:00" }],
+    }), { scopes: scopesFor(["calendar:view", "cuti:view", "lembur:view"]) });
+    expect(Object.keys(out.today[0]!).sort()).toEqual(["allDay", "endDate", "endTime", "href", "id", "source", "startDate", "startTime", "title"]);
+    expect(out.today.map((i) => i.title).sort()).toEqual(["Cuti Sakit", "Lembur Anda"]);
+  });
+
+  it("proyeksi kolom minimal: tidak membaca description/alasan/lokasi/keterangan sensitif", async () => {
+    const fieldsSeen: string[] = [];
+    const { db } = await import("@/server/db");
+    const original = db.select;
+    (db as { select: unknown }).select = (fields: Record<string, unknown>) => { fieldsSeen.push(...Object.keys(fields)); return (original as (f: unknown) => unknown)(fields); };
+    try {
+      await fetchAgendaRows({ userId: "me", scopes: scopesFor([], true), window: buildAgendaWindow(TODAY, true) });
+    } finally { (db as { select: unknown }).select = original; }
+    for (const banned of ["description", "alasan", "lokasi", "keterangan2", "rejectedReason", "lampiranUrl", "koreksiCatatan", "picCatatan", "hrdCatatan", "riwayat"]) {
+      expect(fieldsSeen).not.toContain(banned);
+    }
+  });
+
+  it("setiap statement dibatasi limit per sumber", () => {
+    expect(AGENDA_ROWS_PER_SOURCE).toBe(40);
+  });
+});
+
+describe("CP-04B — cache scoped, grant/revoke, dan keanggotaan project", () => {
+  const sel = { today: true, upcoming: true };
+  const read = (userId: string, caps: Capability[]) =>
+    readDashboardAgenda({ userId, todayIso: TODAY, access: access(caps), selection: sel });
+
+  it("signature scope berbeda ketika capability berubah", () => {
+    expect(buildAgendaScopeSignature(scopesFor(["calendar:view", "cuti:approve"]))).not.toBe(buildAgendaScopeSignature(scopesFor(["calendar:view"])));
+    expect(buildAgendaScopeSignature(scopesFor(["calendar:view"]))).toBe(buildAgendaScopeSignature(scopesFor(["calendar:view", "saldo_cuti:view_all"])));
+  });
+
+  it("revoke cuti:approve tidak menyajikan cache lama; grant ulang membaca ulang; hit cache = 0 query", async () => {
+    h.rows.pengajuan_cuti = [{ id: "c1", userId: "other", namaLengkap: "Budi", jenisCuti: "sakit", tanggalMulai: TODAY, tanggalSelesai: TODAY }];
+    const granted = await read("hr", ["calendar:view", "cuti:approve"]);
+    expect(granted.today.map((i) => i.title)).toContain("Cuti: Budi");
+    const queriesAfterGrant = h.statements.length;
+
+    const again = await read("hr", ["calendar:view", "cuti:approve"]);
+    expect(again).toEqual(granted);
+    expect(h.statements.length).toBe(queriesAfterGrant); // cache hit
+
+    const revoked = await read("hr", ["calendar:view"]);
+    expect(h.statements.length).toBeGreaterThan(queriesAfterGrant); // key baru, bukan entri lama
+    expect(JSON.stringify(revoked)).not.toContain("Budi");
+
+    const revokedEntry = await read("hr", ["calendar:view", "cuti:view"]);
+    expect(JSON.stringify(revokedEntry)).not.toContain("Budi");
+
+    const entryRevoked = await read("hr", ["cuti:approve"]);
+    expect(entryRevoked).toEqual({ today: [], upcoming: [], todayCount: 0 });
+  });
+
+  it("isolasi antar user: user kedua tidak membaca entri cache user pertama", async () => {
+    h.rows.pengajuan_cuti = [{ id: "c1", userId: "u1", namaLengkap: "Satu", jenisCuti: "sakit", tanggalMulai: TODAY, tanggalSelesai: TODAY }];
+    const caps: Capability[] = ["calendar:view", "cuti:view"];
+    const first = await read("u1", caps);
+    expect(first.today.map((i) => i.title)).toEqual(["Cuti Sakit"]);
+    const n = h.statements.length;
+    const second = await read("u2", caps);
+    expect(h.statements.length).toBeGreaterThan(n); // entri sendiri
+    expect(second.today).toEqual([]); // lapis kedua membuang baris user lain
+  });
+
+  it("widget tersembunyi: selection kosong atau tanpa entry = 0 query dan 0 entri cache", async () => {
+    await readDashboardAgenda({ userId: "me", todayIso: TODAY, access: access(["calendar:view"]), selection: { today: false, upcoming: false } });
+    await read("me", []);
+    expect(h.statements).toHaveLength(0);
+    expect(h.cacheRuns.n).toBe(0);
+  });
+
+  it("today-only memakai jendela 1 hari dan kunci cache terpisah dari upcoming", async () => {
+    await readDashboardAgenda({ userId: "me", todayIso: TODAY, access: access(["calendar:view"]), selection: { today: true, upcoming: false } });
+    const cal = h.statements.find((s) => s.table === "calendar_events")!;
+    expect(cal.params).toContainEqual(new Date("2026-12-18T17:00:00.000Z")); // eksklusif 00:00 WIB tgl 19
+    expect(h.cacheRuns.n).toBe(1);
+    await read("me", ["calendar:view"]);
+    expect(h.cacheRuns.n).toBe(2);
+  });
+
+  it("penghapusan membership project: updateTag(projects) membersihkan cache sehingga project tidak lagi terbaca", async () => {
+    const caps: Capability[] = ["calendar:view", "projects:view"];
+    h.rows.projects = [{ id: "p1", title: "Rahasia Tim", startDate: TODAY, endDate: TODAY, waktuMulai: null, waktuSelesai: null }];
+    const member = await read("me", caps);
+    expect(member.today.map((i) => i.title)).toEqual(["Project: Rahasia Tim"]);
+
+    h.rows.projects = []; // membership dihapus: query berbasis project_members tidak lagi mengembalikan baris
+    const stale = await read("me", caps);
+    expect(stale.today).toHaveLength(1); // tanpa invalidasi, TTL masih menyimpan (bukti invalidasi diperlukan)
+
+    updateTag(DASHBOARD_TAGS.projects);
+    const afterRemoval = await read("me", caps);
+    expect(JSON.stringify(afterRemoval)).not.toContain("Rahasia Tim");
+  });
+
+  it("updateTag(agenda) membersihkan cache sumber lain (cuti, lembur, kelas)", async () => {
+    const caps: Capability[] = ["calendar:view", "cuti:view"];
+    h.rows.pengajuan_cuti = [{ id: "c1", userId: "me", namaLengkap: "Saya", jenisCuti: "tahunan", tanggalMulai: TODAY, tanggalSelesai: TODAY }];
+    expect((await read("me", caps)).todayCount).toBe(1);
+    h.rows.pengajuan_cuti = [];
+    updateTag(DASHBOARD_TAGS.agenda);
+    expect((await read("me", caps)).todayCount).toBe(0);
+  });
+});
+
+describe("CP-04B — benchmark jumlah query agenda (dipisah dari project-centric)", () => {
+  const scenarios: [string, Capability[], boolean, { today: boolean; upcoming: boolean }, number][] = [
+    ["Super Admin, semua widget agenda", [], true, { today: true, upcoming: true }, 11],
+    ["Staf calendar+cuti+lembur+projects", ["calendar:view", "cuti:view", "lembur:view", "projects:view"], false, { today: true, upcoming: true }, 8],
+    ["Hanya calendar:view", ["calendar:view"], false, { today: true, upcoming: true }, 3],
+    ["Tanpa calendar:view", ["projects:view", "cuti:approve"], false, { today: true, upcoming: true }, 0],
+    ["Widget agenda tersembunyi", [], true, { today: false, upcoming: false }, 0],
+  ];
+  it.each(scenarios)("%s", async (_name, caps, su, selection, expected) => {
+    await readDashboardAgenda({ userId: "bench", todayIso: TODAY, access: access(caps, su), selection });
+    expect(h.statements).toHaveLength(expected);
+    console.info(`[bench-agenda] ${_name}: ${h.statements.length} statement`);
+  });
+});

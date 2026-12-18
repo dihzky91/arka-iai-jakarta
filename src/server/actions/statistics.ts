@@ -18,7 +18,6 @@ import {
   projectTasks,
   projects,
   projectMembers,
-  calendarEvents,
 } from "@/server/db/schema";
 import {
   count,
@@ -35,7 +34,8 @@ import {
 } from "drizzle-orm";
 import type { Capability } from "@/lib/rbac/capabilities";
 import type { RoleDashboardSelection, ProjectDashboardSelection } from "@/lib/dashboard-fetch-plan";
-import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
+import { getTodayIsoInJakarta, parseIsoDateTimeInJakarta } from "@/lib/utils";
+import { readDashboardAgenda, type DashboardAgenda } from "@/server/lib/dashboard-agenda";
 import {
   buildKepegawaianScopeSignature,
   computeScopedKepegawaianMetrics,
@@ -1143,6 +1143,7 @@ export interface ProjectCentricData {
   // Quick Stats
   overdueTasks: number;
   myOpenTasks: number;
+  /** Jumlah agenda yang beririsan dengan hari ini (WIB), sama dengan `agenda.todayCount`. */
   eventsToday: number;
   unreadAnnouncements: number;
 
@@ -1173,7 +1174,9 @@ export interface ProjectCentricData {
     isOverdue: boolean;
   }[];
 
-  // Upcoming Events (7 hari ke depan)
+  /** Agenda operasional terpadu 8 hari WIB (PO-03). */
+  agenda: DashboardAgenda;
+  /** Turunan `agenda.upcoming` untuk kompatibilitas kontrak lama. */
   upcomingEvents: {
     id: string;
     title: string;
@@ -1185,34 +1188,13 @@ export interface ProjectCentricData {
 async function getProjectCentricDataInternal(
   userId: string,
   todayStr: string,
-  canCalendar: boolean,
   selection: ProjectDashboardSelection,
-): Promise<ProjectCentricData> {
-  const todayStart = new Date(`${todayStr}T00:00:00+07:00`);
-  const tomorrow = new Date(`${addDaysToIsoDate(todayStr, 1)}T00:00:00+07:00`);
-  const endIso = addDaysToIsoDate(todayStr, 7);
-  const endExclusive = new Date(`${addDaysToIsoDate(todayStr, 8)}T00:00:00+07:00`);
-
+): Promise<Omit<ProjectCentricData, "agenda" | "eventsToday" | "upcomingEvents" | "unreadAnnouncements">> {
   const [
-    eventsTodayResult,
     projectStatusResult,
     taskStatusResult,
     myTasksResult,
-    upcomingCalendarResult,
-    upcomingProjectsResult,
   ] = await Promise.all([
-    // Never query calendar data without its own capability.
-    canCalendar && selection.agenda ? db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(calendarEvents)
-      .where(
-        and(
-          gte(calendarEvents.startDate, todayStart),
-          or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
-          sql`${calendarEvents.startDate} < ${tomorrow}`,
-          sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project'`,
-        ),
-      ) : Promise.resolve([]),
     // Project stats (user's projects)
     selection.projects ? db
       .select({
@@ -1258,44 +1240,6 @@ async function getProjectCentricDataInternal(
         desc(projectTasks.createdAt),
       )
       .limit(5) : Promise.resolve([]),
-    // Upcoming calendar events (7 days)
-    canCalendar && selection.agenda ? db
-      .select({
-        id: calendarEvents.id,
-        title: calendarEvents.title,
-        startDate: calendarEvents.startDate,
-        eventType: calendarEvents.eventType,
-      })
-      .from(calendarEvents)
-      .where(
-        and(
-          gte(calendarEvents.startDate, todayStart),
-          or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
-          sql`${calendarEvents.startDate} < ${endExclusive}`,
-          sql`${calendarEvents.entitasType} IS DISTINCT FROM 'project'`,
-        ),
-      )
-      .orderBy(asc(calendarEvents.startDate))
-      .limit(5) : Promise.resolve([]),
-    // Upcoming project start dates (7 days)
-    canCalendar && selection.agenda ? db
-      .select({
-        id: projects.id,
-        title: projects.title,
-        startDate: projects.startDate,
-      })
-      .from(projects)
-      .innerJoin(projectMembers, eq(projects.id, projectMembers.projectId))
-      .where(
-        and(
-          eq(projectMembers.userId, userId),
-          eq(projects.isTemplate, false),
-          gte(projects.startDate, todayStr),
-          lte(projects.startDate, endIso),
-        ),
-      )
-      .orderBy(asc(projects.startDate))
-      .limit(5) : Promise.resolve([]),
   ]);
 
   // Process project stats
@@ -1336,29 +1280,9 @@ async function getProjectCentricDataInternal(
     isOverdue: t.dueDate ? t.dueDate < todayStr : false,
   }));
 
-  // Merge upcoming events
-  const upcomingEvents: ProjectCentricData["upcomingEvents"] = [
-    ...upcomingCalendarResult.map((e) => ({
-      id: e.id,
-      title: e.title,
-      startDate: e.startDate.toISOString(),
-      type: e.eventType ?? "calendar",
-    })),
-    ...upcomingProjectsResult.map((p) => ({
-      id: p.id,
-      title: p.title,
-      startDate: p.startDate ? new Date(`${p.startDate}T00:00:00+07:00`).toISOString() : "",
-      type: "project",
-    })),
-  ]
-    .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
-    .slice(0, 5);
-
   return {
     overdueTasks,
     myOpenTasks,
-    eventsToday: eventsTodayResult[0]?.count ?? 0,
-    unreadAnnouncements: 0, // Will be filled from layout-level count
     projectStats: {
       open: openCount,
       completed: completedCount,
@@ -1372,31 +1296,65 @@ async function getProjectCentricDataInternal(
       overdue: overdueTasks,
     },
     myTasks,
-    upcomingEvents,
   };
 }
 
+// Selection hanya memuat flag project; agenda dan flag-nya tidak ikut kunci cache ini.
 const cachedProjectCentricData = unstable_cache(
-  (userId: string, todayWib: string, canCalendar: boolean, selection: ProjectDashboardSelection) => getProjectCentricDataInternal(userId, todayWib, canCalendar, selection),
-  [DASHBOARD_TAGS.projects, "scoped-dv04-v1"],
-  { tags: [DASHBOARD_TAGS.projects, DASHBOARD_TAGS.agenda], revalidate: 300 },
+  (userId: string, todayWib: string, selection: Pick<ProjectDashboardSelection, "tasks" | "projects" | "myTasks">) =>
+    getProjectCentricDataInternal(userId, todayWib, { ...selection, agenda: false, upcoming: false, announcements: false }),
+  [DASHBOARD_TAGS.projects, "scoped-dv04-cp04b-v1"],
+  { tags: [DASHBOARD_TAGS.projects], revalidate: 300 },
 );
 
 export async function getProjectCentricData(selection?: ProjectDashboardSelection): Promise<ProjectCentricData> {
-  const selected = { tasks: selection === undefined || selection.tasks === true, projects: selection === undefined || selection.projects === true, myTasks: selection === undefined || selection.myTasks === true, agenda: selection === undefined || selection.agenda === true, announcements: selection === undefined || selection.announcements === true };
+  const all = selection === undefined;
+  const selected: ProjectDashboardSelection = {
+    tasks: all || selection.tasks === true,
+    projects: all || selection.projects === true,
+    myTasks: all || selection.myTasks === true,
+    agenda: all || selection.agenda === true,
+    upcoming: all || selection.upcoming === true,
+    announcements: all || selection.announcements === true,
+  };
   const session = await requireCapability("projects:view");
   const access = await getCurrentUserAccess();
   if (!access) throw new Error("Forbidden");
-  const canCalendar = access.isSuperAdmin || access.capabilities.includes("calendar:view");
   const canAnnouncements = Boolean(
     access?.isSuperAdmin || access?.capabilities.includes("announcement:view"),
   );
-  const [projectData, unreadAnnouncements] = await Promise.all([
-    cachedProjectCentricData(session.user.id, getTodayIsoInJakarta(new Date()), canCalendar, selected),
+  const todayIso = getTodayIsoInJakarta(new Date());
+  const hasProjectQuery = selected.tasks || selected.projects || selected.myTasks;
+  const [projectData, unreadAnnouncements, agenda] = await Promise.all([
+    hasProjectQuery
+      ? cachedProjectCentricData(session.user.id, todayIso, { tasks: selected.tasks, projects: selected.projects, myTasks: selected.myTasks })
+      : Promise.resolve(EMPTY_PROJECT_DATA),
     canAnnouncements && selected.announcements ? countUnreadAnnouncements() : Promise.resolve(0),
+    readDashboardAgenda({
+      userId: session.user.id,
+      todayIso,
+      access: { isSuperAdmin: access.isSuperAdmin, capabilities: access.capabilities },
+      selection: { today: selected.agenda, upcoming: selected.upcoming },
+    }),
   ]);
   return {
     ...projectData,
     unreadAnnouncements,
+    eventsToday: agenda.todayCount,
+    agenda,
+    upcomingEvents: agenda.upcoming.map((item) => ({
+      id: item.id,
+      title: item.title,
+      startDate: parseIsoDateTimeInJakarta(item.startDate < todayIso ? todayIso : item.startDate, item.startTime ?? "00:00").toISOString(),
+      type: item.source === "project" || item.source === "project_milestone" ? "project" : "calendar",
+    })),
   };
 }
+
+const EMPTY_PROJECT_DATA: Omit<ProjectCentricData, "agenda" | "eventsToday" | "upcomingEvents" | "unreadAnnouncements"> = {
+  overdueTasks: 0,
+  myOpenTasks: 0,
+  projectStats: { open: 0, completed: 0, hold: 0, totalProgress: 0 },
+  taskStats: { todo: 0, inProgress: 0, done: 0, overdue: 0 },
+  myTasks: [],
+};

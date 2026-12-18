@@ -1,7 +1,8 @@
 "use server";
 
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -142,6 +143,7 @@ function resolveFinanceContactFromCandidates(values: {
 // ─── SHARED INTERNAL HELPERS ──────────────────────────────────────────────────
 
 function revalidateKelas(kelasId?: string) {
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidatePath("/jadwal-otomatis");
   if (kelasId) {
     revalidatePath(`/jadwal-otomatis/${kelasId}`);

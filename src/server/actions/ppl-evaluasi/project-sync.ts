@@ -1,7 +1,8 @@
 "use server";
 
 import { eq, and, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { db } from "@/server/db";
 import {
   projects,
@@ -204,6 +205,8 @@ export async function createProjectForKegiatan(
     });
 
     revalidatePath("/projects");
+
+    updateTag(DASHBOARD_TAGS.projects);
     return { ok: true, data: { projectId: project.id } };
   } catch (err) {
     console.error("[ppl-project-sync] createProjectForKegiatan failed:", err);
@@ -278,6 +281,8 @@ export async function syncNarasumberToProject(
     }
 
     revalidatePath(`/projects/${project.id}`);
+
+    updateTag(DASHBOARD_TAGS.projects);
     return { ok: true };
   } catch (err) {
     console.error("[ppl-project-sync] syncNarasumberToProject failed:", err);
@@ -402,6 +407,8 @@ export async function syncKegiatanToProject(
     await db.update(projects).set(updateSet).where(eq(projects.id, project.id));
 
     revalidatePath(`/projects/${project.id}`);
+
+    updateTag(DASHBOARD_TAGS.projects);
     return { ok: true };
   } catch (err) {
     console.error("[ppl-project-sync] syncKegiatanToProject failed:", err);
@@ -434,6 +441,7 @@ export async function archiveLinkedProject(
 
     revalidatePath(`/projects/${project.id}`);
     revalidatePath("/projects");
+    updateTag(DASHBOARD_TAGS.projects);
     return { ok: true };
   } catch (err) {
     console.error("[ppl-project-sync] archiveLinkedProject failed:", err);

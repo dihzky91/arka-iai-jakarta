@@ -1,7 +1,8 @@
 "use server";
 
 import { and, asc, desc, eq, gte, inArray, lte, ne, or, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -393,6 +394,8 @@ export async function updatePenugasanPic(input: {
   });
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   return { ok: true as const, picNama: targetUser.namaLengkap, reassignedCount };
 }
 
@@ -907,6 +910,8 @@ export async function createPengajuanPenugasan(input: PenugasanInput) {
   });
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidateNotificationPaths();
   if (postCommitEmail) await (postCommitEmail as () => Promise<void>)();
   return { ok: true as const, id, kode };
@@ -1066,6 +1071,8 @@ export async function createBatchPengajuanPenugasan(items: PenugasanInput[]) {
   });
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidateNotificationPaths();
   if (postCommitBatchEmail) await (postCommitBatchEmail as () => Promise<void>)();
   return {
@@ -1215,6 +1222,8 @@ export async function resubmitPengajuanPenugasan(
   if (!resubmitTx.ok) return resubmitTx;
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidateNotificationPaths();
   if (resubmitTx.emailTask) await resubmitTx.emailTask();
   return { ok: true as const };
@@ -1333,6 +1342,8 @@ export async function picForwardToHrd(id: string, catatan?: string) {
   if (!txResult.ok) return txResult;
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidateNotificationPaths();
   for (const task of txResult.emailTasks) await task();
   return { ok: true as const };
@@ -1436,6 +1447,8 @@ export async function requestKoreksiPenugasan(id: string, catatan: string) {
   if (!txResult.ok) return txResult;
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidateNotificationPaths();
   if (txResult.emailTask) await txResult.emailTask();
   return { ok: true as const };
@@ -1530,6 +1543,8 @@ export async function hrdRekapPenugasan(id: string, catatan?: string) {
   if (!txResult.ok) return txResult;
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidateNotificationPaths();
   if (txResult.emailTask) await txResult.emailTask();
   return { ok: true as const };
@@ -1592,6 +1607,8 @@ export async function cancelPengajuanPenugasan(id: string) {
   });
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   return { ok: true as const };
 }
 

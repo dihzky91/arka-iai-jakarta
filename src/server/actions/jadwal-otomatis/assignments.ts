@@ -1,7 +1,8 @@
 "use server";
 
 import { eq, and, asc, or, desc, sql, gte, inArray } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -376,6 +377,7 @@ export async function bulkUpdateAssignmentAvailabilityStatus(
     .where(inArray(sessionAssignments.id, parsed.assignmentIds));
 
   revalidatePath("/jadwal-otomatis");
+  updateTag(DASHBOARD_TAGS.agenda);
   return { ok: true as const, updatedCount: result.rowCount ?? 0 };
 }
 

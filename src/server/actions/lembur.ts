@@ -1,7 +1,8 @@
 "use server";
 
 import { and, desc, eq, gte, lte, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { pengajuanLembur, users } from "@/server/db/schema";
@@ -238,6 +239,8 @@ export async function createPengajuanLembur(
   });
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   return { ok: true as const, id };
 }
 
@@ -286,6 +289,8 @@ export async function approvePengajuanLembur(id: string) {
   });
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   return { ok: true as const };
 }
 
@@ -346,6 +351,8 @@ export async function rejectPengajuanLembur(id: string, reason: string) {
   });
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   return { ok: true as const };
 }
 
@@ -389,5 +396,7 @@ export async function cancelPengajuanLembur(id: string) {
   });
 
   revalidatePath("/lembur");
+
+  updateTag(DASHBOARD_TAGS.agenda);
   return { ok: true as const };
 }

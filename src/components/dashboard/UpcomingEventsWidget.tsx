@@ -1,12 +1,17 @@
 "use client";
 
 import { CalendarDays, FolderKanban, GraduationCap, Calendar } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { addDaysToIsoDate, cn, getTodayIsoInJakarta } from "@/lib/utils";
 import { DashboardActivityList } from "@/components/dashboard/DashboardActivityList";
-import type { ProjectCentricData } from "@/server/actions/statistics";
+import type { DashboardAgenda, DashboardAgendaItem } from "@/server/lib/dashboard-agenda";
 
 interface UpcomingEventsWidgetProps {
-  events: ProjectCentricData["upcomingEvents"];
+  agenda: DashboardAgenda;
+}
+
+function typeOf(item: DashboardAgendaItem): string {
+  if (item.source === "project" || item.source === "project_milestone") return "project";
+  return "calendar";
 }
 
 const TYPE_CONFIG: Record<string, { label: string; className: string }> = {
@@ -28,7 +33,9 @@ const TYPE_CONFIG: Record<string, { label: string; className: string }> = {
   },
 };
 
-export function UpcomingEventsWidget({ events }: UpcomingEventsWidgetProps) {
+export function UpcomingEventsWidget({ agenda }: UpcomingEventsWidgetProps) {
+  const events = agenda.upcoming;
+  const todayIso = getTodayIsoInJakarta(new Date());
   return (
     <DashboardActivityList
       title="Event Mendatang"
@@ -41,16 +48,17 @@ export function UpcomingEventsWidget({ events }: UpcomingEventsWidgetProps) {
       emptyDescription="Event dan jadwal project akan muncul di sini."
     >
       {events.map((event) => {
-        const typeInfo = TYPE_CONFIG[event.type] ?? TYPE_CONFIG.calendar;
+        const type = typeOf(event);
+        const typeInfo = TYPE_CONFIG[type] ?? TYPE_CONFIG.calendar;
         return (
           <div
             key={event.id}
             className="flex items-start gap-3 rounded-xl border border-border/60 bg-muted/20 p-3.5 transition-colors hover:bg-muted/40"
           >
             <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-950/30 dark:text-blue-400">
-              {event.type === "project" ? (
+              {type === "project" ? (
                 <FolderKanban className="h-4 w-4" />
-              ) : event.type === "ujian" ? (
+              ) : type === "ujian" ? (
                 <GraduationCap className="h-4 w-4" />
               ) : (
                 <Calendar className="h-4 w-4" />
@@ -70,7 +78,7 @@ export function UpcomingEventsWidget({ events }: UpcomingEventsWidgetProps) {
                   {typeInfo!.label}
                 </span>
                 <span className="text-xs text-muted-foreground">
-                  {formatEventDate(event.startDate)}
+                  {formatEventDate(event, todayIso)}
                 </span>
               </div>
             </div>
@@ -81,18 +89,15 @@ export function UpcomingEventsWidget({ events }: UpcomingEventsWidgetProps) {
   );
 }
 
-function formatEventDate(isoStr: string): string {
-  if (!isoStr) return "";
-  const date = new Date(isoStr);
-  const today = new Date();
-  const todayStr = today.toISOString().slice(0, 10);
-  const tomorrow = new Date(today);
-  tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().slice(0, 10);
-  const dateStr = date.toISOString().slice(0, 10);
+function formatEventDate(event: DashboardAgendaItem, todayIso: string): string {
+  const first = event.startDate < todayIso ? todayIso : event.startDate;
+  const base = first === todayIso ? "Hari ini" : first === addDaysToIsoDate(todayIso, 1) ? "Besok" : formatShort(first);
+  const range = event.endDate > event.startDate ? ` – ${formatShort(event.endDate)}` : "";
+  const time = !event.allDay && event.startTime ? ` · ${event.startTime}` : "";
+  return `${base}${range}${time}`;
+}
 
-  if (dateStr === todayStr) return "Hari ini";
-  if (dateStr === tomorrowStr) return "Besok";
-
-  return date.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
+function formatShort(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y!, m! - 1, d!)).toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: "UTC" });
 }

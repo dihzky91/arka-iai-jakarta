@@ -739,6 +739,7 @@ export async function createPengajuanCuti(input: unknown) {
   if (!saved.ok) return saved;
 
   revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  revalidateDashboardTag(DASHBOARD_TAGS.agenda);
   revalidatePath("/cuti");
   revalidateNotificationPaths();
 
@@ -1452,6 +1453,7 @@ export async function processCutiApproval(input: unknown) {
     });
     if (!result.ok) return result;
     revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  revalidateDashboardTag(DASHBOARD_TAGS.agenda);
     revalidatePath("/cuti");
     revalidateNotificationPaths();
     if (result.final && action === "disetujui") revalidatePath("/absensi");
@@ -1605,6 +1607,7 @@ export async function cancelPengajuanCuti(input: unknown) {
   });
   if (!result.ok) return result;
   revalidateDashboardTag(DASHBOARD_TAGS.kepegawaian);
+  revalidateDashboardTag(DASHBOARD_TAGS.agenda);
   revalidatePath("/cuti");
   revalidatePath("/absensi");
   revalidateNotificationPaths();
