@@ -1172,7 +1172,6 @@ export type SuratKeluarVerificationRow = {
   id: string;
   nomorSurat: string | null;
   perihal: string;
-  tujuan: string;
   tanggalSurat: string;
   jenisSurat: string;
   status: string | null;
@@ -1182,11 +1181,9 @@ export type SuratKeluarVerificationRow = {
   tentang: string | null;
   tanggalBerlaku: string | null;
   tanggalBerakhir: string | null;
-  pihakKedua: string | null;
-  pihakKeduaAlamat: string | null;
-  nilaiKerjasama: string | null;
 };
 
+// Halaman verifikasi QR bersifat publik: JANGAN mengembalikan tujuan, pihak kedua, alamat, atau nilai kerja sama.
 export async function getSuratKeluarVerificationById(
   id: string,
 ): Promise<SuratKeluarVerificationRow | null> {
@@ -1195,7 +1192,6 @@ export async function getSuratKeluarVerificationById(
       id: suratKeluar.id,
       nomorSurat: suratKeluar.nomorSurat,
       perihal: suratKeluar.perihal,
-      tujuan: suratKeluar.tujuan,
       tanggalSurat: suratKeluar.tanggalSurat,
       jenisSurat: suratKeluar.jenisSurat,
       status: suratKeluar.status,
@@ -1205,9 +1201,6 @@ export async function getSuratKeluarVerificationById(
       tentang: suratKeluar.tentang,
       tanggalBerlaku: suratKeluar.tanggalBerlaku,
       tanggalBerakhir: suratKeluar.tanggalBerakhir,
-      pihakKedua: suratKeluar.pihakKedua,
-      pihakKeduaAlamat: suratKeluar.pihakKeduaAlamat,
-      nilaiKerjasama: suratKeluar.nilaiKerjasama,
     })
     .from(suratKeluar)
     .leftJoin(pejabatPenandatangan, eq(suratKeluar.pejabatId, pejabatPenandatangan.id))

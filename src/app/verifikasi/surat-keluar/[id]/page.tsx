@@ -111,7 +111,6 @@ export default async function VerificationSuratKeluarPage({
               value={formatTanggal(surat.tanggalSurat)}
             />
             <DetailRow label="Perihal" value={surat.perihal} />
-            <DetailRow label="Ditujukan Kepada" value={surat.tujuan} />
             {isKeputusan && surat.tentang ? (
               <DetailRow label="Tentang" value={surat.tentang} />
             ) : null}
@@ -120,15 +119,6 @@ export default async function VerificationSuratKeluarPage({
             ) : null}
             {(isKeputusan || isMou) && surat.tanggalBerakhir ? (
               <DetailRow label="Tanggal Berakhir" value={formatTanggal(surat.tanggalBerakhir)} />
-            ) : null}
-            {isMou && surat.pihakKedua ? (
-              <DetailRow label="Pihak Kedua" value={surat.pihakKedua} />
-            ) : null}
-            {isMou && surat.pihakKeduaAlamat ? (
-              <DetailRow label="Alamat Pihak Kedua" value={surat.pihakKeduaAlamat} />
-            ) : null}
-            {isMou && surat.nilaiKerjasama ? (
-              <DetailRow label="Nilai Kerjasama" value={surat.nilaiKerjasama} />
             ) : null}
             <DetailRow label="Penandatangan" value={surat.pejabatNama ?? "-"} />
             <DetailRow

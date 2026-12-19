@@ -61,13 +61,17 @@ Heuristik awal menandai 38 ekspor (kini 20 setelah perbaikan dan pengenalan help
 
 **Aman, didokumentasikan di allowlist guard test:** publik/berbasis token (`getKuesionerByToken`, `submitResponse`, `verifyByNoSertifikat`, `submitPendaftaranTft`, `getPeriodeTftBySlug`, `listPertanyaanPublic`, `getSuratKeluarVerificationById`) dan fungsi yang mendelegasikan ke fungsi terotorisasi (`substituteInstructor`, `listHonorariumBatches`, `generateHonorariumBatch*`, `deletePeserta`, `getGoogleSheetById`, `addProjectMembers`, `getProjectIntegrationsSummary`).
 
-**Perlu keputusan PO (tidak diubah):** `getSuratKeluarVerificationById` melayani halaman verifikasi QR publik dan mengembalikan juga `tujuan`, `pihakKedua`, `pihakKeduaAlamat` dan `nilaiKerjasama` kepada siapa pun yang memegang UUID surat. UUID tidak dapat ditebak, tetapi QR yang tersebar membuka nilai kerja sama. Rekomendasi: batasi kolom publik pada nomor, perihal, tanggal, status dan pejabat.
+**Diputuskan PO (iya) dan dikerjakan:** halaman verifikasi QR publik tidak lagi mengembalikan/menampilkan `tujuan`, `pihakKedua`, `pihakKeduaAlamat`, dan `nilaiKerjasama`. Masih tampil: nomor, tanggal, perihal, penandatangan, status, tentang/tanggal berlaku (keputusan, MoU), dan tautan berkas final. Tautan berkas final dan "tentang" sengaja dibiarkan karena bagian dari fungsi verifikasi; tinjau bila ingin lebih ketat. Catatan asli: `getSuratKeluarVerificationById` melayani halaman verifikasi QR publik dan mengembalikan juga `tujuan`, `pihakKedua`, `pihakKeduaAlamat` dan `nilaiKerjasama` kepada siapa pun yang memegang UUID surat. UUID tidak dapat ditebak, tetapi QR yang tersebar membuka nilai kerja sama. Rekomendasi: batasi kolom publik pada nomor, perihal, tanggal, status dan pejabat.
 
 Guard test baru `cp09-use-server-auth-guard.test.ts` memindai seluruh `src/server/actions/**` dan gagal bila ada ekspor `"use server"` tanpa auth di luar allowlist (dan bila allowlist usang).
 
-### Belum dikerjakan / belum diuji
-- Tes PG tambahan usulan Gemini: gating `searchChatReferences` untuk `surat_masuk`/`surat_keluar` + admin `role:"admin"` non-Super Admin, serta honorarium multi-bulan (`bulanIni < ytd < paidAllTime`) — **belum** ditulis.
-- Verifikasi Preview untuk perubahan ini — belum (menunggu deployment baru).
+### Tes tambahan usulan Gemini (selesai, lokal)
+- Gating `searchChatReferences` untuk `surat_masuk`/`surat_keluar` + admin `role:"admin"` non-Super Admin.
+- Honorarium dengan pembayaran bulan lalu dan tahun lalu (`bulanIni ≤ ytd < paidAllTime`).
+Total PG lokal: 32/32; Vitest penuh 908 lulus, 0 gagal.
+
+### Belum diuji di Preview
+Atas permintaan PO (kuota Fluid Active CPU Vercel mendekati batas), tidak ada pengujian Preview/staging tambahan setelah smoke `0de493c`. Pembatasan kolom verifikasi QR dan dua tes tambahan hanya terbukti lokal.
 
 ### Verifikasi Preview `0de493c` (smoke, 5 akun sintetis, hanya baca)
 

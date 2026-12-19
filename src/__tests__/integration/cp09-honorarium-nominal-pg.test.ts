@@ -78,4 +78,38 @@ run("CP-09E — nominal honorarium (fixture sintetis nominal bukan nol)", () => 
     expect(m.statusCounts).toMatchObject({ draft: 1, dikirimKeuangan: 1, diprosesKeuangan: 1, dibayar: 1, locked: 0 });
     expect(m.oldestPending?.netAmount).toBe(3_500_000);
   });
+
+  it("G-08: pembayaran bulan lalu dan tahun lalu memisahkan bulanIni, ytd, dan paidAllTime", async () => {
+    const yearOf = (d: Date) => Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta", year: "numeric" }).format(d));
+    const DAY = 86_400_000;
+    const lastMonth = new Date(Date.now() - 40 * DAY);
+    const lastYear = new Date(Date.now() - 400 * DAY);
+    const lastMonthSameYear = yearOf(lastMonth) === yearOf(new Date());
+    const c = await pool.connect();
+    try {
+      await c.query("set session_replication_role = replica");
+      for (const [id, when, amount] of [["cp09-hb-lm", lastMonth, 500_000], ["cp09-hb-ly", lastYear, 700_000]] as const) {
+        await c.query(
+          "insert into honorarium_batches (id, document_number, status, period_start, period_end, submitted_at, paid_at) values ($1,$2,'dibayar','2026-12-01','2026-12-31', now() - interval '3 day', $3)",
+          [id, `CP09/${id}`, when],
+        );
+        await c.query(
+          "insert into honorarium_items (id, batch_id, assignment_id, session_id, kelas_id, program_id, scheduled_date, paid_instructor_id, paid_instructor_name, source, materi_block, rate_snapshot, amount) values ($1,$2,$4,$5,'k','p','2026-12-10','i','Instruktur Sintetis','assignment','M1',$3,$3)",
+          [`${id}-i`, id, amount, `a-${id}`, `s-${id}`],
+        );
+      }
+      const { getKeuanganDashboardMetrics } = await import("@/server/actions/statistics");
+      const m = await getKeuanganDashboardMetrics();
+      expect(m.totals.bulanIni).toBe(1_000_000);
+      expect(m.totals.ytd).toBe(1_000_000 + (lastMonthSameYear ? 500_000 : 0));
+      expect(m.totals.paidAllTime).toBe(2_200_000);
+      expect(m.totals.bulanIni).toBeLessThanOrEqual(m.totals.ytd);
+      expect(m.totals.ytd).toBeLessThan(m.totals.paidAllTime);
+    } finally {
+      await c.query("delete from honorarium_items where batch_id in ('cp09-hb-lm','cp09-hb-ly')");
+      await c.query("delete from honorarium_batches where id in ('cp09-hb-lm','cp09-hb-ly')");
+      await c.query("set session_replication_role = default");
+      c.release();
+    }
+  });
 });

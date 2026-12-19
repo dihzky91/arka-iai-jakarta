@@ -295,4 +295,55 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
     expect(missing.ok).toBe(false);
     expect((missing as { error: string }).error).toBe((notMine as { error: string }).error);
   });
+
+  it("G-08: pencarian referensi chat mengikuti capability surat_masuk/surat_keluar dan admin role=admin non-Super Admin", async () => {
+    await pool.query("delete from surat_masuk where perihal like 'CP09 SM-%'");
+    await pool.query("delete from surat_keluar where perihal like 'CP09 SK-%'");
+    // Isi kolom wajib secara generik agar fixture tidak bergantung pada skema lengkap.
+    const ins = async (t: string, perihal: string) => {
+      const { rows: info } = await pool.query(
+        "select column_name, data_type, udt_name, is_nullable, column_default from information_schema.columns where table_name=$1",
+        [t],
+      );
+      const vals: Record<string, unknown> = {};
+      for (const col of info.filter((r) => r.is_nullable === "NO" && r.column_default === null)) {
+        const c = col.column_name as string;
+        if (c === "perihal") vals[c] = perihal;
+        else if (col.data_type === "USER-DEFINED") {
+          const { rows } = await pool.query("select enumlabel from pg_enum e join pg_type t on t.oid=e.enumtypid where t.typname=$1 limit 1", [col.udt_name]);
+          vals[c] = rows[0].enumlabel;
+        } else if (col.data_type === "date") vals[c] = day(10);
+        else if (String(col.data_type).includes("timestamp")) vals[c] = new Date();
+        else if (["integer", "bigint", "numeric"].includes(col.data_type)) vals[c] = 1;
+        else if (col.data_type === "boolean") vals[c] = false;
+        else vals[c] = "cp09-x";
+      }
+      const keys = Object.keys(vals);
+      await pool.query(`insert into ${t} (${keys.join(",")}) values (${keys.map((_, k) => `$${k + 1}`).join(",")})`, keys.map((k) => vals[k]));
+    };
+    await ins("surat_masuk", "CP09 SM-RAHASIA");
+    await ins("surat_keluar", "CP09 SK-RAHASIA");
+    try {
+      const { searchChatReferences } = await import("@/server/actions/internal-chat");
+      const cats = async () => (await searchChatReferences("CP09 ")).map((r) => r.category);
+      as("cp09-noview", { capabilities: ["calendar:view"] });
+      expect(await cats()).not.toContain("Surat Masuk");
+      expect(await cats()).not.toContain("Surat Keluar");
+      as("cp09-noview", { capabilities: ["surat_masuk:view"] });
+      expect(await cats()).toContain("Surat Masuk");
+      expect(await cats()).not.toContain("Surat Keluar");
+      as("cp09-noview", { capabilities: ["surat_keluar:view"] });
+      expect(await cats()).toContain("Surat Keluar");
+      expect(await cats()).not.toContain("Surat Masuk");
+      // role=admin tetapi bukan Super Admin: diperlakukan sebagai admin (isProjectAdmin).
+      as("cp09-admin", { isSuperAdmin: false, capabilities: [], role: "admin" });
+      const adminCats = await cats();
+      expect(adminCats).toContain("Surat Masuk");
+      expect(adminCats).toContain("Surat Keluar");
+      expect(adminCats).toContain("Project");
+    } finally {
+      await pool.query("delete from surat_masuk where perihal like 'CP09 SM-%'");
+      await pool.query("delete from surat_keluar where perihal like 'CP09 SK-%'");
+    }
+  });
 });
