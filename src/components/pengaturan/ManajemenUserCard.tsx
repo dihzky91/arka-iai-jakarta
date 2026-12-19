@@ -1095,7 +1095,7 @@ function AccessDialog({
 
   return (
     <Dialog open={!!user} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-x-hidden overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Ubah Akses User</DialogTitle>
           <DialogDescription>{user?.namaLengkap ?? ""}</DialogDescription>
@@ -1188,14 +1188,14 @@ function AccessDialog({
                   Tambahkan (+) atau cabut (-) capability tertentu khusus untuk
                   user ini di luar role-nya.
                 </p>
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
                   <Select
                     value={selectedCap}
                     onValueChange={(value) =>
                       setSelectedCap(value as Capability)
                     }
                   >
-                    <SelectTrigger className="flex-1">
+                    <SelectTrigger className="min-w-0 flex-1">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
