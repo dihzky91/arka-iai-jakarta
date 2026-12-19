@@ -41,6 +41,7 @@ vi.mock("@/server/actions/auth", () => ({
   requireGeofenceManagement: async () => holder.session,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/server/lib/dashboard-revalidate", () => ({ revalidateDashboardTag: vi.fn() }));
 vi.mock("@/server/actions/statistics", () => ({ revalidateDashboardTag: vi.fn() }));
 vi.mock("@/server/lib/user-capabilities", () => ({
   userHasExplicitCapability: async (userId: string, capability: string) => {

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import { PageWrapper } from "@/components/layout/PageWrapper";
+import { isForbiddenError } from "@/lib/forbidden-error";
 import { EventManager } from "@/components/sertifikat/EventManager";
 import {
   listEventTemplateOptions,
@@ -12,11 +14,18 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
-  const [eventList, signatories, templates] = await Promise.all([
-    listEvents(),
-    listSignatories(),
-    listEventTemplateOptions(),
-  ]);
+  let loaded: [
+    Awaited<ReturnType<typeof listEvents>>,
+    Awaited<ReturnType<typeof listSignatories>>,
+    Awaited<ReturnType<typeof listEventTemplateOptions>>,
+  ];
+  try {
+    loaded = await Promise.all([listEvents(), listSignatories(), listEventTemplateOptions()]);
+  } catch (error) {
+    if (isForbiddenError(error)) return <AccessDenied />;
+    throw error;
+  }
+  const [eventList, signatories, templates] = loaded;
 
   return (
     <PageWrapper

@@ -15,6 +15,10 @@
   --mobile-nav-logo-rise: 12px;
   --mobile-nav-clearance: calc(var(--mobile-nav-height) + var(--mobile-nav-bottom) + var(--mobile-nav-logo-rise) + 20px);
 
+  /* DV-06: teks beraksen (tautan/ikon kecil) memakai primary yang digelapkan/diterangkan ke arah foreground
+     agar terbaca pada semua preset tanpa mengubah hue tema; --primary untuk fill tetap tidak berubah. */
+  --primary-text: color-mix(in oklab, var(--primary) 52%, var(--foreground));
+
   --background: hsl(210 40% 98%); /* slate-50 */
   --foreground: hsl(222.2 47.4% 11.2%); /* slate-900 */
   --surface: hsl(0 0% 100%);
@@ -111,6 +115,7 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
+  --color-primary-text: var(--primary-text);
   --color-surface: var(--surface);
   --color-surface-strong: var(--surface-strong);
   --color-muted: var(--muted);
@@ -227,7 +232,7 @@
 
 [data-theme="emerald"] {
   --primary: hsl(152 69% 40%);
-  --primary-foreground: hsl(0 0% 100%);
+  --primary-foreground: hsl(220 30% 9%);
   --ring: hsl(152 69% 40%);
   --sidebar-bg: hsl(152 40% 18%);
   --sidebar-foreground: hsl(152 20% 95%);
@@ -254,7 +259,7 @@
 
 [data-theme="amber"] {
   --primary: hsl(38 92% 50%);
-  --primary-foreground: hsl(0 0% 100%);
+  --primary-foreground: hsl(220 30% 9%);
   --ring: hsl(38 92% 50%);
   --sidebar-bg: hsl(38 50% 18%);
   --sidebar-foreground: hsl(38 20% 95%);
@@ -263,7 +268,7 @@
 
 [data-theme="teal"] {
   --primary: hsl(174 72% 40%);
-  --primary-foreground: hsl(0 0% 100%);
+  --primary-foreground: hsl(220 30% 9%);
   --ring: hsl(174 72% 40%);
   --sidebar-bg: hsl(174 40% 18%);
   --sidebar-foreground: hsl(174 20% 95%);
@@ -281,11 +286,11 @@
 
 [data-theme="solarized"] {
   --background: hsl(44 87% 94%);
-  --foreground: hsl(194 14% 40%);
+  --foreground: hsl(194 18% 26%);
   --surface: hsl(44 87% 94%);
   --surface-strong: hsl(44 60% 89%);
   --muted: hsl(44 50% 88%);
-  --muted-foreground: hsl(195 12% 50%);
+  --muted-foreground: hsl(194 14% 36%);
   --card: hsl(44 87% 94%);
   --card-foreground: hsl(194 14% 40%);
   --popover: hsl(44 87% 94%);
@@ -293,9 +298,9 @@
   --border: hsl(44 40% 82%);
   --input: hsl(44 40% 82%);
   --primary: hsl(175 59% 40%);
-  --primary-foreground: hsl(44 87% 94%);
+  --primary-foreground: hsl(194 30% 12%);
   --secondary: hsl(44 50% 88%);
-  --secondary-foreground: hsl(194 14% 40%);
+  --secondary-foreground: hsl(194 14% 36%);
   --accent: hsl(44 50% 88%);
   --accent-foreground: hsl(194 14% 40%);
   --destructive: hsl(1 71% 52%);
@@ -306,7 +311,7 @@
   --warning-foreground: hsl(194 14% 40%);
   --ring: hsl(175 59% 40%);
   --sidebar-bg: hsl(44 60% 89%);
-  --sidebar-foreground: hsl(194 14% 40%);
+  --sidebar-foreground: hsl(194 20% 25%);
   --sidebar-accent: hsl(44 45% 83%);
 }
 
@@ -324,7 +329,7 @@
   --border: hsl(180 15% 20%);
   --input: hsl(180 15% 20%);
   --primary: hsl(174 72% 40%);
-  --primary-foreground: hsl(0 0% 100%);
+  --primary-foreground: hsl(180 20% 7%);
   --secondary: hsl(180 15% 16%);
   --secondary-foreground: hsl(180 10% 95%);
   --accent: hsl(180 15% 16%);
@@ -387,7 +392,7 @@
   --popover-foreground: hsl(210 40% 98%);
   --border: hsl(217.2 32.6% 22%);
   --input: hsl(217.2 32.6% 22%);
-  --primary: hsl(239 84% 67%);
+  --primary: hsl(239 84% 62%);
   --primary-foreground: hsl(0 0% 100%);
   --secondary: hsl(217.2 32.6% 17.5%);
   --secondary-foreground: hsl(210 40% 98%);
@@ -420,7 +425,7 @@
   --border: hsl(217.2 32.6% 22%);
   --input: hsl(217.2 32.6% 22%);
   --primary: hsl(215 20% 55%);
-  --primary-foreground: hsl(0 0% 100%);
+  --primary-foreground: hsl(222.2 47.4% 7%);
   --secondary: hsl(217.2 32.6% 17.5%);
   --secondary-foreground: hsl(210 40% 98%);
   --accent: hsl(217.2 32.6% 17.5%);

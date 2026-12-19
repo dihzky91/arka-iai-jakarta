@@ -17,6 +17,7 @@ import {
   uuidSchema,
   logProjectActivity,
   requireProjectMember,
+  requireProjectViewer,
 } from "./_project-shared";
 import { requireSession } from "./auth";
 
@@ -40,7 +41,7 @@ export async function getHonorariumSummaryByProject(
   projectId: string,
 ): Promise<HonorariumSummary | null> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const [project] = await db
     .select({
@@ -172,7 +173,7 @@ export async function getInvoicesByProject(
   projectId: string,
 ): Promise<InvoiceKuitansiSummary> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const invoiceRows = await db
     .select({
@@ -218,7 +219,7 @@ export async function getProjectCertificateInfo(
   projectId: string,
 ): Promise<ProjectCertificateInfo | null> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const [project] = await db
     .select({ eventId: projects.eventId, status: projects.status })

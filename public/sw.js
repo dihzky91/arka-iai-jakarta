@@ -1,5 +1,5 @@
 const CACHE_PREFIX = "arka-pwa-";
-const CACHE_NAME = "arka-pwa-v2";
+const CACHE_NAME = "arka-pwa-v3";
 const STATIC_ASSETS = [
   "/favicon.png",
   "/icons/icon-192x192.png",
@@ -44,8 +44,22 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Cache-first only for static PWA icon assets; leave app routes & APIs network-only
-  // so SSR, Server Actions, and Better-Auth sessions are never stale.
+  // Navigation remains network-only. On network failure return a generic document,
+  // never a cached authenticated response. API, RSC and mutations are untouched.
+  if (request.mode === "navigate" && url.pathname !== "/api" && !url.pathname.startsWith("/api/")) {
+    event.respondWith(fetch(request, { cache: "no-store" }).catch(() => new Response(
+      '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ARKA — Offline</title><style>body{font:1rem system-ui,sans-serif;margin:0;min-height:100vh;display:grid;place-items:center;background:#f4f6fa;color:#182331}main{max-width:28rem;padding:2rem}a{display:inline-block;padding:.8rem 1.2rem;background:#1456a0;color:#fff;border-radius:.5rem;text-decoration:none}@media(prefers-color-scheme:dark){body{background:#182331;color:#fff}}</style></head><body><main><h1>Anda sedang offline</h1><p>Sambungkan kembali ke internet untuk membuka ARKA. Absensi dan perubahan data memerlukan koneksi.</p><a href="">Coba lagi</a></main></body></html>',
+      { status: 503, headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
+        "X-Content-Type-Options": "nosniff",
+      } },
+    )));
+    return;
+  }
+
+  // Cache-first only for static PWA icon assets; all other requests stay network-only.
   if (
     url.pathname === "/favicon.png" ||
     url.pathname.startsWith("/icons/")

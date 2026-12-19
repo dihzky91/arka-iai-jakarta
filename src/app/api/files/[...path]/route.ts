@@ -221,9 +221,11 @@ async function authorizeFileAccess(
       const globalAccess = await getGlobalAccess(session.user.id);
       if (!globalAccess.isAdmin) {
         const projectRole = await getProjectRole(projectId, session.user.id);
-        if (!projectRole) {
+        // Kebijakan PO: pemegang projects:view boleh membaca berkas project (hanya baca; route ini GET).
+        const canReadAllProjects = access?.capabilities.includes("projects:view") === true;
+        if (!projectRole && !canReadAllProjects) {
           return NextResponse.json(
-            { error: "Forbidden: Anda bukan anggota proyek ini." },
+            { error: "Forbidden: Anda tidak memiliki akses ke proyek ini." },
             { status: 403 },
           );
         }

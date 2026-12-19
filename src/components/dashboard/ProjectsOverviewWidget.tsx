@@ -23,7 +23,7 @@ export function ProjectsOverviewWidget({ stats }: ProjectsOverviewWidgetProps) {
         </div>
         <Link
           href="/projects"
-          className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary hover:underline"
+          className="inline-flex shrink-0 items-center gap-1 max-lg:min-h-[44px] pointer-coarse:min-h-[44px] text-xs font-medium text-primary-text hover:underline"
         >
           Lihat Projects
           <ArrowRight className="h-3.5 w-3.5" />

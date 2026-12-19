@@ -1,0 +1,18 @@
+const { chromium } = require('playwright');
+(async()=>{const b=await chromium.launch();
+const ctx=await b.newContext({viewport:{width:1280,height:900}});await ctx.addCookies([{name:'better-auth.session_token',value:'x',url:'http://localhost:6700'}]);const p=await ctx.newPage();
+p.on('pageerror',e=>console.log('PAGEERR',e.message.slice(0,150)));
+await p.goto('http://localhost:6700/dv05-harness?profile=admin&clock=in',{waitUntil:'networkidle'}).catch(()=>{});await p.waitForTimeout(800);
+await p.getByRole('button',{name:'Atur Tampilan'}).first().click();await p.waitForTimeout(800);
+const order=()=>p.evaluate(()=>[...document.querySelectorAll('[role=dialog] [aria-label^="Ubah urutan"]')].map(e=>e.getAttribute('aria-label').replace('Ubah urutan ','')).slice(0,4));
+console.log(await order());
+const h=p.locator('[role=dialog] [aria-label^="Ubah urutan"]');
+await h.nth(1).focus();console.log('focused',await p.evaluate(()=>document.activeElement.getAttribute('aria-label')));
+await p.keyboard.press('Space');await p.waitForTimeout(300);console.log('aria-pressed',await p.evaluate(()=>document.activeElement.getAttribute('aria-pressed')));
+await p.keyboard.press('ArrowDown');await p.waitForTimeout(300);await p.keyboard.press('Space');await p.waitForTimeout(500);
+console.log('kbd',await order());
+const a=await h.nth(3).boundingBox(),c=await h.nth(1).boundingBox();
+await p.mouse.move(a.x+20,a.y+20);await p.mouse.down();await p.mouse.move(a.x+20,a.y+8,{steps:4});await p.mouse.move(c.x+20,c.y-10,{steps:15});await p.waitForTimeout(200);await p.mouse.up();await p.waitForTimeout(500);
+console.log('mouse',await order());
+console.log(await p.evaluate(()=>document.querySelector('[role=dialog]').innerText.slice(0,200)));
+await b.close();})();

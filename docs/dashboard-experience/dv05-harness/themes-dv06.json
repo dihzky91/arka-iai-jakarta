@@ -1,0 +1,408 @@
+[
+ {
+  "theme": "ocean",
+  "vp": 390,
+  "dt": "ocean",
+  "dark": false,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "ocean",
+  "vp": 1280,
+  "dt": "ocean",
+  "dark": false,
+  "n": 7,
+  "sample": [
+   {
+    "t": ".leading-tight.text-\\[11px\\].text-sidebar-foreground\\/55",
+    "m": "Element has insufficient color contrast of 3.89 (foreground color: #757a87, background color: #f2f4f8, font si"
+   },
+   {
+    "t": ".bg-sidebar-accent\\/50 > .truncate.flex-1",
+    "m": "Element has insufficient color contrast of 4.45 (foreground color: #676d7b, background color: #eaeef4, font si"
+   },
+   {
+    "t": "kbd",
+    "m": "Element has insufficient color contrast of 4.48 (foreground color: #696f7c, background color: #eff2f6, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 2.87 (foreground color: #8c919b, background color: #f2f4f8, font si"
+   }
+  ]
+ },
+ {
+  "theme": "emerald",
+  "vp": 390,
+  "dt": "emerald",
+  "dark": false,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "emerald",
+  "vp": 1280,
+  "dt": "emerald",
+  "dark": false,
+  "n": 6,
+  "sample": [
+   {
+    "t": ".leading-tight.text-\\[11px\\].text-sidebar-foreground\\/55",
+    "m": "Element has insufficient color contrast of 4.37 (foreground color: #91a49a, background color: #1c402f, font si"
+   },
+   {
+    "t": ".bg-sidebar-accent\\/50 > .truncate.flex-1",
+    "m": "Element has insufficient color contrast of 4.16 (foreground color: #9cb3a8, background color: #1e5039, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.42 (foreground color: #7b9187, background color: #1c402f, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.42 (foreground color: #7b9187, background color: #1c402f, font si"
+   }
+  ]
+ },
+ {
+  "theme": "violet",
+  "vp": 390,
+  "dt": "violet",
+  "dark": false,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "violet",
+  "vp": 1280,
+  "dt": "violet",
+  "dark": false,
+  "n": 4,
+  "sample": [
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.9 (foreground color: #847b91, background color: #2a1c40, font siz"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.9 (foreground color: #847b91, background color: #2a1c40, font siz"
+   },
+   {
+    "t": ".mt-4:nth-child(4) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.9 (foreground color: #847b91, background color: #2a1c40, font siz"
+   },
+   {
+    "t": ".opacity-75",
+    "m": "Element has insufficient color contrast of 3.5 (foreground color: #7d738b, background color: #2a1c40, font siz"
+   }
+  ]
+ },
+ {
+  "theme": "rose",
+  "vp": 390,
+  "dt": "rose",
+  "dark": false,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "rose",
+  "vp": 1280,
+  "dt": "rose",
+  "dark": false,
+  "n": 4,
+  "sample": [
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.79 (foreground color: #917b80, background color: #401c23, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.79 (foreground color: #917b80, background color: #401c23, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(4) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.79 (foreground color: #917b80, background color: #401c23, font si"
+   },
+   {
+    "t": ".opacity-75",
+    "m": "Element has insufficient color contrast of 3.42 (foreground color: #8b7378, background color: #401c23, font si"
+   }
+  ]
+ },
+ {
+  "theme": "amber",
+  "vp": 390,
+  "dt": "amber",
+  "dark": false,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "amber",
+  "vp": 1280,
+  "dt": "amber",
+  "dark": false,
+  "n": 6,
+  "sample": [
+   {
+    "t": ".leading-tight.text-\\[11px\\].text-sidebar-foreground\\/55",
+    "m": "Element has insufficient color contrast of 4.46 (foreground color: #a69d8e, background color: #453417, font si"
+   },
+   {
+    "t": ".bg-sidebar-accent\\/50 > .truncate.flex-1",
+    "m": "Element has insufficient color contrast of 4.36 (foreground color: #b5ab9a, background color: #563f18, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.51 (foreground color: #948a79, background color: #453417, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.51 (foreground color: #948a79, background color: #453417, font si"
+   }
+  ]
+ },
+ {
+  "theme": "teal",
+  "vp": 390,
+  "dt": "teal",
+  "dark": false,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "teal",
+  "vp": 1280,
+  "dt": "teal",
+  "dark": false,
+  "n": 6,
+  "sample": [
+   {
+    "t": ".leading-tight.text-\\[11px\\].text-sidebar-foreground\\/55",
+    "m": "Element has insufficient color contrast of 4.34 (foreground color: #91a4a2, background color: #1c403d, font si"
+   },
+   {
+    "t": ".bg-sidebar-accent\\/50 > .truncate.flex-1",
+    "m": "Element has insufficient color contrast of 4.11 (foreground color: #9cb3b0, background color: #1e504b, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.39 (foreground color: #7b918f, background color: #1c403d, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.39 (foreground color: #7b918f, background color: #1c403d, font si"
+   }
+  ]
+ },
+ {
+  "theme": "indigo",
+  "vp": 390,
+  "dt": "indigo",
+  "dark": false,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "indigo",
+  "vp": 1280,
+  "dt": "indigo",
+  "dark": false,
+  "n": 4,
+  "sample": [
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.85 (foreground color: #768096, background color: #122449, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.85 (foreground color: #768096, background color: #122449, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(4) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.85 (foreground color: #768096, background color: #122449, font si"
+   },
+   {
+    "t": ".opacity-75",
+    "m": "Element has insufficient color contrast of 3.49 (foreground color: #6e7990, background color: #122449, font si"
+   }
+  ]
+ },
+ {
+  "theme": "solarized",
+  "vp": 390,
+  "dt": "solarized",
+  "dark": false,
+  "n": 1,
+  "sample": [
+   {
+    "t": ".bg-primary\\/12",
+    "m": "Element has insufficient color contrast of 4.31 (foreground color: #387673, background color: #e4ecd9, font si"
+   }
+  ]
+ },
+ {
+  "theme": "solarized",
+  "vp": 1280,
+  "dt": "solarized",
+  "dark": false,
+  "n": 20,
+  "sample": [
+   {
+    "t": ".leading-tight.text-\\[11px\\].text-sidebar-foreground\\/55",
+    "m": "Element has insufficient color contrast of 2.1 (foreground color: #9ea69e, background color: #f4ebd2, font siz"
+   },
+   {
+    "t": ".bg-sidebar-accent\\/50 > .truncate.flex-1",
+    "m": "Element has insufficient color contrast of 2.2 (foreground color: #949d96, background color: #eee4c9, font siz"
+   },
+   {
+    "t": "kbd",
+    "m": "Element has insufficient color contrast of 2.24 (foreground color: #969f98, background color: #f2e9cf, font si"
+   },
+   {
+    "t": "div:nth-child(1) > .space-y-1 > div:nth-child(1) > .text-\\[13\\.5px\\].h",
+    "m": "Element has insufficient color contrast of 2.9 (foreground color: #7f8d8b, background color: #f4ebd2, font siz"
+   }
+  ]
+ },
+ {
+  "theme": "pine",
+  "vp": 390,
+  "dt": "pine",
+  "dark": true,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "pine",
+  "vp": 1280,
+  "dt": "pine",
+  "dark": true,
+  "n": 4,
+  "sample": [
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.8 (foreground color: #738281, background color: #142928, font siz"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.8 (foreground color: #738281, background color: #142928, font siz"
+   },
+   {
+    "t": ".mt-4:nth-child(4) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.8 (foreground color: #738281, background color: #142928, font siz"
+   },
+   {
+    "t": ".opacity-75",
+    "m": "Element has insufficient color contrast of 3.4 (foreground color: #6b7a79, background color: #142928, font siz"
+   }
+  ]
+ },
+ {
+  "theme": "kimbie",
+  "vp": 390,
+  "dt": "kimbie",
+  "dark": true,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "kimbie",
+  "vp": 1280,
+  "dt": "kimbie",
+  "dark": true,
+  "n": 4,
+  "sample": [
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.61 (foreground color: #756e64, background color: #1c140d, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.61 (foreground color: #756e64, background color: #1c140d, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(4) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 3.61 (foreground color: #756e64, background color: #1c140d, font si"
+   },
+   {
+    "t": ".opacity-75",
+    "m": "Element has insufficient color contrast of 3.25 (foreground color: #6e675d, background color: #1c140d, font si"
+   }
+  ]
+ },
+ {
+  "theme": "midnight",
+  "vp": 390,
+  "dt": "midnight",
+  "dark": true,
+  "n": 1,
+  "sample": [
+   {
+    "t": ".h-7",
+    "m": "Element has insufficient color contrast of 4.4 (foreground color: #ffffff, background color: #6467f2, font siz"
+   }
+  ]
+ },
+ {
+  "theme": "midnight",
+  "vp": 1280,
+  "dt": "midnight",
+  "dark": true,
+  "n": 5,
+  "sample": [
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 4.09 (foreground color: #747588, background color: #0f102e, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 4.09 (foreground color: #747588, background color: #0f102e, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(4) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 4.09 (foreground color: #747588, background color: #0f102e, font si"
+   },
+   {
+    "t": ".opacity-75",
+    "m": "Element has insufficient color contrast of 3.61 (foreground color: #6c6c80, background color: #0f102e, font si"
+   }
+  ]
+ },
+ {
+  "theme": "obsidian",
+  "vp": 390,
+  "dt": "obsidian",
+  "dark": true,
+  "n": 0,
+  "sample": []
+ },
+ {
+  "theme": "obsidian",
+  "vp": 1280,
+  "dt": "obsidian",
+  "dark": true,
+  "n": 4,
+  "sample": [
+   {
+    "t": ".mt-4:nth-child(2) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 4.05 (foreground color: #797d82, background color: #181e25, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(3) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 4.05 (foreground color: #797d82, background color: #181e25, font si"
+   },
+   {
+    "t": ".mt-4:nth-child(4) > .mb-1\\.5.tracking-\\[0\\.08em\\].text-\\[10px\\]",
+    "m": "Element has insufficient color contrast of 4.05 (foreground color: #797d82, background color: #181e25, font si"
+   },
+   {
+    "t": ".opacity-75",
+    "m": "Element has insufficient color contrast of 3.61 (foreground color: #71757a, background color: #181e25, font si"
+   }
+  ]
+ }
+]

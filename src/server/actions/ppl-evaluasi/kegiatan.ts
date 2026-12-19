@@ -72,7 +72,7 @@ export async function createKegiatan(
 
   // Auto-create linked project for collaboration
   try {
-    const { createProjectForKegiatan } = await import("./project-sync");
+    const { createProjectForKegiatan } = await import("@/server/lib/ppl-project-sync");
     await createProjectForKegiatan(row.id, {
       namaKegiatan: input.namaKegiatan,
       kategoriPpl: input.kategoriPpl,
@@ -157,7 +157,7 @@ export async function updateKegiatan(
 
   // Sync changes to linked project
   try {
-    const { syncKegiatanToProject } = await import("./project-sync");
+    const { syncKegiatanToProject } = await import("@/server/lib/ppl-project-sync");
     await syncKegiatanToProject(id, {
       namaKegiatan: data.namaKegiatan,
       tanggalMulai: data.tanggalMulai,
@@ -218,7 +218,7 @@ export async function deleteKegiatan(id: number): Promise<ActionResult> {
 
     // Sync: set linked project status to "completed"
     try {
-      const { archiveLinkedProject } = await import("./project-sync");
+      const { archiveLinkedProject } = await import("@/server/lib/ppl-project-sync");
       await archiveLinkedProject(id);
     } catch (err) {
       console.error("[deleteKegiatan] Archive project sync failed:", err);

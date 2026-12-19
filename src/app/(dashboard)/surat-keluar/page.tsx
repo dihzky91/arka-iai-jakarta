@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import { PageWrapper } from "@/components/layout/PageWrapper";
+import { isForbiddenError } from "@/lib/forbidden-error";
 import { SuratKeluarManager } from "@/components/surat-keluar/SuratKeluarManager";
 import { getCurrentUserAccess, getSession } from "@/server/actions/auth";
 import {
@@ -19,14 +21,28 @@ type PageProps = {
 
 export default async function Page({ searchParams }: PageProps) {
   const sp = await searchParams;
-  const [session, access, data, pejabatList, divisiList, selectedSurat] = await Promise.all([
-    getSession(),
-    getCurrentUserAccess(),
-    listSuratKeluar(),
-    listPejabatAktif(),
-    listDivisiOptions(),
-    sp.surat ? getSuratKeluarArchiveRow(sp.surat) : null,
-  ]);
+  let loaded: [
+    Awaited<ReturnType<typeof getSession>>,
+    Awaited<ReturnType<typeof getCurrentUserAccess>>,
+    Awaited<ReturnType<typeof listSuratKeluar>>,
+    Awaited<ReturnType<typeof listPejabatAktif>>,
+    Awaited<ReturnType<typeof listDivisiOptions>>,
+    Awaited<ReturnType<typeof getSuratKeluarArchiveRow>> | null,
+  ];
+  try {
+    loaded = await Promise.all([
+      getSession(),
+      getCurrentUserAccess(),
+      listSuratKeluar(),
+      listPejabatAktif(),
+      listDivisiOptions(),
+      sp.surat ? getSuratKeluarArchiveRow(sp.surat) : null,
+    ]);
+  } catch (error) {
+    if (isForbiddenError(error)) return <AccessDenied />;
+    throw error;
+  }
+  const [session, access, data, pejabatList, divisiList, selectedSurat] = loaded;
 
   const role = access?.isSuperAdmin
     ? "admin"

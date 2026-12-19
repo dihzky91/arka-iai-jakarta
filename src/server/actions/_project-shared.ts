@@ -1,5 +1,6 @@
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isProjectAdmin } from "@/server/lib/project-visibility";
 import { db, type DBTransaction } from "@/server/db";
 import {
   notifications,
@@ -19,7 +20,7 @@ import {
   emitNotification,
 } from "@/server/lib/notifications";
 import { sanitizeAnnouncementHtml } from "@/lib/html/announcementHtml";
-import { requireSession } from "@/server/actions/auth";
+import { getCurrentUserAccess, requireSession } from "@/server/actions/auth";
 import { calculateSKP } from "@/lib/skp-calculator";
 import { parseIsoDateInJakarta } from "@/lib/utils";
 import {
@@ -128,7 +129,7 @@ export type ProjectListRow = {
 
 export function isAdminSession(session: Awaited<ReturnType<typeof requireSession>>) {
   const user = session.user as { role?: string; isSuperAdmin?: boolean };
-  return user.isSuperAdmin === true || user.role === "admin";
+  return isProjectAdmin(user);
 }
 
 export function normalizeOptionalText(value?: string | null) {
@@ -209,7 +210,7 @@ export async function getGlobalAccess(userId: string) {
 
   return {
     role: row?.role ?? null,
-    isAdmin: row?.isSuperAdmin === true || row?.role === "admin",
+    isAdmin: isProjectAdmin(row),
   };
 }
 
@@ -231,6 +232,25 @@ export async function requireProjectMember(projectId: string) {
   const role = await getProjectRole(projectId, session.user.id);
   if (!role) throw new Error("Forbidden");
   return { session, role };
+}
+
+/**
+ * Akses BACA project (kebijakan PO, menggantikan D-1 awal): admin, anggota, atau siapa pun yang
+ * memegang `projects:view` boleh membaca project (hanya baca). Pemegang `projects:view` non-anggota
+ * mendapat peran "viewer" dan tetap DITOLAK pada aksi tulis, karena aksi tulis memakai
+ * requireProjectMember/requireProjectRole.
+ */
+export async function requireProjectViewer(projectId: string) {
+  const session = await requireSession();
+  const access = await getGlobalAccess(session.user.id);
+  if (access.isAdmin) return { session, role: "admin" as const };
+
+  const role = await getProjectRole(projectId, session.user.id);
+  if (role) return { session, role };
+
+  const current = await getCurrentUserAccess();
+  if (current?.capabilities.includes("projects:view")) return { session, role: "viewer" as const };
+  throw new Error("Forbidden");
 }
 
 export async function requireProjectRole(projectId: string, allowed: ProjectMemberRole[]) {

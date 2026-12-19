@@ -1,7 +1,8 @@
 "use server";
 
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { z } from "zod";
 import { db } from "@/server/db";
 import {
@@ -37,6 +38,7 @@ import {
   buildNotificationEventKey,
   notifyProjectUser,
   requireProjectMember,
+  requireProjectViewer,
   requireProjectRole,
   getProjectRole,
   getGlobalAccess,
@@ -63,7 +65,8 @@ export type ProjectListInsights = {
 };
 
 export type ProjectListResult = {
-  rows: ProjectListRow[];
+  rows: (ProjectListRow & { currentUserProjectRole: ProjectMemberRole | "admin" | null })[];
+  canBulkInvite: boolean;
   total: number;
   page: number;
   pageSize: number;
@@ -79,7 +82,7 @@ export type ProjectDetailRow = ProjectListRow & {
   kelasUjianId: string | null;
   isTemplate: boolean;
   templateSourceId: string | null;
-  currentUserProjectRole: ProjectMemberRole | "admin";
+  currentUserProjectRole: ProjectMemberRole | "admin" | "viewer";
 };
 
 export type ProjectMemberRow = {
@@ -164,15 +167,7 @@ export async function listProjects(
       )`,
     );
   }
-  if (!access.isAdmin) {
-    baseConditions.push(
-      sql`exists (
-        select 1 from project_members pm
-        where pm.project_id = ${projects.id}
-          and pm.user_id = ${session.user.id}
-      )`,
-    );
-  }
+  // Kebijakan PO: pemegang projects:view (dijamin requireCapability di atas) melihat semua project, hanya baca.
 
   const conditions: SQL[] = [...baseConditions];
   if (filters.status && filters.status !== "all") {
@@ -217,6 +212,9 @@ export async function listProjects(
       .select({
         upcomingCount: sql<number>`count(*) filter (where ${projects.status} in ('not_started', 'in_progress') and ${projects.startDate} >= ${nowJakarta} and ${projects.startDate} <= ${in14DaysJakarta})`,
         avgProgress: sql<number>`coalesce(round(avg(${projects.progress}) filter (where ${projects.status} <> 'cancelled')), 0)`,
+        canBulkInvite: sql<boolean>`exists (select 1 from project_members pm
+          join projects p on p.id = pm.project_id
+          where pm.user_id = ${session.user.id} and pm.role in ('owner', 'manager') and p.is_template = false)`,
         nonCancelledCount: sql<number>`count(*) filter (where ${projects.status} <> 'cancelled')`,
       })
       .from(projects)
@@ -224,6 +222,7 @@ export async function listProjects(
     db
       .select({
         id: projects.id,
+        actorRole: sql<ProjectMemberRole | null>`(select pm.role from project_members pm where pm.project_id = ${projects.id} and pm.user_id = ${session.user.id} limit 1)`,
         title: projects.title,
         type: projects.type,
         status: projects.status,
@@ -278,11 +277,15 @@ export async function listProjects(
     statusCounts.all += qty;
   }
 
-  const hydrated = await attachProjectMeta(rows.map(mapProjectBase));
+  const hydrated = await attachProjectMeta(rows.map((row) => {
+    const { actorRole, ...base } = row;
+    return { ...mapProjectBase(base), currentUserProjectRole: access.isAdmin ? "admin" as const : actorRole };
+  }));
   const total = Number(totalRow[0]?.total ?? 0);
   const insight = insightRows[0];
   return {
     rows: hydrated,
+    canBulkInvite: access.isAdmin || Boolean(insight?.canBulkInvite),
     total,
     page,
     pageSize,
@@ -300,7 +303,7 @@ export async function listProjects(
 
 export async function getProjectById(id: string): Promise<ProjectDetailRow | null> {
   const projectId = uuidSchema.parse(id);
-  const { session, role } = await requireProjectMember(projectId);
+  const { session, role } = await requireProjectViewer(projectId);
 
   const [row] = await db
     .select({
@@ -422,6 +425,7 @@ export async function createProject(data: unknown) {
     }
 
     await logProjectActivity(row.id, session.user.id, "created", `Project "${row.title}" dibuat.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     return { ok: true as const, data: row };
   } catch (err) {
@@ -504,6 +508,7 @@ export async function updateProject(id: string, data: unknown) {
     }
 
     await logProjectActivity(projectId, session.user.id, "updated", `Project "${row.title}" diperbarui.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     revalidatePath(`/projects/${projectId}`);
     return { ok: true as const, data: row };
@@ -526,6 +531,8 @@ export async function deleteProject(id: string) {
       .returning({ title: projects.title });
 
     if (!deleted) return { ok: false as const, error: "Project tidak ditemukan." };
+
+    updateTag(DASHBOARD_TAGS.projects);
 
     revalidatePath("/projects");
     return { ok: true as const };
@@ -552,6 +559,7 @@ export async function updateProjectStatus(id: string, status: ProjectStatus) {
     if (!row) return { ok: false as const, error: "Project tidak ditemukan." };
 
     await logProjectActivity(projectId, session.user.id, "status_changed", `Status diubah ke ${parsedStatus}.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     revalidatePath(`/projects/${projectId}`);
     return { ok: true as const, data: row };
@@ -565,7 +573,7 @@ export async function updateProjectStatus(id: string, status: ProjectStatus) {
 
 export async function getProjectMembers(projectId: string): Promise<ProjectMemberRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const rows = await db
     .select({
@@ -627,19 +635,7 @@ export async function getBulkInviteOptions(): Promise<BulkInviteOptionsResult> {
   const session = await requireSession();
   const access = await getGlobalAccess(session.user.id);
 
-  const [activeUsers, manageableProjectRows] = await Promise.all([
-    db
-      .select({
-        id: users.id,
-        namaLengkap: users.namaLengkap,
-        email: users.email,
-        avatarUrl: users.avatarUrl,
-        divisiNama: divisi.nama,
-      })
-      .from(users)
-      .leftJoin(divisi, eq(users.divisiId, divisi.id))
-      .where(eq(users.isActive, true))
-      .orderBy(asc(users.namaLengkap), asc(users.email)),
+  const [manageableProjectRows] = await Promise.all([
     access.isAdmin
       ? db
           .select({
@@ -675,6 +671,25 @@ export async function getBulkInviteOptions(): Promise<BulkInviteOptionsResult> {
           .where(eq(projects.isTemplate, false))
           .orderBy(sql`${projects.startDate} desc nulls last`, desc(projects.createdAt)),
   ]);
+
+  // CP-09C (QA-I3): daftar pegawai aktif + email hanya untuk pengguna yang memang bisa
+  // mengundang (admin RBAC atau owner/manager sedikitnya satu project).
+  if (!access.isAdmin && manageableProjectRows.length === 0) {
+    return { users: [], projects: [], canAssignOwnerAny: false };
+  }
+
+  const activeUsers = await db
+    .select({
+      id: users.id,
+      namaLengkap: users.namaLengkap,
+      email: users.email,
+      avatarUrl: users.avatarUrl,
+      divisiNama: divisi.nama,
+    })
+    .from(users)
+    .leftJoin(divisi, eq(users.divisiId, divisi.id))
+    .where(eq(users.isActive, true))
+    .orderBy(asc(users.namaLengkap), asc(users.email));
 
   const projectIds = manageableProjectRows.map((row) => row.id);
   const membershipRows = projectIds.length
@@ -742,8 +757,15 @@ export async function bulkAddProjectMembers(input: {
       .from(projects)
       .where(inArray(projects.id, projectIds));
 
+    // R07: bagi non-admin, "tidak ditemukan" dan "tidak berhak" memakai pesan yang sama
+    // agar ID project tidak dapat dienumerasi lewat perbedaan respons.
+    const NO_ACCESS_MESSAGE =
+      "Anda tidak memiliki izin mengelola anggota pada sebagian project yang dipilih.";
     if (targetProjects.length !== projectIds.length) {
-      return { ok: false, error: "Sebagian project yang dipilih tidak ditemukan." };
+      return {
+        ok: false,
+        error: access.isAdmin ? "Sebagian project yang dipilih tidak ditemukan." : NO_ACCESS_MESSAGE,
+      };
     }
 
     if (!access.isAdmin) {
@@ -762,10 +784,7 @@ export async function bulkAddProjectMembers(input: {
         );
 
       if (actorMemberships.length !== projectIds.length) {
-        return {
-          ok: false,
-          error: "Anda tidak memiliki izin mengelola anggota pada sebagian project yang dipilih.",
-        };
+        return { ok: false, error: NO_ACCESS_MESSAGE };
       }
 
       if (role === "owner" && actorMemberships.some((row) => row.role !== "owner")) {
@@ -885,6 +904,7 @@ export async function bulkAddProjectMembers(input: {
       revalidatePath(`/projects/${projectId}`);
     }
     if (inserted.length > 0) {
+      updateTag(DASHBOARD_TAGS.projects);
       revalidatePath("/projects");
       revalidateNotificationPaths();
     }
@@ -946,10 +966,19 @@ export async function removeProjectMember(projectId: string, userId: string) {
       }
     }
 
-    await db
-      .delete(projectMembers)
-      .where(and(eq(projectMembers.projectId, parsedId), eq(projectMembers.userId, userId)));
+    // G-10: hapus keanggotaan dan lepas penugasan tugas secara atomik.
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(projectMembers)
+        .where(and(eq(projectMembers.projectId, parsedId), eq(projectMembers.userId, userId)));
+      // G-03: lepaskan tugas yang masih ditugaskan ke anggota yang dikeluarkan.
+      await tx
+        .update(projectTasks)
+        .set({ assigneeId: null, updatedAt: new Date() })
+        .where(and(eq(projectTasks.projectId, parsedId), eq(projectTasks.assigneeId, userId)));
+    });
 
+    updateTag(DASHBOARD_TAGS.projects);
     await logProjectActivity(parsedId, session.user.id, "member_removed", "Anggota project dihapus.");
     revalidatePath(`/projects/${parsedId}`);
     return { ok: true as const };
@@ -988,6 +1017,7 @@ export async function updateMemberRole(
       .where(and(eq(projectMembers.projectId, parsedId), eq(projectMembers.userId, userId)));
 
     await logProjectActivity(parsedId, session.user.id, "member_role_updated", `Role anggota diubah ke ${parsedRole}.`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath(`/projects/${parsedId}`);
     return { ok: true as const };
   } catch (err) {
@@ -1169,6 +1199,7 @@ export async function duplicateProject(sourceId: string) {
     }
 
     await logProjectActivity(newProject.id, session.user.id, "created", `Project diduplikat dari "${source.title}".`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     return { ok: true as const, data: newProject };
   } catch (err) {
@@ -1322,6 +1353,7 @@ export async function createProjectFromTemplate(templateId: string, data: { titl
     }
 
     await logProjectActivity(newProject.id, session.user.id, "created", `Project dibuat dari template "${template.title}".`);
+    updateTag(DASHBOARD_TAGS.projects);
     revalidatePath("/projects");
     return { ok: true as const, data: newProject };
   } catch (err) {
@@ -1353,6 +1385,7 @@ export async function toggleProjectTemplate(id: string) {
     const desc = nextIsTemplate
       ? `Project "${existing.title}" dijadikan template.`
       : `Project "${existing.title}" tidak lagi menjadi template.`;
+    updateTag(DASHBOARD_TAGS.projects);
     await logProjectActivity(projectId, session.user.id, "template_toggled", desc);
 
     revalidatePath("/projects");

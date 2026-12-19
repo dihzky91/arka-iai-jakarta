@@ -19,7 +19,7 @@ import {
   syncAdminJagaEvent,
   syncJadwalAdminJagaEvent,
   syncPenugasanPengawasEvent,
-} from "@/server/actions/calendar";
+} from "@/server/lib/calendar-sync";
 import { getEffectivePengawasInfo } from "@/server/lib/pengawas-name";
 import { getTodayIsoInJakarta } from "@/lib/utils";
 import {

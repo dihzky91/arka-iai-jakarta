@@ -1,0 +1,97 @@
+/**
+ * DV-06 — verifikasi SQL nyata pada PostgreSQL lokal sementara (BUKAN Neon/staging/production).
+ *
+ * Dilewati bila `DV06_LOCAL_PG_URL` kosong; guard disposable DB + opt-in wajib.
+ * Jalankan berurutan (`vitest run src/__tests__/integration --no-file-parallelism`): berkas berbagi satu database. Schema dibuat oleh `drizzle-kit push`
+ * pada database lokal itu. Menutup celah suite lain yang seluruhnya memakai mock DB: sintaks SQL, hitungan
+ * statement, kuota agenda, scope RBAC, dan persistensi preferensi diuji terhadap mesin SQL sungguhan.
+ */
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import * as schema from "@/server/db/schema";
+
+import { assertDv06Database, validateDv06LocalUrl } from "./dv06-local-db";
+
+const url = validateDv06LocalUrl(process.env.DV06_LOCAL_PG_URL, process.env.DV06_ALLOW_DESTRUCTIVE_TESTS);
+const run = url ? describe : describe.skip;
+
+const h = vi.hoisted(() => ({
+  statements: { n: 0 },
+  access: { isSuperAdmin: false, capabilities: [] as string[] },
+  userId: "dv06-user",
+  dbRef: { db: null as unknown },
+}));
+
+vi.mock("next/cache", () => ({
+  unstable_cache: <T extends (...a: never[]) => unknown>(fn: T) => fn,
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
+  updateTag: vi.fn(),
+}));
+vi.mock("@/server/db", () => ({
+  get db() {
+    return h.dbRef.db;
+  },
+}));
+vi.mock("@/server/actions/auth", () => ({
+  getSession: vi.fn(async () => ({ user: { id: h.userId } })),
+  requireSession: vi.fn(async () => ({ user: { id: h.userId } })),
+  requireCapability: vi.fn(async () => ({ user: { id: h.userId } })),
+  getCurrentUserAccess: vi.fn(async () => ({ ...h.access, userId: h.userId })),
+}));
+
+run("DV-06 — SQL nyata pada PostgreSQL lokal", () => {
+  let pool: Pool;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+  const plus = (n: number) => new Date(Date.parse(`${today}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+  beforeAll(async () => {
+    pool = new Pool({ connectionString: url });
+    await assertDv06Database(pool, url!);
+    const original = pool.query.bind(pool) as (...a: unknown[]) => unknown;
+    (pool as unknown as { query: unknown }).query = (...a: unknown[]) => {
+      h.statements.n += 1;
+      return original(...a);
+    };
+    h.dbRef.db = drizzle(pool, { schema });
+  });
+  afterAll(async () => {
+    await pool?.end();
+  });
+
+  beforeEach(async () => {
+    await pool.query("delete from calendar_events where id like 'qa-%'");
+    await pool.query("delete from users where id in ('dv06-user','dv06-other')");
+    await pool.query("insert into users (id, nama_lengkap, email) values ('dv06-user','QA','qa@example.test')");
+    h.access = { isSuperAdmin: false, capabilities: ["projects:view", "calendar:view"] };
+  });
+  afterAll(async () => {
+    await pool.query("delete from calendar_events where id like 'qa-%'");
+    await pool.query("delete from users where id='dv06-user'");
+  });
+
+  async function seed(rows: { id: string; title: string; s: string; e: string }[]) {
+    for (const r of rows)
+      await pool.query("insert into calendar_events (id,title,event_type,start_date,end_date,all_day,is_public) values ($1,$2,'other',$3,$4,true,true)", [r.id, r.title, `${r.s} 00:00`, `${r.e} 00:00`]);
+  }
+
+  it("QA-B: 45 agenda multi-hari yang sedang berlangsung + 1 agenda mulai besok + 1 mulai H+2", async () => {
+    await seed(Array.from({ length: 45 }, (_, i) => ({ id: `qa-m${i}`, title: `Multi ${i}`, s: plus(-2), e: plus(3) })));
+    await seed([{ id: "qa-t1", title: "MULAI-BESOK", s: plus(1), e: plus(1) }, { id: "qa-t2", title: "MULAI-H2", s: plus(2), e: plus(2) }]);
+    const { getProjectCentricData } = await import("@/server/actions/statistics");
+    const d = await getProjectCentricData();
+    const titles = d.agenda.upcoming.map((i) => i.title);
+    console.log("[QA-B] upcoming n=", titles.length, "has MULAI-BESOK:", titles.includes("MULAI-BESOK"), "has MULAI-H2:", titles.includes("MULAI-H2"), "todayCount", d.agenda.todayCount, "exact", d.agenda.todayCountExact);
+    console.log("[QA-B] first upcoming:", titles.slice(0, 4).join(" | "));
+  });
+
+  it("QA-C: 12 agenda multi-hari + 1 mulai besok (volume normal)", async () => {
+    await seed(Array.from({ length: 12 }, (_, i) => ({ id: `qa-m${i}`, title: `Multi ${i}`, s: plus(-2), e: plus(3) })));
+    await seed([{ id: "qa-t1", title: "MULAI-BESOK", s: plus(1), e: plus(1) }]);
+    const { getProjectCentricData } = await import("@/server/actions/statistics");
+    const d = await getProjectCentricData();
+    const titles = d.agenda.upcoming.map((i) => i.title);
+    console.log("[QA-C] upcoming n=", titles.length, "has MULAI-BESOK:", titles.includes("MULAI-BESOK"), "order:", titles.slice(0, 3).join(" | "));
+  });
+});

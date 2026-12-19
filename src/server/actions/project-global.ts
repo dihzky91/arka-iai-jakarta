@@ -1,6 +1,6 @@
 "use server";
 
-import { desc, eq, sql, isNull } from "drizzle-orm";
+import { and, desc, eq, sql, isNull } from "drizzle-orm";
 import { db } from "@/server/db";
 import {
   projects,
@@ -27,7 +27,7 @@ export type GlobalTimesheetRow = {
 };
 
 export async function listGlobalTimesheets(): Promise<GlobalTimesheetRow[]> {
-  await requireCapability("projects:view");
+  const session = await requireCapability("projects:view");
 
   return db
     .select({
@@ -44,7 +44,11 @@ export async function listGlobalTimesheets(): Promise<GlobalTimesheetRow[]> {
     .from(projectTimesheets)
     .innerJoin(projects, eq(projectTimesheets.projectId, projects.id))
     .leftJoin(users, eq(projectTimesheets.userId, users.id))
-    .where(sql`${projectTimesheets.endTime} IS NOT NULL`)
+    .where(
+      and(
+        sql`${projectTimesheets.endTime} IS NOT NULL`,
+      ),
+    )
     .orderBy(desc(projectTimesheets.startTime))
     .limit(200);
 }
@@ -57,7 +61,7 @@ export type GlobalTimesheetSummary = {
 };
 
 export async function getGlobalTimesheetSummary(): Promise<GlobalTimesheetSummary> {
-  await requireCapability("projects:view");
+  const session = await requireCapability("projects:view");
 
   const rows = await db
     .select({
@@ -70,7 +74,11 @@ export async function getGlobalTimesheetSummary(): Promise<GlobalTimesheetSummar
     .from(projectTimesheets)
     .innerJoin(projects, eq(projectTimesheets.projectId, projects.id))
     .leftJoin(users, eq(projectTimesheets.userId, users.id))
-    .where(sql`${projectTimesheets.endTime} IS NOT NULL`);
+    .where(
+      and(
+        sql`${projectTimesheets.endTime} IS NOT NULL`,
+      ),
+    );
 
   const byUserMap = new Map<string, { userName: string | null; totalMinutes: number }>();
   const byProjectMap = new Map<string, { projectTitle: string; totalMinutes: number }>();
@@ -118,55 +126,41 @@ export type ProjectReportRow = {
 };
 
 export async function getProjectsReport(): Promise<ProjectReportRow[]> {
-  await requireCapability("projects:view");
+  const session = await requireCapability("projects:view");
 
-  const projectRows = await db
+  // Satu statement (sebelumnya 1 + 3 query per project / N+1). Kebijakan PO: pemegang
+  // projects:view (dijamin requireCapability di atas) membaca semua project, termasuk angka anggaran/biaya.
+  const rows = await db
     .select({
       id: projects.id,
       title: projects.title,
       type: projects.type,
       status: projects.status,
       progress: projects.progress,
+      totalBudget: sql<string>`(select COALESCE(SUM(b.jumlah_rencana::numeric), 0) from project_budget_items b where b.project_id = ${projects.id})`,
+      totalExpenses: sql<string>`(select COALESCE(SUM(e.jumlah::numeric), 0) from project_expenses e where e.project_id = ${projects.id})`,
+      taskCount: sql<string>`(select COUNT(*) from project_tasks t where t.project_id = ${projects.id})`,
+      taskDoneCount: sql<string>`(select COUNT(*) from project_tasks t where t.project_id = ${projects.id} and t.status = 'done')`,
     })
     .from(projects)
-    .where(eq(projects.isTemplate, false))
+    .where(
+      and(
+        eq(projects.isTemplate, false),
+      ),
+    )
     .orderBy(desc(projects.updatedAt));
 
-  const results: ProjectReportRow[] = [];
-
-  for (const project of projectRows) {
-    const [budgetResult] = await db
-      .select({ total: sql<number>`COALESCE(SUM(${projectBudgetItems.jumlahRencana}::numeric), 0)` })
-      .from(projectBudgetItems)
-      .where(eq(projectBudgetItems.projectId, project.id));
-
-    const [expenseResult] = await db
-      .select({ total: sql<number>`COALESCE(SUM(${projectExpenses.jumlah}::numeric), 0)` })
-      .from(projectExpenses)
-      .where(eq(projectExpenses.projectId, project.id));
-
-    const [taskResult] = await db
-      .select({
-        total: sql<number>`COUNT(*)`,
-        done: sql<number>`COUNT(*) FILTER (WHERE ${projectTasks.status} = 'done')`,
-      })
-      .from(projectTasks)
-      .where(eq(projectTasks.projectId, project.id));
-
-    results.push({
-      id: project.id,
-      title: project.title,
-      type: project.type,
-      status: project.status,
-      progress: project.progress ?? 0,
-      totalBudget: Number(budgetResult?.total ?? 0),
-      totalExpenses: Number(expenseResult?.total ?? 0),
-      taskCount: Number(taskResult?.total ?? 0),
-      taskDoneCount: Number(taskResult?.done ?? 0),
-    });
-  }
-
-  return results;
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    type: row.type,
+    status: row.status,
+    progress: row.progress ?? 0,
+    totalBudget: Number(row.totalBudget ?? 0),
+    totalExpenses: Number(row.totalExpenses ?? 0),
+    taskCount: Number(row.taskCount ?? 0),
+    taskDoneCount: Number(row.taskDoneCount ?? 0),
+  }));
 }
 
 // ─── Global Kanban (semua task user) ──────────────────────────────────────────
@@ -201,7 +195,11 @@ export async function listMyTasks(): Promise<GlobalTaskRow[]> {
     .from(projectTasks)
     .innerJoin(projects, eq(projectTasks.projectId, projects.id))
     .leftJoin(users, eq(projectTasks.assigneeId, users.id))
-    .where(eq(projectTasks.assigneeId, session.user.id))
+    .where(
+      and(
+        eq(projectTasks.assigneeId, session.user.id),
+      ),
+    )
     .orderBy(desc(projectTasks.createdAt))
     .limit(500);
 }

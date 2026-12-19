@@ -202,7 +202,7 @@ export function Header({
           {/* Profile Dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" aria-label={`Menu akun ${name}`} className="h-8 gap-2 rounded-full px-1.5 max-lg:min-h-[44px] max-lg:min-w-[44px] sm:px-2">
+              <Button variant="ghost" size="sm" aria-label={`Menu akun ${name}`} className="h-8 gap-2 rounded-full px-1.5 max-lg:min-h-[44px] pointer-coarse:min-h-[44px] max-lg:min-w-[44px] sm:px-2">
                 {showAvatar ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img

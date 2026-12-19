@@ -1,5 +1,7 @@
 "use server";
 
+import { updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { db } from "@/server/db";
 import {
   calendarEvents,
@@ -26,48 +28,20 @@ import {
   users,
 } from "@/server/db/schema";
 import { getEffectivePengawasInfoMap } from "@/server/lib/pengawas-name";
-import { eq, and, gte, lte, desc, asc, or, inArray, ne, isNotNull, isNull } from "drizzle-orm";
+import { eq, and, gte, lte, desc, asc, or, inArray, ne, notInArray, isNotNull, isNull } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { addDaysToIsoDate, parseIsoDateTimeInJakarta } from "@/lib/utils";
 import { requireSession, requirePermission, getCurrentUserAccess } from "./auth";
+import type { CalendarEventInput } from "@/server/lib/calendar-sync";
+import {
+  createCalendarEvent,
+  syncUjianEvent,
+  syncPenugasanPengawasEvent,
+  syncAdminJagaEvent,
+  syncJadwalAdminJagaEvent,
+} from "@/server/lib/calendar-sync";
+import { isProjectAdmin } from "@/server/lib/project-visibility";
 
-export interface CalendarEventInput {
-  title: string;
-  description?: string;
-  eventType: typeof calendarEvents.$inferInsert.eventType;
-  entitasType?: string;
-  entitasId?: string;
-  startDate: Date;
-  endDate?: Date;
-  allDay?: boolean;
-  userId?: string;
-  isPublic?: boolean;
-}
-
-export async function createCalendarEvent(input: CalendarEventInput): Promise<CalendarEvent> {
-  const result = await db
-    .insert(calendarEvents)
-    .values({
-      id: nanoid(),
-      title: input.title,
-      description: input.description ?? null,
-      eventType: input.eventType,
-      entitasType: input.entitasType ?? null,
-      entitasId: input.entitasId ?? null,
-      startDate: input.startDate,
-      endDate: input.endDate ?? null,
-      allDay: input.allDay ?? false,
-      userId: input.userId ?? null,
-      isPublic: input.isPublic ?? false,
-    })
-    .returning();
-
-  if (!result[0]) {
-    throw new Error("Failed to create calendar event");
-  }
-
-  return result[0];
-}
 
 export async function getCalendarEvents(options?: {
   userId?: string;
@@ -76,21 +50,30 @@ export async function getCalendarEvents(options?: {
   eventType?: string;
   includePublic?: boolean;
 }): Promise<CalendarEvent[]> {
-  await requireSession();
+  const session = await requireSession();
+  const viewerId = session.user.id;
   const conditions: ReturnType<typeof eq>[] = [];
 
-  if (options?.userId) {
-    if (options.includePublic) {
-      conditions.push(
-        or(
-          eq(calendarEvents.userId, options.userId),
-          eq(calendarEvents.isPublic, true)
-        ) as ReturnType<typeof eq>
-      );
-    } else {
-      conditions.push(eq(calendarEvents.userId, options.userId));
-    }
+  // CP-09A: userId dari klien tidak dipercaya. Agenda pribadi hanya untuk pemiliknya;
+  // pengguna lain hanya mendapat agenda publik milik userId yang diminta.
+  if (!options?.userId || options.userId === viewerId) {
+    conditions.push(
+      (options?.includePublic === false
+        ? eq(calendarEvents.userId, viewerId)
+        : or(eq(calendarEvents.userId, viewerId), eq(calendarEvents.isPublic, true))) as ReturnType<typeof eq>,
+    );
+  } else {
+    conditions.push(
+      and(eq(calendarEvents.userId, options.userId), eq(calendarEvents.isPublic, true)) as ReturnType<typeof eq>,
+    );
   }
+  // Baris sinkronisasi project (lama) tidak boleh keluar lewat jalur ini.
+  conditions.push(
+    or(
+      isNull(calendarEvents.entitasType),
+      notInArray(calendarEvents.entitasType, ["project", "project_milestone"]),
+    ) as ReturnType<typeof eq>,
+  );
 
   if (options?.startDate) {
     conditions.push(gte(calendarEvents.startDate, options.startDate));
@@ -134,12 +117,13 @@ export async function getCalendarEventsByMonth(
   });
 }
 
-export async function updateCalendarEvent(
+async function updateCalendarEvent(
   eventId: string,
   input: Partial<CalendarEventInput>,
   userId: string
 ): Promise<CalendarEvent> {
-  await requireSession();
+  const session = await requireSession();
+  if (userId !== session.user.id) throw new Error("Forbidden");
   const updateData: Partial<typeof calendarEvents.$inferInsert> = {};
 
   if (input.title !== undefined) updateData.title = input.title;
@@ -155,358 +139,38 @@ export async function updateCalendarEvent(
   const result = await db
     .update(calendarEvents)
     .set(updateData)
-    .where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.userId, userId)))
+    .where(
+      and(
+        eq(calendarEvents.id, eventId),
+        eq(calendarEvents.userId, userId),
+        // G-02: hanya agenda manual; baris sinkronisasi (disposisi, ujian, dst.) tidak boleh diubah lewat jalur ini.
+        isNull(calendarEvents.entitasType),
+      ),
+    )
     .returning();
 
   if (!result[0]) {
     throw new Error("Failed to update calendar event");
   }
 
+  updateTag(DASHBOARD_TAGS.agenda);
   return result[0];
 }
 
-export async function deleteCalendarEvent(eventId: string, userId: string): Promise<void> {
-  await requireSession();
+async function deleteCalendarEvent(eventId: string, userId: string): Promise<void> {
+  const session = await requireSession();
+  if (userId !== session.user.id) throw new Error("Forbidden");
   await db
     .delete(calendarEvents)
-    .where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.userId, userId)));
-
-}
-
-// Sync disposisi deadline to calendar
-export async function syncDisposisiDeadline(
-  disposisiId: string,
-  suratPerihal: string,
-  batasWaktu: Date,
-  userId: string
-): Promise<void> {
-  // Check if event already exists
-  const existing = await db
-    .select()
-    .from(calendarEvents)
     .where(
       and(
-        eq(calendarEvents.entitasType, "disposisi"),
-        eq(calendarEvents.entitasId, disposisiId),
-        eq(calendarEvents.eventType, "disposisi_deadline")
-      )
-    );
-
-  const existingEvent = existing[0];
-  if (existingEvent) {
-    // Update existing event
-    await db
-      .update(calendarEvents)
-      .set({
-        startDate: batasWaktu,
-        title: `Deadline: ${suratPerihal}`,
-        updatedAt: new Date(),
-      })
-      .where(eq(calendarEvents.id, existingEvent.id));
-  } else {
-    // Create new event
-    await createCalendarEvent({
-      title: `Deadline: ${suratPerihal}`,
-      description: `Batas waktu menyelesaikan disposisi untuk surat: ${suratPerihal}`,
-      eventType: "disposisi_deadline",
-      entitasType: "disposisi",
-      entitasId: disposisiId,
-      startDate: batasWaktu,
-      allDay: true,
-      userId,
-      isPublic: false,
-    });
-  }
-}
-
-// Sync surat keluar workflow to calendar
-export async function syncSuratKeluarEvent(
-  suratId: string,
-  perihal: string,
-  status: string,
-  userId: string
-): Promise<void> {
-  const eventTitle = `Surat Keluar: ${perihal}`;
-
-  // Check if event already exists
-  const existing = await db
-    .select()
-    .from(calendarEvents)
-    .where(
-      and(
-        eq(calendarEvents.entitasType, "surat_keluar"),
-        eq(calendarEvents.entitasId, suratId)
-      )
-    );
-
-  const existingEvent = existing[0];
-  if (existingEvent) {
-    // Update existing event
-    await db
-      .update(calendarEvents)
-      .set({
-        title: eventTitle,
-        description: `Status: ${status}`,
-        updatedAt: new Date(),
-      })
-      .where(eq(calendarEvents.id, existingEvent.id));
-  } else {
-    // Create new event
-    await createCalendarEvent({
-      title: eventTitle,
-      description: `Surat keluar dalam proses. Status: ${status}`,
-      eventType: "surat_deadline",
-      entitasType: "surat_keluar",
-      entitasId: suratId,
-      startDate: new Date(),
-      allDay: true,
-      userId,
-      isPublic: false,
-    });
-  }
-}
-
-// ─── UJIAN SYNC ───────────────────────────────────────────────────────────────
-
-export async function syncUjianEvent(
-  ujianId: string,
-  mataPelajaran: string[],
-  namaKelas: string,
-  tanggalUjian: string,
-  jamMulai: string,
-  jamSelesai: string,
-  catatan: string | null,
-  pengawasNama: string[],
-  adminJagaNama: string[],
-): Promise<void> {
-  const title = `Ujian: ${mataPelajaran.join(", ")} - ${namaKelas}`;
-  const startDate = parseIsoDateTimeInJakarta(tanggalUjian, jamMulai);
-  const endDate = parseIsoDateTimeInJakarta(tanggalUjian, jamSelesai);
-  const descParts: string[] = [];
-  if (catatan) descParts.push(catatan);
-  if (pengawasNama.length > 0) descParts.push(`Pengawas: ${pengawasNama.join(", ")}`);
-  if (adminJagaNama.length > 0) descParts.push(`Admin jaga: ${adminJagaNama.join(", ")}`);
-
-  const existing = await db
-    .select()
-    .from(calendarEvents)
-    .where(
-      and(
-        eq(calendarEvents.entitasType, "ujian"),
-        eq(calendarEvents.entitasId, ujianId),
-        eq(calendarEvents.eventType, "ujian"),
+        eq(calendarEvents.id, eventId),
+        eq(calendarEvents.userId, userId),
+        isNull(calendarEvents.entitasType),
       ),
     );
+  updateTag(DASHBOARD_TAGS.agenda);
 
-  if (existing[0]) {
-    await db
-      .update(calendarEvents)
-      .set({ title, startDate, endDate, description: descParts.join(" | ") || undefined, updatedAt: new Date() })
-      .where(eq(calendarEvents.id, existing[0].id));
-  } else {
-    await createCalendarEvent({
-      title,
-      description: descParts.join(" | ") || undefined,
-      eventType: "ujian" as typeof calendarEvents.$inferInsert.eventType,
-      entitasType: "ujian",
-      entitasId: ujianId,
-      startDate,
-      endDate,
-      allDay: false,
-      isPublic: true,
-    });
-  }
-}
-
-export async function removeUjianEvent(ujianId: string): Promise<void> {
-  await db
-    .delete(calendarEvents)
-    .where(
-      and(eq(calendarEvents.entitasType, "ujian"), eq(calendarEvents.entitasId, ujianId)),
-    );
-}
-
-export async function syncPenugasanPengawasEvent(
-  penugasanId: string,
-  pengawasNama: string,
-  mataPelajaran: string[],
-  namaKelas: string,
-  tanggalUjian: string,
-  jamMulai: string,
-  jamSelesai: string,
-  userId?: string | null,
-): Promise<void> {
-  const title = `Pengawas: ${pengawasNama} — ${mataPelajaran.join(", ")}`;
-  const startDate = parseIsoDateTimeInJakarta(tanggalUjian, jamMulai);
-  const endDate = parseIsoDateTimeInJakarta(tanggalUjian, jamSelesai);
-
-  const existing = await db
-    .select()
-    .from(calendarEvents)
-    .where(
-      and(
-        eq(calendarEvents.entitasType, "ujian_pengawas"),
-        eq(calendarEvents.entitasId, penugasanId),
-      ),
-    );
-
-  if (existing[0]) {
-    await db
-      .update(calendarEvents)
-      .set({
-        title,
-        description: `Kelas: ${namaKelas}`,
-        startDate,
-        endDate,
-        userId: userId ?? null,
-        isPublic: true,
-        updatedAt: new Date(),
-      })
-      .where(eq(calendarEvents.id, existing[0].id));
-  } else {
-    await createCalendarEvent({
-      title,
-      description: `Kelas: ${namaKelas}`,
-      eventType: "ujian_pengawas" as typeof calendarEvents.$inferInsert.eventType,
-      entitasType: "ujian_pengawas",
-      entitasId: penugasanId,
-      startDate,
-      endDate,
-      allDay: false,
-      userId: userId ?? undefined,
-      isPublic: true,
-    });
-  }
-}
-
-export async function removePenugasanPengawasEvent(penugasanId: string): Promise<void> {
-  await db
-    .delete(calendarEvents)
-    .where(
-      and(eq(calendarEvents.entitasType, "ujian_pengawas"), eq(calendarEvents.entitasId, penugasanId)),
-    );
-}
-
-export async function syncAdminJagaEvent(
-  adminJagaId: string,
-  pengawasNama: string,
-  mataPelajaran: string[],
-  namaKelas: string,
-  tanggalUjian: string,
-  jamMulai: string,
-  jamSelesai: string,
-  userId?: string | null,
-): Promise<void> {
-  const title = `Admin Jaga: ${pengawasNama} — ${mataPelajaran.join(", ")}`;
-  const startDate = parseIsoDateTimeInJakarta(tanggalUjian, jamMulai);
-  const endDate = parseIsoDateTimeInJakarta(tanggalUjian, jamSelesai);
-
-  const existing = await db
-    .select()
-    .from(calendarEvents)
-    .where(
-      and(
-        eq(calendarEvents.entitasType, "admin_jaga"),
-        eq(calendarEvents.entitasId, adminJagaId),
-      ),
-    );
-
-  if (existing[0]) {
-    await db
-      .update(calendarEvents)
-      .set({
-        title,
-        description: `Kelas: ${namaKelas}`,
-        startDate,
-        endDate,
-        userId: userId ?? null,
-        isPublic: true,
-        updatedAt: new Date(),
-      })
-      .where(eq(calendarEvents.id, existing[0].id));
-  } else {
-    await createCalendarEvent({
-      title,
-      description: `Kelas: ${namaKelas}`,
-      eventType: "admin_jaga" as typeof calendarEvents.$inferInsert.eventType,
-      entitasType: "admin_jaga",
-      entitasId: adminJagaId,
-      startDate,
-      endDate,
-      allDay: false,
-      userId: userId ?? undefined,
-      isPublic: true,
-    });
-  }
-}
-
-export async function removeAdminJagaEvent(adminJagaId: string): Promise<void> {
-  await db
-    .delete(calendarEvents)
-    .where(
-      and(eq(calendarEvents.entitasType, "admin_jaga"), eq(calendarEvents.entitasId, adminJagaId)),
-    );
-}
-
-export async function syncJadwalAdminJagaEvent(
-  jadwalId: string,
-  pengawasNama: string,
-  kelasNama: string,
-  tanggal: string,
-  jamMulai: string | null,
-  jamSelesai: string | null,
-  materi: string,
-  userId?: string | null,
-): Promise<void> {
-  const title = `Admin Jaga: ${pengawasNama} — ${materi}`;
-  const startDate = parseIsoDateTimeInJakarta(tanggal, jamMulai ?? "17:15");
-  const endDate = parseIsoDateTimeInJakarta(tanggal, jamSelesai ?? "21:30");
-
-  const existing = await db
-    .select()
-    .from(calendarEvents)
-    .where(
-      and(
-        eq(calendarEvents.entitasType, "jadwal_admin_jaga"),
-        eq(calendarEvents.entitasId, jadwalId),
-      ),
-    );
-
-  if (existing[0]) {
-    await db
-      .update(calendarEvents)
-      .set({
-        title,
-        description: `Kelas: ${kelasNama}`,
-        startDate,
-        endDate,
-        userId: userId ?? null,
-        isPublic: true,
-        updatedAt: new Date(),
-      })
-      .where(eq(calendarEvents.id, existing[0].id));
-  } else {
-    await createCalendarEvent({
-      title,
-      description: `Kelas: ${kelasNama}`,
-      eventType: "admin_jaga" as typeof calendarEvents.$inferInsert.eventType,
-      entitasType: "jadwal_admin_jaga",
-      entitasId: jadwalId,
-      startDate,
-      endDate,
-      allDay: false,
-      userId: userId ?? undefined,
-      isPublic: true,
-    });
-  }
-}
-
-export async function removeJadwalAdminJagaEvent(jadwalId: string): Promise<void> {
-  await db
-    .delete(calendarEvents)
-    .where(
-      and(eq(calendarEvents.entitasType, "jadwal_admin_jaga"), eq(calendarEvents.entitasId, jadwalId)),
-    );
 }
 
 // ─── BACKFILL ─────────────────────────────────────────────────────────────────
@@ -519,6 +183,7 @@ export async function backfillCalendarEvents(): Promise<void> {
   await db.delete(calendarEvents).where(
     inArray(calendarEvents.entitasType, ["ujian", "ujian_pengawas", "admin_jaga", "jadwal_admin_jaga"]),
   );
+  updateTag(DASHBOARD_TAGS.agenda);
 
   // Backfill jadwalUjian + penugasanPengawas + adminJaga (linked to exam)
   const allUjian = await db
@@ -637,7 +302,8 @@ export async function getUpcomingDeadlines(
   userId: string,
   daysAhead: number = 7
 ): Promise<CalendarEvent[]> {
-  await requireSession();
+  const session = await requireSession();
+  if (userId !== session.user.id) throw new Error("Forbidden");
   const now = new Date();
   const future = new Date();
   future.setDate(now.getDate() + daysAhead);
@@ -654,58 +320,6 @@ export async function getUpcomingDeadlines(
       )
     )
     .orderBy(calendarEvents.startDate);
-}
-
-// ─── PROJECT SYNC ─────────────────────────────────────────────────────────────
-
-export async function syncProjectToCalendar(
-  projectId: string,
-  projectTitle: string,
-  startDate: Date,
-  endDate: Date,
-): Promise<void> {
-  const existing = await db
-    .select()
-    .from(calendarEvents)
-    .where(
-      and(
-        eq(calendarEvents.entitasType, "project"),
-        eq(calendarEvents.entitasId, projectId),
-        eq(calendarEvents.eventType, "other"),
-      ),
-    );
-
-  if (existing[0]) {
-    await db
-      .update(calendarEvents)
-      .set({
-        title: `Project: ${projectTitle}`,
-        startDate,
-        endDate,
-        updatedAt: new Date(),
-      })
-      .where(eq(calendarEvents.id, existing[0].id));
-  } else {
-    await createCalendarEvent({
-      title: `Project: ${projectTitle}`,
-      description: `Project: ${projectTitle}`,
-      eventType: "other",
-      entitasType: "project",
-      entitasId: projectId,
-      startDate,
-      endDate,
-      allDay: true,
-      isPublic: true,
-    });
-  }
-}
-
-export async function removeProjectCalendarEvent(projectId: string): Promise<void> {
-  await db
-    .delete(calendarEvents)
-    .where(
-      and(eq(calendarEvents.entitasType, "project"), eq(calendarEvents.entitasId, projectId)),
-    );
 }
 
 // ─── UNIFIED CALENDAR FEED (OPTIMIZED FOR NEON) ───────────────────────────────
@@ -755,6 +369,26 @@ export interface CalendarFeedItem {
     kelasNama?: string | null;
   };
 }
+
+type ProjectCalendarRow = {
+  id: string;
+  title: string;
+  startDate: string | null;
+  endDate: string | null;
+  lokasi: string | null;
+  waktuMulai: string | null;
+  waktuSelesai: string | null;
+  status: (typeof projects.$inferSelect)["status"];
+};
+
+type MilestoneCalendarRow = {
+  id: string;
+  projectId: string;
+  projectTitle: string;
+  title: string;
+  targetDate: string | null;
+  isCompleted: boolean;
+};
 
 export interface CalendarMonthFeedResult {
   monthKey: string;
@@ -876,6 +510,9 @@ export async function getCalendarMonthFeed(
       access?.capabilities.includes("cuti:approve"),
   );
 
+  // Kebijakan PO: pemegang projects:view (atau admin) melihat semua project/milestone di kalender, hanya baca.
+  const canViewProjects = isProjectAdmin(access) || Boolean(access?.capabilities.includes("projects:view"));
+
   const monthKey = `${year}-${String(month).padStart(2, "0")}`;
   const { startIso, endIso } = computeMonthGridIsoRange(year, month);
   const startTs = parseIsoDateTimeInJakarta(startIso, "00:00");
@@ -915,6 +552,12 @@ export async function getCalendarMonthFeed(
           or(
             eq(calendarEvents.userId, userId),
             eq(calendarEvents.isPublic, true),
+          ),
+          // Baris sinkronisasi project lama (public) tidak boleh bocor ke non-anggota;
+          // project dibaca dari sumber 9/10 dengan otorisasi keanggotaan.
+          or(
+            isNull(calendarEvents.entitasType),
+            notInArray(calendarEvents.entitasType, ["project", "project_milestone"]),
           ),
           gte(calendarEvents.startDate, startTs),
           lte(calendarEvents.startDate, endTs),
@@ -1099,8 +742,8 @@ export async function getCalendarMonthFeed(
       .orderBy(asc(makeupSessions.scheduledDate), asc(makeupSessions.timeSlotStart))
       .catch(() => []),
 
-    // 9. Projects (overlapping month window, non-template) — PUBLIC
-    db
+    // 9. Projects (overlapping month window, non-template) — hanya anggota project / admin RBAC
+    !canViewProjects ? Promise.resolve([] as ProjectCalendarRow[]) : db
       .select({
         id: projects.id,
         title: projects.title,
@@ -1123,8 +766,8 @@ export async function getCalendarMonthFeed(
       .orderBy(asc(projects.startDate))
       .catch(() => []),
 
-    // 10. Project Milestones in month window — PUBLIC
-    db
+    // 10. Project Milestones in month window — mengikuti hak akses project induk
+    !canViewProjects ? Promise.resolve([] as MilestoneCalendarRow[]) : db
       .select({
         id: projectMilestones.id,
         projectId: projectMilestones.projectId,
@@ -1491,10 +1134,20 @@ export interface ManualCalendarEventInput {
   isPublic: boolean;
 }
 
+const MANUAL_CATEGORIES: readonly string[] = ["rapat", "reminder", "other"];
+
+/** Tipe TypeScript tidak melindungi saat runtime; enum DB menerima kategori sistem. */
+function assertManualCategory(category: unknown): void {
+  if (typeof category !== "string" || !MANUAL_CATEGORIES.includes(category)) {
+    throw new Error("Kategori agenda tidak valid");
+  }
+}
+
 export async function createManualCalendarEvent(
   input: ManualCalendarEventInput,
 ): Promise<CalendarFeedItem> {
   const session = await requireSession();
+  assertManualCategory(input.category);
   const userId = session.user.id;
 
   const title = input.title.trim();
@@ -1555,6 +1208,7 @@ export async function updateManualCalendarEvent(
   input: ManualCalendarEventInput,
 ): Promise<CalendarFeedItem> {
   const session = await requireSession();
+  assertManualCategory(input.category);
   const userId = session.user.id;
 
   const title = input.title.trim();

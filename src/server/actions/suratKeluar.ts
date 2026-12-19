@@ -2,7 +2,7 @@
 
 import { desc, eq, and, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { revalidateDashboardTag } from "@/server/actions/statistics";
+import { revalidateDashboardTag } from "@/server/lib/dashboard-revalidate";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { PDFDocument } from "pdf-lib";
 import { z } from "zod";
@@ -1172,7 +1172,6 @@ export type SuratKeluarVerificationRow = {
   id: string;
   nomorSurat: string | null;
   perihal: string;
-  tujuan: string;
   tanggalSurat: string;
   jenisSurat: string;
   status: string | null;
@@ -1182,11 +1181,9 @@ export type SuratKeluarVerificationRow = {
   tentang: string | null;
   tanggalBerlaku: string | null;
   tanggalBerakhir: string | null;
-  pihakKedua: string | null;
-  pihakKeduaAlamat: string | null;
-  nilaiKerjasama: string | null;
 };
 
+// Halaman verifikasi QR bersifat publik: JANGAN mengembalikan tujuan, pihak kedua, alamat, atau nilai kerja sama.
 export async function getSuratKeluarVerificationById(
   id: string,
 ): Promise<SuratKeluarVerificationRow | null> {
@@ -1195,7 +1192,6 @@ export async function getSuratKeluarVerificationById(
       id: suratKeluar.id,
       nomorSurat: suratKeluar.nomorSurat,
       perihal: suratKeluar.perihal,
-      tujuan: suratKeluar.tujuan,
       tanggalSurat: suratKeluar.tanggalSurat,
       jenisSurat: suratKeluar.jenisSurat,
       status: suratKeluar.status,
@@ -1205,9 +1201,6 @@ export async function getSuratKeluarVerificationById(
       tentang: suratKeluar.tentang,
       tanggalBerlaku: suratKeluar.tanggalBerlaku,
       tanggalBerakhir: suratKeluar.tanggalBerakhir,
-      pihakKedua: suratKeluar.pihakKedua,
-      pihakKeduaAlamat: suratKeluar.pihakKeduaAlamat,
-      nilaiKerjasama: suratKeluar.nilaiKerjasama,
     })
     .from(suratKeluar)
     .leftJoin(pejabatPenandatangan, eq(suratKeluar.pejabatId, pejabatPenandatangan.id))
@@ -1666,6 +1659,7 @@ export async function catatSuratManual(data: unknown) {
 // ─── GET NEXT COUNTER (Preview) ─────────────────────────────────────────────
 
 export async function getNextCounter(tanggalSurat: string) {
+  await requireSession();
   const tanggal = parseIsoDateInJakarta(tanggalSurat);
   const bulan = tanggal.getMonth() + 1;
   const tahun = tanggal.getFullYear();
@@ -1691,6 +1685,7 @@ export async function getNextCounter(tanggalSurat: string) {
 // ─── GET SARAN KODE (Autocomplete) ──────────────────────────────────────────
 
 export async function getSaranKodeSurat() {
+  await requireSession();
   const { getSaranKodeSurat: getSaran } = await import("@/lib/nomor-surat-helpers");
   return getSaran();
 }

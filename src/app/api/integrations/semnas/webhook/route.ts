@@ -8,6 +8,7 @@ import {
   semnasWebhookEnvelopeSchema,
   verifySemnasWebhookSignature,
 } from "@/lib/semnas-webhook";
+import { invalidateAgendaAndProjectsFromRoute } from "@/server/lib/dashboard-cache-invalidation";
 import {
   cancelProjectFromSemnasDeleted,
   syncProjectFromSemnasSnapshot,
@@ -81,16 +82,24 @@ export async function POST(request: Request) {
     let projectId: string | null = null;
     let action: string = "ignored";
 
-    if (envelope.eventType === "event.deleted") {
-      const res = await cancelProjectFromSemnasDeleted(envelope.data);
-      projectId = res?.projectId ?? null;
-      action = res?.action ?? "ignored";
-    } else {
-      const res = await syncProjectFromSemnasSnapshot(envelope.data, {
-        source: "webhook",
-      });
-      projectId = res.projectId;
-      action = res.action;
+    // Mutasi dapat berhasil sebagian sebelum melempar error, jadi cache dibersihkan di finally
+    // kecuali sinkronisasi memang tidak menulis apa pun ("ignored").
+    let mutated = true;
+    try {
+      if (envelope.eventType === "event.deleted") {
+        const res = await cancelProjectFromSemnasDeleted(envelope.data);
+        projectId = res?.projectId ?? null;
+        action = res?.action ?? "ignored";
+      } else {
+        const res = await syncProjectFromSemnasSnapshot(envelope.data, {
+          source: "webhook",
+        });
+        projectId = res.projectId;
+        action = res.action;
+      }
+      if (action === "ignored") mutated = false;
+    } finally {
+      if (mutated) invalidateAgendaAndProjectsFromRoute();
     }
 
     await db

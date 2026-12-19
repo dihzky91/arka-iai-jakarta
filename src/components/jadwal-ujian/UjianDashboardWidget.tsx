@@ -1,3 +1,5 @@
+"use client";
+
 import {
   AlertCircle,
   CalendarCheck,
@@ -8,19 +10,44 @@ import {
   Settings,
   Users,
   UsersRound,
+  type LucideIcon,
 } from "lucide-react";
+import { useDashboard } from "@/components/dashboard/DashboardContext";
 import { DashboardEmptyState } from "@/components/dashboard/DashboardEmptyState";
 import { DashboardInsightCard } from "@/components/dashboard/DashboardInsightCard";
 import { MetricCard } from "@/components/dashboard/MetricCard";
 import { ModuleTabContent } from "@/components/dashboard/ModuleTabContent";
 import { QuickActionButton } from "@/components/dashboard/QuickActionButton";
+import {
+  resolveUjianQuickActions,
+  type QuickActionIconKey,
+} from "@/lib/dashboard-quick-actions";
 import type { StatistikUjian } from "@/server/actions/jadwal-ujian/bebanKerja";
+
+const UJIAN_ICON_MAP: Record<QuickActionIconKey, LucideIcon> = {
+  calendar_days: CalendarDays,
+  users: Users,
+  settings: Settings,
+  inbox: CalendarDays,
+  send: CalendarDays,
+  mail: CalendarDays,
+  file_text: CalendarDays,
+  timer: CalendarDays,
+  calendar_off: CalendarDays,
+  check_square: CalendarDays,
+  briefcase: CalendarDays,
+  folder_kanban: CalendarDays,
+  award: CalendarDays,
+  banknote: CalendarDays,
+};
 
 interface UjianDashboardWidgetProps {
   data: StatistikUjian;
 }
 
 export function UjianDashboardWidget({ data }: UjianDashboardWidgetProps) {
+  const { capabilities, isSuperAdmin } = useDashboard();
+  const quickActions = resolveUjianQuickActions({ capabilities, isSuperAdmin });
   const tugasMingguIni = Math.max(data.totalMingguIni - data.totalHariIni, 0);
   const rataRataBeban =
     data.totalPengawasAktif > 0
@@ -110,7 +137,13 @@ export function UjianDashboardWidget({ data }: UjianDashboardWidgetProps) {
         </section>
       }
       activity={
-        <section className="grid gap-4 lg:grid-cols-[1.2fr_0.8fr]">
+        <section
+          className={
+            quickActions.length > 0
+              ? "grid gap-4 lg:grid-cols-[1.2fr_0.8fr]"
+              : "grid gap-4"
+          }
+        >
           <DashboardInsightCard
             title="Ringkasan Jadwal Terdekat"
             description="Snapshot periode berjalan agar admin cepat melihat volume ujian tanpa masuk ke halaman detail."
@@ -132,34 +165,27 @@ export function UjianDashboardWidget({ data }: UjianDashboardWidgetProps) {
             )}
           </DashboardInsightCard>
 
-          <section className="rounded-[24px] border border-border/60 bg-card p-5 shadow-sm">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">Aksi Cepat</h3>
-              <p className="mt-1 text-sm leading-6 text-muted-foreground">
-                Jalur singkat untuk pekerjaan ujian yang paling sering dilakukan.
-              </p>
-            </div>
-            <div className="mt-4 grid gap-3">
-              <QuickActionButton
-                href="/jadwal-ujian"
-                label="Kelola jadwal ujian"
-                description="Buka daftar jadwal dan detail pelaksanaan."
-                icon={CalendarDays}
-              />
-              <QuickActionButton
-                href="/jadwal-ujian/pengawas"
-                label="Atur pengawas"
-                description="Kelola pengawas dan kapasitas penugasan."
-                icon={Users}
-              />
-              <QuickActionButton
-                href="/jadwal-otomatis/master-data?tab=pengaturan-ujian"
-                label="Pengaturan ujian"
-                description="Cek konfigurasi operasional ujian."
-                icon={Settings}
-              />
-            </div>
-          </section>
+          {quickActions.length > 0 && (
+            <section className="rounded-[24px] border border-border/60 bg-card p-5 shadow-sm">
+              <div>
+                <h3 className="text-sm font-semibold text-foreground">Aksi Cepat</h3>
+                <p className="mt-1 text-sm leading-6 text-muted-foreground">
+                  Jalur singkat sesuai hak kelola jadwal ujian Anda.
+                </p>
+              </div>
+              <div className="mt-4 grid gap-3">
+                {quickActions.map((action) => (
+                  <QuickActionButton
+                    key={action.id}
+                    href={action.href}
+                    label={action.label}
+                    description={action.description}
+                    icon={UJIAN_ICON_MAP[action.iconKey]}
+                  />
+                ))}
+              </div>
+            </section>
+          )}
         </section>
       }
     />

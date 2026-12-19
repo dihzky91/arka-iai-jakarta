@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { UjianTable } from "@/components/jadwal-ujian/UjianTable";
-import { getCurrentUserAccess } from "@/server/actions/auth";
+import { getCurrentUserAccess, requirePermission } from "@/server/actions/auth";
 import { listUjian } from "@/server/actions/jadwal-ujian/ujian";
 import { listKelas } from "@/server/actions/jadwal-ujian/kelas";
 import { listPengawas } from "@/server/actions/jadwal-ujian/pengawas";
@@ -15,6 +16,11 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
+  const sessionAccess = await requirePermission("jadwalUjian", "view").catch((error: unknown) => {
+    if (error instanceof Error && error.message === "Forbidden") return null;
+    throw error;
+  });
+  if (!sessionAccess) return <AccessDenied />;
   // getSession() and getSystemSettings() use React cache() so they
   // deduplicate with the layout calls within the same request.
   const [

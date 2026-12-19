@@ -13,7 +13,7 @@ import {
   users,
 } from "@/server/db/schema";
 import { requireExplicitCapability, requireSession } from "@/server/actions/auth";
-import { revalidateDashboardTag } from "@/server/actions/statistics";
+import { revalidateDashboardTag } from "@/server/lib/dashboard-revalidate";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { writeAuditLog } from "@/server/lib/audit";
 import {

@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { PegawaiManager } from "@/components/pegawai/PegawaiManager";
-import { getSession } from "@/server/actions/auth";
+import { getSession, requirePermission } from "@/server/actions/auth";
 import { listDivisi } from "@/server/actions/divisi";
 import { listPegawaiWithBiodata } from "@/server/actions/pegawai";
 
@@ -10,6 +11,11 @@ export const metadata: Metadata = {
 };
 
 export default async function Page() {
+  const sessionAccess = await requirePermission("pegawai", "view").catch((error: unknown) => {
+    if (error instanceof Error && error.message === "Forbidden") return null;
+    throw error;
+  });
+  if (!sessionAccess) return <AccessDenied />;
   const [session, pegawaiResult, divisiRows] = await Promise.all([
     getSession(),
     listPegawaiWithBiodata(),

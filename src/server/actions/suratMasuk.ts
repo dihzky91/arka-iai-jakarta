@@ -2,7 +2,7 @@
 
 import { and, desc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { revalidateDashboardTag } from "@/server/actions/statistics";
+import { revalidateDashboardTag } from "@/server/lib/dashboard-revalidate";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { z } from "zod";
 import { db } from "@/server/db";

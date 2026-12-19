@@ -1,0 +1,362 @@
+[
+ {
+  "role": "superadmin",
+  "theme": "ocean",
+  "vp": 390,
+  "dt": "ocean",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:53:58 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "ocean",
+  "vp": 1280,
+  "dt": "ocean",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:01 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "emerald",
+  "vp": 390,
+  "dt": "emerald",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:05 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "emerald",
+  "vp": 1280,
+  "dt": "emerald",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:09 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "violet",
+  "vp": 390,
+  "dt": "violet",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:12 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "violet",
+  "vp": 1280,
+  "dt": "violet",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:16 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "rose",
+  "vp": 390,
+  "dt": "rose",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:19 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "rose",
+  "vp": 1280,
+  "dt": "rose",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:23 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "amber",
+  "vp": 390,
+  "dt": "amber",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:27 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "amber",
+  "vp": 1280,
+  "dt": "amber",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:31 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "teal",
+  "vp": 390,
+  "dt": "teal",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:34 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "teal",
+  "vp": 1280,
+  "dt": "teal",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:38 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "indigo",
+  "vp": 390,
+  "dt": "indigo",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:41 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "indigo",
+  "vp": 1280,
+  "dt": "indigo",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:45 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "solarized",
+  "vp": 390,
+  "dt": "solarized",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:48 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "solarized",
+  "vp": 1280,
+  "dt": "solarized",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:52 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "pine",
+  "vp": 390,
+  "dt": "pine",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:56 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "pine",
+  "vp": 1280,
+  "dt": "pine",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:54:59 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "kimbie",
+  "vp": 390,
+  "dt": "kimbie",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:03 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "kimbie",
+  "vp": 1280,
+  "dt": "kimbie",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:07 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "midnight",
+  "vp": 390,
+  "dt": "midnight",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:10 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "midnight",
+  "vp": 1280,
+  "dt": "midnight",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:14 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "obsidian",
+  "vp": 390,
+  "dt": "obsidian",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:18 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "superadmin",
+  "theme": "obsidian",
+  "vp": 1280,
+  "dt": "obsidian",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:21 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "ocean",
+  "vp": 1280,
+  "dt": "ocean",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:34 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "emerald",
+  "vp": 1280,
+  "dt": "emerald",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:37 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "violet",
+  "vp": 1280,
+  "dt": "violet",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:41 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "rose",
+  "vp": 1280,
+  "dt": "rose",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:45 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "amber",
+  "vp": 1280,
+  "dt": "amber",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:48 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "teal",
+  "vp": 1280,
+  "dt": "teal",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:53 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "indigo",
+  "vp": 1280,
+  "dt": "indigo",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:56 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "solarized",
+  "vp": 1280,
+  "dt": "solarized",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:55:59 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "pine",
+  "vp": 1280,
+  "dt": "pine",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:56:03 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "kimbie",
+  "vp": 1280,
+  "dt": "kimbie",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:56:08 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "midnight",
+  "vp": 1280,
+  "dt": "midnight",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:56:12 W",
+  "n": 0,
+  "v": []
+ },
+ {
+  "role": "approver",
+  "theme": "obsidian",
+  "vp": 1280,
+  "dt": "obsidian",
+  "over": false,
+  "card": "Absensi Harian Belum Clock In 00:56:16 W",
+  "n": 0,
+  "v": []
+ }
+]

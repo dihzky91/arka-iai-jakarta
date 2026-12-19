@@ -341,7 +341,7 @@ export async function assignNarasumberToKegiatan(
 
   // Sync narasumber to linked project speakers
   try {
-    const { syncNarasumberToProject } = await import("./project-sync");
+    const { syncNarasumberToProject } = await import("@/server/lib/ppl-project-sync");
     await syncNarasumberToProject(data.kegiatanId);
   } catch (err) {
     console.error("[assignNarasumber] Sync to project failed:", err);

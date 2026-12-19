@@ -12,7 +12,8 @@ import {
   suratMasuk,
   users,
 } from "@/server/db/schema";
-import { requireSession } from "@/server/actions/auth";
+import { getCurrentUserAccess, requireSession } from "@/server/actions/auth";
+import { isProjectAdmin } from "@/server/lib/project-visibility";
 import {
   buildNotificationEventKey,
   emitNotification,
@@ -514,34 +515,49 @@ export type ChatReferenceItem = {
 export async function searchChatReferences(
   rawQuery: string,
 ): Promise<ChatReferenceItem[]> {
-  await requireSession();
+  const session = await requireSession();
   const q = rawQuery.trim();
   if (q.length < 2) return [];
+
+  // CP-09A: referensi hanya untuk objek yang boleh dilihat pengguna (judul project,
+  // perihal surat, nama kelas tidak boleh bocor lewat pencarian chat).
+  const access = await getCurrentUserAccess();
+  if (!access) return [];
+  const isAdmin = isProjectAdmin(access);
+  const can = (cap: "projects:view" | "surat_masuk:view" | "surat_keluar:view") =>
+    isAdmin || access.capabilities.includes(cap);
 
   const pattern = `%${q}%`;
 
   const [projectRows, kelasRows, suratMasukRows, suratKeluarRows] =
     await Promise.all([
-      db
-        .select({ id: projects.id, title: projects.title })
-        .from(projects)
-        .where(ilike(projects.title, pattern))
-        .limit(3),
+      can("projects:view")
+        ? db
+            .select({ id: projects.id, title: projects.title })
+            .from(projects)
+            .where(ilike(projects.title, pattern))
+            .limit(3)
+        : Promise.resolve([] as { id: string; title: string }[]),
+      // Jadwal kelas bersifat publik di Kalender; perilaku lama dipertahankan.
       db
         .select({ id: kelasPelatihan.id, namaKelas: kelasPelatihan.namaKelas })
         .from(kelasPelatihan)
         .where(ilike(kelasPelatihan.namaKelas, pattern))
         .limit(3),
-      db
-        .select({ id: suratMasuk.id, perihal: suratMasuk.perihal })
-        .from(suratMasuk)
-        .where(ilike(suratMasuk.perihal, pattern))
-        .limit(3),
-      db
-        .select({ id: suratKeluar.id, perihal: suratKeluar.perihal })
-        .from(suratKeluar)
-        .where(ilike(suratKeluar.perihal, pattern))
-        .limit(3),
+      can("surat_masuk:view")
+        ? db
+            .select({ id: suratMasuk.id, perihal: suratMasuk.perihal })
+            .from(suratMasuk)
+            .where(ilike(suratMasuk.perihal, pattern))
+            .limit(3)
+        : Promise.resolve([] as { id: string; perihal: string }[]),
+      can("surat_keluar:view")
+        ? db
+            .select({ id: suratKeluar.id, perihal: suratKeluar.perihal })
+            .from(suratKeluar)
+            .where(ilike(suratKeluar.perihal, pattern))
+            .limit(3)
+        : Promise.resolve([] as { id: string; perihal: string }[]),
     ]);
 
   return [

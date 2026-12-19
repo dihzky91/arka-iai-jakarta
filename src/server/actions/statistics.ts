@@ -8,8 +8,6 @@ import {
   disposisi,
   users,
   divisi,
-  absensiKaryawan,
-  pengajuanCuti,
   events,
   participants,
   honorariumBatches,
@@ -20,7 +18,6 @@ import {
   projectTasks,
   projects,
   projectMembers,
-  calendarEvents,
 } from "@/server/db/schema";
 import {
   count,
@@ -36,6 +33,21 @@ import {
   asc,
 } from "drizzle-orm";
 import type { Capability } from "@/lib/rbac/capabilities";
+import type { RoleDashboardSelection, ProjectDashboardSelection } from "@/lib/dashboard-fetch-plan";
+import { addDaysToIsoDate, getTodayIsoInJakarta, parseIsoDateTimeInJakarta } from "@/lib/utils";
+import { readDashboardAgenda, type DashboardAgenda } from "@/server/lib/dashboard-agenda";
+import {
+  buildKepegawaianScopeSignature,
+  computeScopedKepegawaianMetrics,
+  getScopedPendingCutiList,
+  hasAnyKepegawaianDashboardScope,
+  resolveIndependentKepegawaianScopes,
+  type DashboardAttendanceScope,
+  type DashboardCutiScope,
+  type DashboardSaldoCutiScope,
+  type IndependentKepegawaianScopes,
+} from "@/server/lib/dashboard-kepegawaian";
+import { countUnreadAnnouncements } from "./announcements";
 import { getAttendanceAccess, getCurrentUserAccess, requireAnyCapability, requireCapability, requireSession } from "./auth";
 
 export interface DashboardStats {
@@ -250,6 +262,9 @@ export async function getDivisiStats() {
 // ─── ROLE-BASED METRICS ──────────────────────────────────────────────────────
 
 export interface PersuratanMetrics {
+  canSuratMasuk: boolean;
+  canSuratKeluar: boolean;
+  disposisiScope: "all" | "mine" | null;
   suratMasukBaru: number;
   suratMasukDiproses: number;
   suratKeluarReview: number;
@@ -258,137 +273,87 @@ export interface PersuratanMetrics {
   disposisiBelumDibaca: number;
 }
 
-/** @internal — tanpa auth check, untuk dipakai di unstable_cache */
-async function getPersuratanMetricsInternal(): Promise<PersuratanMetrics> {
-  const [
-    masukBaru,
-    masukDiproses,
-    keluarReview,
-    keluarArsip,
-    disposisiAktif,
-    disposisiBelumDibaca,
-  ] = await Promise.all([
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(suratMasuk)
-      .where(eq(suratMasuk.status, "diterima")),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(suratMasuk)
-      .where(eq(suratMasuk.status, "diproses")),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(suratKeluar)
-      .where(sql`${suratKeluar.status} IN ('permohonan_persetujuan', 'reviu')`),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(suratKeluar)
-      .where(eq(suratKeluar.status, "pengarsipan")),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(disposisi)
-      .where(ne(disposisi.status, "selesai")),
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(disposisi)
-      .where(eq(disposisi.status, "belum_dibaca")),
+/** @internal — tanpa auth check, parameter scope eksplisit untuk dipakai di unstable_cache */
+async function getPersuratanMetricsInternal(
+  canSuratMasuk: boolean,
+  canSuratKeluar: boolean,
+  disposisiScope: "all" | "mine" | null,
+  disposisiUserId: string | null,
+): Promise<PersuratanMetrics> {
+  const disposisiUserFilter =
+    disposisiScope === "mine" && disposisiUserId
+      ? eq(disposisi.kepadaUserId, disposisiUserId)
+      : undefined;
+
+  const [suratMasukAgg, suratKeluarAgg, disposisiAgg] = await Promise.all([
+    canSuratMasuk
+      ? db
+          .select({
+            baru: sql<number>`count(*) filter (where ${suratMasuk.status} = 'diterima')::int`,
+            diproses: sql<number>`count(*) filter (where ${suratMasuk.status} = 'diproses')::int`,
+          })
+          .from(suratMasuk)
+      : Promise.resolve(null),
+    canSuratKeluar
+      ? db
+          .select({
+            review: sql<number>`count(*) filter (where ${suratKeluar.status} IN ('permohonan_persetujuan', 'reviu'))::int`,
+            arsip: sql<number>`count(*) filter (where ${suratKeluar.status} = 'pengarsipan')::int`,
+          })
+          .from(suratKeluar)
+      : Promise.resolve(null),
+    disposisiScope !== null
+      ? db
+          .select({
+            aktif: sql<number>`count(*) filter (where ${disposisi.status} != 'selesai')::int`,
+            belumDibaca: sql<number>`count(*) filter (where ${disposisi.status} = 'belum_dibaca')::int`,
+          })
+          .from(disposisi)
+          .where(disposisiUserFilter)
+      : Promise.resolve(null),
   ]);
 
   return {
-    suratMasukBaru: masukBaru[0]?.count ?? 0,
-    suratMasukDiproses: masukDiproses[0]?.count ?? 0,
-    suratKeluarReview: keluarReview[0]?.count ?? 0,
-    suratKeluarArsip: keluarArsip[0]?.count ?? 0,
-    disposisiAktif: disposisiAktif[0]?.count ?? 0,
-    disposisiBelumDibaca: disposisiBelumDibaca[0]?.count ?? 0,
+    canSuratMasuk,
+    canSuratKeluar,
+    disposisiScope,
+    suratMasukBaru: suratMasukAgg?.[0]?.baru ?? 0,
+    suratMasukDiproses: suratMasukAgg?.[0]?.diproses ?? 0,
+    suratKeluarReview: suratKeluarAgg?.[0]?.review ?? 0,
+    suratKeluarArsip: suratKeluarAgg?.[0]?.arsip ?? 0,
+    disposisiAktif: disposisiAgg?.[0]?.aktif ?? 0,
+    disposisiBelumDibaca: disposisiAgg?.[0]?.belumDibaca ?? 0,
   };
 }
 
 export interface KepegawaianMetrics {
-  attendanceScope: "mine" | "all";
+  attendanceScope: DashboardAttendanceScope;
+  /** PO-01: hadir tepat waktu + terlambat + dinas luar (tanpa double counting) */
   absensiHadirHariIni: number;
+  absensiHadirTepatWaktuHariIni: number;
+  absensiDinasLuarHariIni: number;
   absensiTerlambatHariIni: number;
   absensiAlphaHariIni: number;
+  cutiScope: DashboardCutiScope;
   cutiMenungguApproval: number;
   cutiDisetujuiBulanIni: number;
+  ownCutiMenunggu: number | null;
+  ownCutiDisetujuiBulanIni: number | null;
+  saldoCutiScope: DashboardSaldoCutiScope;
+  ownSisaCutiTahunan: number | null;
 }
 
-/** @internal — tanpa auth check, untuk dipakai di unstable_cache */
-async function getKepegawaianMetricsInternal(attendanceUserId: string | null): Promise<KepegawaianMetrics> {
-  const todayStr = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
-    .toISOString()
-    .slice(0, 10);
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0)
-    .toISOString()
-    .slice(0, 10);
-  const attendanceScope = attendanceUserId === null
-    ? undefined
-    : eq(absensiKaryawan.userId, attendanceUserId);
-
-  const [hadir, terlambat, alpha, cutiPending, cutiApproved] =
-    await Promise.all([
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(absensiKaryawan)
-        .where(
-          and(
-            attendanceScope,
-            eq(absensiKaryawan.tanggal, todayStr),
-            eq(absensiKaryawan.status, "hadir"),
-          ),
-        ),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(absensiKaryawan)
-        .where(
-          and(
-            attendanceScope,
-            eq(absensiKaryawan.tanggal, todayStr),
-            eq(absensiKaryawan.status, "terlambat"),
-          ),
-        ),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(absensiKaryawan)
-        .where(
-          and(
-            attendanceScope,
-            eq(absensiKaryawan.tanggal, todayStr),
-            eq(absensiKaryawan.status, "alpha"),
-          ),
-        ),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(pengajuanCuti)
-        .where(eq(pengajuanCuti.status, "diajukan")),
-      db
-        .select({ count: sql<number>`count(*)::int` })
-        .from(pengajuanCuti)
-        .where(
-          and(
-            eq(pengajuanCuti.status, "disetujui"),
-            gte(pengajuanCuti.tanggalMulai, monthStart),
-            lte(pengajuanCuti.tanggalMulai, monthEnd),
-          ),
-        ),
-    ]);
-
-  return {
-    attendanceScope: attendanceUserId === null ? "all" : "mine",
-    absensiHadirHariIni: hadir[0]?.count ?? 0,
-    absensiTerlambatHariIni: terlambat[0]?.count ?? 0,
-    absensiAlphaHariIni: alpha[0]?.count ?? 0,
-    cutiMenungguApproval: cutiPending[0]?.count ?? 0,
-    cutiDisetujuiBulanIni: cutiApproved[0]?.count ?? 0,
-  };
+/** @internal — tanpa auth check, menerima userId, workDateWib & scope eksplisit untuk dipakai di unstable_cache */
+async function getKepegawaianMetricsInternal(
+  userId: string,
+  _todayWibKey: string,
+  _scopeSignature: string,
+  scopes: IndependentKepegawaianScopes,
+): Promise<KepegawaianMetrics> {
+  return computeScopedKepegawaianMetrics({
+    userId,
+    scopes,
+  });
 }
 
 export interface SertifikatMetrics {
@@ -847,30 +812,6 @@ async function getRecentDisposisiForUserInternal(
 }
 
 /** @internal — tanpa auth check, untuk dipakai di unstable_cache */
-async function getPendingCutiListInternal(
-  limit = 5,
-): Promise<PendingCutiItem[]> {
-  const rows = await db
-    .select({
-      id: pengajuanCuti.id,
-      userName: users.namaLengkap,
-      jenisCuti: pengajuanCuti.jenisCuti,
-      tanggalMulai: pengajuanCuti.tanggalMulai,
-      tanggalSelesai: pengajuanCuti.tanggalSelesai,
-      jumlahHari: pengajuanCuti.jumlahHari,
-      alasan: pengajuanCuti.alasan,
-      createdAt: pengajuanCuti.createdAt,
-    })
-    .from(pengajuanCuti)
-    .leftJoin(users, eq(pengajuanCuti.userId, users.id))
-    .where(eq(pengajuanCuti.status, "diajukan"))
-    .orderBy(desc(pengajuanCuti.createdAt))
-    .limit(limit);
-
-  return rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() }));
-}
-
-/** @internal — tanpa auth check, untuk dipakai di unstable_cache */
 async function getPendingBatchListInternal(
   limit = 5,
 ): Promise<PendingBatchItem[]> {
@@ -899,21 +840,39 @@ async function getPendingBatchListInternal(
   }));
 }
 
-import { DASHBOARD_TAGS, type DashboardTag } from "@/lib/dashboard-cache-tags";
-
-export async function revalidateDashboardTag(tag: DashboardTag) {
-  updateTag(tag);
-}
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 
 const cachedPersuratanMetrics = unstable_cache(
-  getPersuratanMetricsInternal,
-  [DASHBOARD_TAGS.persuratan],
+  (
+    canSuratMasuk: boolean,
+    canSuratKeluar: boolean,
+    disposisiScope: "all" | "mine" | null,
+    disposisiUserId: string | null,
+  ) =>
+    getPersuratanMetricsInternal(
+      canSuratMasuk,
+      canSuratKeluar,
+      disposisiScope,
+      disposisiUserId,
+    ),
+  [DASHBOARD_TAGS.persuratan, "scoped-v2"],
   { tags: [DASHBOARD_TAGS.persuratan], revalidate: 300 },
 );
 
 const cachedKepegawaianMetrics = unstable_cache(
-  getKepegawaianMetricsInternal,
-  [DASHBOARD_TAGS.kepegawaian, "attendance-scope-v2"],
+  (
+    userId: string,
+    todayWibKey: string,
+    scopeSignature: string,
+    scopes: IndependentKepegawaianScopes,
+  ) =>
+    getKepegawaianMetricsInternal(
+      userId,
+      todayWibKey,
+      scopeSignature,
+      scopes,
+    ),
+  [DASHBOARD_TAGS.kepegawaian, "effective-attendance-po01-v3"],
   { tags: [DASHBOARD_TAGS.kepegawaian], revalidate: 300 },
 );
 
@@ -948,8 +907,9 @@ const cachedRecentDisposisi = unstable_cache(
 );
 
 const cachedPendingCutiList = unstable_cache(
-  (limit: number) => getPendingCutiListInternal(limit),
-  [`${DASHBOARD_TAGS.kepegawaian}-pending-cuti`],
+  (userId: string, hasGlobalCutiApprove: boolean, limit: number) =>
+    getScopedPendingCutiList({ userId, hasGlobalCutiApprove, limit }),
+  [`${DASHBOARD_TAGS.kepegawaian}-pending-cuti-scoped-v2`],
   { tags: [DASHBOARD_TAGS.kepegawaian], revalidate: 300 },
 );
 
@@ -979,6 +939,7 @@ export interface RoleDashboardData {
     totalBulanIni: number;
     totalPengawasAktif: number;
   } | null;
+  unreadAnnouncements: number;
   // Recent items (Fase 2) — list real dari DB, bukan dummy.
   recentSuratMasuk: RecentSuratMasukItem[] | null;
   recentDisposisi: RecentDisposisiItem[] | null;
@@ -1002,7 +963,8 @@ function hasAnyCapability(
   return userCaps.some((c) => required.includes(c));
 }
 
-export async function getRoleDashboardData(): Promise<RoleDashboardData> {
+export async function getRoleDashboardData(selection?: RoleDashboardSelection): Promise<RoleDashboardData> {
+  const wants = (key: keyof RoleDashboardSelection) => selection === undefined || selection[key] === true;
   const session = await requireSession();
   const [access, attendanceAccess] = await Promise.all([
     getCurrentUserAccess(),
@@ -1013,20 +975,41 @@ export async function getRoleDashboardData(): Promise<RoleDashboardData> {
   const userId = session.user.id;
   const capabilities = access.capabilities;
   const allAccess = access.isSuperAdmin;
+  const todayWib = getTodayIsoInJakarta(new Date());
 
-  const canPersuratan =
-    allAccess || PERSURATAN_CAPS.every((cap) => capabilities.includes(cap));
   const canSuratMasuk = allAccess || capabilities.includes("surat_masuk:view");
+  const canSuratKeluar = allAccess || capabilities.includes("surat_keluar:view");
   const canDisposisi = allAccess || capabilities.includes("disposisi:view");
-  const canKepegawaian = attendanceAccess?.isActive &&
-    (attendanceAccess.canViewAbsensi || attendanceAccess.canViewAllAttendanceReport) &&
-    (allAccess || capabilities.includes("cuti:approve") || capabilities.includes("saldo_cuti:view_all"));
-  const canApproveCuti = allAccess || capabilities.includes("cuti:approve");
+  const canManageDisposisi =
+    allAccess || capabilities.includes("disposisi:manage");
+  const disposisiScope: "all" | "mine" | null = canManageDisposisi
+    ? "all"
+    : canDisposisi
+      ? "mine"
+      : null;
+  const canPersuratan =
+    allAccess || hasAnyCapability(capabilities, PERSURATAN_CAPS);
+  const canFullPersuratanAnalytics =
+    canSuratMasuk &&
+    canSuratKeluar &&
+    canDisposisi &&
+    (allAccess || capabilities.includes("pegawai:view"));
+
+  const kepegawaianScopes = resolveIndependentKepegawaianScopes({
+    capabilities,
+    isSuperAdmin: allAccess,
+    attendanceAccess,
+  });
+  const canKepegawaian = hasAnyKepegawaianDashboardScope(kepegawaianScopes);
+  const kepegawaianScopeSig = buildKepegawaianScopeSignature(kepegawaianScopes);
+
   const canSertifikat =
     allAccess || hasAnyCapability(capabilities, SERTIFIKAT_CAPS);
   const canKeuangan =
     allAccess || hasAnyCapability(capabilities, KEUANGAN_CAPS);
   const canUjian = allAccess || hasAnyCapability(capabilities, UJIAN_CAPS);
+  const canAnnouncements =
+    allAccess || capabilities.includes("announcement:view");
 
   const [
     persuratan,
@@ -1035,27 +1018,47 @@ export async function getRoleDashboardData(): Promise<RoleDashboardData> {
     keuangan,
     stats,
     statistikUjian,
+    unreadAnnouncements,
     recentSuratMasuk,
     recentDisposisi,
     pendingCuti,
     pendingBatches,
   ] = await Promise.all([
-    canPersuratan ? cachedPersuratanMetrics() : Promise.resolve(null),
-    canKepegawaian
-      ? cachedKepegawaianMetrics(attendanceAccess.canViewAllAttendanceReport ? null : userId)
+    canPersuratan && wants("persuratan")
+      ? cachedPersuratanMetrics(
+          canSuratMasuk,
+          canSuratKeluar,
+          disposisiScope,
+          disposisiScope === "mine" ? userId : null,
+        )
       : Promise.resolve(null),
-    canSertifikat ? cachedSertifikatMetrics() : Promise.resolve(null),
-    canKeuangan ? cachedKeuanganMetrics() : Promise.resolve(null),
-    canPersuratan && (allAccess || capabilities.includes("pegawai:view"))
+    canKepegawaian && wants("kepegawaian")
+      ? cachedKepegawaianMetrics(
+          userId,
+          todayWib,
+          kepegawaianScopeSig,
+          kepegawaianScopes,
+        )
+      : Promise.resolve(null),
+    canSertifikat && wants("sertifikat") ? cachedSertifikatMetrics() : Promise.resolve(null),
+    canKeuangan && wants("keuangan") ? cachedKeuanganMetrics() : Promise.resolve(null),
+    canFullPersuratanAnalytics && wants("stats")
       ? cachedDashboardStats()
       : Promise.resolve(null),
-    canUjian ? cachedStatistikUjian() : Promise.resolve(null),
-    canSuratMasuk ? cachedRecentSuratMasuk(5) : Promise.resolve(null),
-    canDisposisi && userId
+    canUjian && wants("ujian") ? cachedStatistikUjian() : Promise.resolve(null),
+    canAnnouncements && wants("announcements") ? countUnreadAnnouncements() : Promise.resolve(0),
+    canSuratMasuk && wants("recentSuratMasuk") ? cachedRecentSuratMasuk(5) : Promise.resolve(null),
+    canDisposisi && userId && wants("recentDisposisi")
       ? cachedRecentDisposisi(userId, 5)
       : Promise.resolve(null),
-    canApproveCuti ? cachedPendingCutiList(5) : Promise.resolve(null),
-    canKeuangan ? cachedPendingBatchList(5) : Promise.resolve(null),
+    canKepegawaian && wants("pendingCuti")
+      ? cachedPendingCutiList(
+          userId,
+          kepegawaianScopes.hasGlobalCutiApprove,
+          5,
+        )
+      : Promise.resolve(null),
+    canKeuangan && wants("pendingBatches") ? cachedPendingBatchList(5) : Promise.resolve(null),
   ]);
 
   return {
@@ -1065,6 +1068,7 @@ export async function getRoleDashboardData(): Promise<RoleDashboardData> {
     keuangan,
     stats,
     statistikUjian,
+    unreadAnnouncements,
     recentSuratMasuk,
     recentDisposisi,
     pendingCuti,
@@ -1135,6 +1139,7 @@ export interface ProjectCentricData {
   // Quick Stats
   overdueTasks: number;
   myOpenTasks: number;
+  /** Jumlah agenda yang beririsan dengan hari ini (WIB), sama dengan `agenda.todayCount`. */
   eventsToday: number;
   unreadAnnouncements: number;
 
@@ -1165,7 +1170,9 @@ export interface ProjectCentricData {
     isOverdue: boolean;
   }[];
 
-  // Upcoming Events (7 hari ke depan)
+  /** Agenda operasional terpadu 8 hari WIB (PO-03). */
+  agenda: DashboardAgenda;
+  /** Turunan `agenda.upcoming` untuk kompatibilitas kontrak lama. */
   upcomingEvents: {
     id: string;
     title: string;
@@ -1176,66 +1183,16 @@ export interface ProjectCentricData {
 
 async function getProjectCentricDataInternal(
   userId: string,
-): Promise<ProjectCentricData> {
-  const todayStr = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-
-  const now = new Date();
-  const sevenDaysLater = new Date(now);
-  sevenDaysLater.setDate(sevenDaysLater.getDate() + 7);
-
-  const todayStart = new Date(`${todayStr}T00:00:00+07:00`);
-  const todayEnd = new Date(`${todayStr}T23:59:59+07:00`);
-
+  todayStr: string,
+  selection: ProjectDashboardSelection,
+): Promise<Omit<ProjectCentricData, "agenda" | "eventsToday" | "upcomingEvents" | "unreadAnnouncements">> {
   const [
-    overdueResult,
-    openTasksResult,
-    eventsTodayResult,
     projectStatusResult,
     taskStatusResult,
-    overdueCountResult,
     myTasksResult,
-    upcomingCalendarResult,
-    upcomingProjectsResult,
   ] = await Promise.all([
-    // Overdue tasks count
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(projectTasks)
-      .where(
-        and(
-          eq(projectTasks.assigneeId, userId),
-          sql`${projectTasks.status} != 'done'`,
-          sql`${projectTasks.dueDate} < ${todayStr}`,
-        ),
-      ),
-    // Open tasks count
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(projectTasks)
-      .where(
-        and(
-          eq(projectTasks.assigneeId, userId),
-          sql`${projectTasks.status} != 'done'`,
-        ),
-      ),
-    // Events today
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(calendarEvents)
-      .where(
-        and(
-          gte(calendarEvents.startDate, todayStart),
-          or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
-          lte(calendarEvents.startDate, todayEnd),
-        ),
-      ),
     // Project stats (user's projects)
-    db
+    selection.projects ? db
       .select({
         status: projects.status,
         count: sql<number>`count(*)::int`,
@@ -1244,29 +1201,20 @@ async function getProjectCentricDataInternal(
       .from(projects)
       .innerJoin(projectMembers, eq(projects.id, projectMembers.projectId))
       .where(eq(projectMembers.userId, userId))
-      .groupBy(projects.status),
-    // Task stats by status
-    db
+      .groupBy(projects.status) : Promise.resolve([]),
+    // One grouped query replaces separate open-task and duplicate overdue counts.
+    selection.tasks ? db
       .select({
         status: projectTasks.status,
         count: sql<number>`count(*)::int`,
+        overdue: sql<number>`(count(*) FILTER (WHERE ${projectTasks.status} != 'done' AND ${projectTasks.dueDate} < ${todayStr}))::int`,
       })
       .from(projectTasks)
-      .where(eq(projectTasks.assigneeId, userId))
-      .groupBy(projectTasks.status),
-    // Overdue count for task stats
-    db
-      .select({ count: sql<number>`count(*)::int` })
-      .from(projectTasks)
-      .where(
-        and(
-          eq(projectTasks.assigneeId, userId),
-          sql`${projectTasks.status} != 'done'`,
-          sql`${projectTasks.dueDate} < ${todayStr}`,
-        ),
-      ),
+      // G-03: hanya tugas pada project yang penggunanya masih anggota.
+      .where(and(eq(projectTasks.assigneeId, userId), sql`exists (select 1 from ${projectMembers} pm where pm.project_id = ${projectTasks.projectId} and pm.user_id = ${userId})`))
+      .groupBy(projectTasks.status) : Promise.resolve([]),
     // My tasks (5 terbaru, open, sorted by due date)
-    db
+    selection.myTasks ? db
       .select({
         id: projectTasks.id,
         title: projectTasks.title,
@@ -1281,6 +1229,7 @@ async function getProjectCentricDataInternal(
         and(
           eq(projectTasks.assigneeId, userId),
           sql`${projectTasks.status} != 'done'`,
+          sql`exists (select 1 from ${projectMembers} pm where pm.project_id = ${projectTasks.projectId} and pm.user_id = ${userId})`,
         ),
       )
       .orderBy(
@@ -1288,43 +1237,7 @@ async function getProjectCentricDataInternal(
         asc(projectTasks.dueDate),
         desc(projectTasks.createdAt),
       )
-      .limit(5),
-    // Upcoming calendar events (7 days)
-    db
-      .select({
-        id: calendarEvents.id,
-        title: calendarEvents.title,
-        startDate: calendarEvents.startDate,
-        eventType: calendarEvents.eventType,
-      })
-      .from(calendarEvents)
-      .where(
-        and(
-          gte(calendarEvents.startDate, todayStart),
-          or(eq(calendarEvents.isPublic, true), eq(calendarEvents.userId, userId)),
-          lte(calendarEvents.startDate, sevenDaysLater),
-        ),
-      )
-      .orderBy(asc(calendarEvents.startDate))
-      .limit(5),
-    // Upcoming project start dates (7 days)
-    db
-      .select({
-        id: projects.id,
-        title: projects.title,
-        startDate: projects.startDate,
-      })
-      .from(projects)
-      .innerJoin(projectMembers, eq(projects.id, projectMembers.projectId))
-      .where(
-        and(
-          eq(projectMembers.userId, userId),
-          gte(projects.startDate, todayStr),
-          lte(projects.startDate, sevenDaysLater.toISOString().slice(0, 10)),
-        ),
-      )
-      .orderBy(asc(projects.startDate))
-      .limit(5),
+      .limit(5) : Promise.resolve([]),
   ]);
 
   // Process project stats
@@ -1351,6 +1264,8 @@ async function getProjectCentricDataInternal(
 
   // Process task stats
   const taskMap = new Map(taskStatusResult.map((r) => [r.status, r.count]));
+  const overdueTasks = taskStatusResult.reduce((sum, r) => sum + r.overdue, 0);
+  const myOpenTasks = taskStatusResult.reduce((sum, r) => sum + (r.status === "done" ? 0 : r.count), 0);
 
   // Process my tasks
   const myTasks = myTasksResult.map((t) => ({
@@ -1363,29 +1278,9 @@ async function getProjectCentricDataInternal(
     isOverdue: t.dueDate ? t.dueDate < todayStr : false,
   }));
 
-  // Merge upcoming events
-  const upcomingEvents: ProjectCentricData["upcomingEvents"] = [
-    ...upcomingCalendarResult.map((e) => ({
-      id: e.id,
-      title: e.title,
-      startDate: e.startDate.toISOString(),
-      type: e.eventType ?? "calendar",
-    })),
-    ...upcomingProjectsResult.map((p) => ({
-      id: p.id,
-      title: p.title,
-      startDate: p.startDate ? new Date(`${p.startDate}T00:00:00+07:00`).toISOString() : "",
-      type: "project",
-    })),
-  ]
-    .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime())
-    .slice(0, 5);
-
   return {
-    overdueTasks: overdueResult[0]?.count ?? 0,
-    myOpenTasks: openTasksResult[0]?.count ?? 0,
-    eventsToday: eventsTodayResult[0]?.count ?? 0,
-    unreadAnnouncements: 0, // Will be filled from layout-level count
+    overdueTasks,
+    myOpenTasks,
     projectStats: {
       open: openCount,
       completed: completedCount,
@@ -1396,20 +1291,68 @@ async function getProjectCentricDataInternal(
       todo: taskMap.get("todo") ?? 0,
       inProgress: taskMap.get("in_progress") ?? 0,
       done: taskMap.get("done") ?? 0,
-      overdue: overdueCountResult[0]?.count ?? 0,
+      overdue: overdueTasks,
     },
     myTasks,
-    upcomingEvents,
   };
 }
 
+// Selection hanya memuat flag project; agenda dan flag-nya tidak ikut kunci cache ini.
 const cachedProjectCentricData = unstable_cache(
-  (userId: string) => getProjectCentricDataInternal(userId),
-  [DASHBOARD_TAGS.projects],
+  (userId: string, todayWib: string, selection: Pick<ProjectDashboardSelection, "tasks" | "projects" | "myTasks">) =>
+    getProjectCentricDataInternal(userId, todayWib, { ...selection, agenda: false, upcoming: false, announcements: false }),
+  [DASHBOARD_TAGS.projects, "scoped-dv04-cp04b-v1"],
   { tags: [DASHBOARD_TAGS.projects], revalidate: 300 },
 );
 
-export async function getProjectCentricData(): Promise<ProjectCentricData> {
+export async function getProjectCentricData(selection?: ProjectDashboardSelection): Promise<ProjectCentricData> {
+  const all = selection === undefined;
+  const selected: ProjectDashboardSelection = {
+    tasks: all || selection.tasks === true,
+    projects: all || selection.projects === true,
+    myTasks: all || selection.myTasks === true,
+    agenda: all || selection.agenda === true,
+    upcoming: all || selection.upcoming === true,
+    announcements: all || selection.announcements === true,
+  };
   const session = await requireCapability("projects:view");
-  return cachedProjectCentricData(session.user.id);
+  const access = await getCurrentUserAccess();
+  if (!access) throw new Error("Forbidden");
+  const canAnnouncements = Boolean(
+    access?.isSuperAdmin || access?.capabilities.includes("announcement:view"),
+  );
+  const todayIso = getTodayIsoInJakarta(new Date());
+  const hasProjectQuery = selected.tasks || selected.projects || selected.myTasks;
+  const [projectData, unreadAnnouncements, agenda] = await Promise.all([
+    hasProjectQuery
+      ? cachedProjectCentricData(session.user.id, todayIso, { tasks: selected.tasks, projects: selected.projects, myTasks: selected.myTasks })
+      : Promise.resolve(EMPTY_PROJECT_DATA),
+    canAnnouncements && selected.announcements ? countUnreadAnnouncements() : Promise.resolve(0),
+    readDashboardAgenda({
+      userId: session.user.id,
+      todayIso,
+      access: { isSuperAdmin: access.isSuperAdmin, capabilities: access.capabilities },
+      selection: { today: selected.agenda, upcoming: selected.upcoming },
+    }),
+  ]);
+  return {
+    ...projectData,
+    unreadAnnouncements,
+    eventsToday: agenda.todayCount,
+    agenda,
+    upcomingEvents: agenda.upcoming.map((item) => ({
+      id: item.id,
+      title: item.title,
+      startDate: parseIsoDateTimeInJakarta(item.startDate <= todayIso ? addDaysToIsoDate(todayIso, 1) : item.startDate, item.startTime ?? "00:00").toISOString(),
+      type: item.source === "project" || item.source === "project_milestone" ? "project" : "calendar",
+    })),
+  };
 }
+
+const EMPTY_PROJECT_DATA: Omit<ProjectCentricData, "agenda" | "eventsToday" | "upcomingEvents" | "unreadAnnouncements"> = {
+  overdueTasks: 0,
+  myOpenTasks: 0,
+  projectStats: { open: 0, completed: 0, hold: 0, totalProgress: 0 },
+  taskStats: { todo: 0, inProgress: 0, done: 0, overdue: 0 },
+  myTasks: [],
+};

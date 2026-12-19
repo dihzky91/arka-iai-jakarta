@@ -27,7 +27,7 @@ export function DashboardSection({
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="flex min-w-0 items-center gap-3">
           {Icon && (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/10">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary-text ring-1 ring-primary/10">
               <Icon className="h-4 w-4" />
             </span>
           )}
@@ -45,7 +45,7 @@ export function DashboardSection({
         {detailHref && (
           <Link
             href={detailHref}
-            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/10 sm:text-sm"
+            className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 max-lg:min-h-[44px] pointer-coarse:min-h-[44px] text-xs font-medium text-primary-text transition-colors hover:bg-primary/10 sm:text-sm"
           >
             {detailLabel}
             <ArrowRight className="h-3.5 w-3.5" />

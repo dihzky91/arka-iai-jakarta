@@ -728,6 +728,7 @@ export async function markAnnouncementAsRead(input: unknown) {
     .onConflictDoNothing();
 
   revalidatePath("/pengumuman");
+  revalidatePath("/dashboard");
   return { ok: true as const };
 }
 

@@ -1,7 +1,8 @@
 "use server";
 
 import { asc, eq, gte, inArray } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -26,6 +27,7 @@ export type GlobalHolidayRow = {
 };
 
 function revalidateHolidayPaths(kelasId?: string) {
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidatePath("/jadwal-otomatis");
   revalidatePath("/jadwal-otomatis/buat");
   revalidatePath("/jadwal-otomatis/master-data");
@@ -159,6 +161,7 @@ export async function createGlobalHoliday(input: unknown) {
 
   revalidateHolidayPaths();
   revalidatePath("/absensi");
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidatePath("/absensi/kelola");
   return {
     ok: true as const,
@@ -222,6 +225,7 @@ export async function deleteGlobalHoliday(id: string) {
 
   revalidateHolidayPaths();
   revalidatePath("/absensi");
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidatePath("/absensi/kelola");
   return { ok: true as const };
 }
@@ -306,6 +310,7 @@ export async function importGlobalHolidaysFromExistingClasses() {
 
   revalidateHolidayPaths();
   revalidatePath("/absensi");
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidatePath("/absensi/kelola");
   return { ok: true as const, importedCount };
 }

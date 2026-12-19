@@ -2,7 +2,8 @@
 
 import { and, asc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { db, type DBTransaction } from "@/server/db";
 import { classSessions, makeupSessions, coursePauses, kelasPelatihan, programs } from "@/server/db/schema";
 import { requirePermission } from "@/server/actions/auth";
@@ -52,6 +53,7 @@ export async function listCoursePauses() {
 }
 
 function refresh() {
+  updateTag(DASHBOARD_TAGS.agenda);
   for (const path of ["/jadwal-otomatis", "/kalender", "/dashboard", "/jadwal-ujian/catatan-weekend"]) revalidatePath(path);
   revalidatePath("/jadwal-otomatis/[id]", "page");
 }

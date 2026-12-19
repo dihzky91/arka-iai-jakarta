@@ -25,12 +25,12 @@ vi.mock("@/server/db", () => {
 });
 vi.mock("@/server/actions/auth", () => ({ requirePermission: mocks.guard }));
 vi.mock("@/server/lib/audit", () => ({ writeAuditLog: mocks.audit }));
-vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidate, updateTag: vi.fn() }));
 vi.mock("@/lib/validators/jadwalOtomatis.schema", () => ({}));
 vi.mock("@/lib/utils", () => ({ addDaysToIsoDate: vi.fn() }));
 vi.mock("@/lib/jadwal-otomatis/scheduleSimulator", () => ({ expandIsoDateRange: vi.fn() }));
 vi.mock("@/server/actions/jadwal-otomatis/honorarium-utils", () => ({ toNumber: vi.fn() }));
-vi.mock("@/server/actions/jadwal-otomatis/generate", () => ({ generateSchedule: vi.fn() }));
+vi.mock("@/server/lib/jadwal-generate", () => ({ generateSchedule: vi.fn() }));
 
 import { deleteKelasOtomatis } from "@/server/actions/jadwal-otomatis/kelasOtomatis";
 

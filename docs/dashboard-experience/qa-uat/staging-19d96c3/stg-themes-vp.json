@@ -1,0 +1,440 @@
+{
+ "themes": [
+  {
+   "role": "superadmin",
+   "theme": "ocean",
+   "vp": 390,
+   "dt": "ocean",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "ocean",
+   "vp": 1280,
+   "dt": "ocean",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "emerald",
+   "vp": 390,
+   "dt": "emerald",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "emerald",
+   "vp": 1280,
+   "dt": "emerald",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "violet",
+   "vp": 390,
+   "dt": "violet",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "violet",
+   "vp": 1280,
+   "dt": "violet",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "rose",
+   "vp": 390,
+   "dt": "rose",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "rose",
+   "vp": 1280,
+   "dt": "rose",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "amber",
+   "vp": 390,
+   "dt": "amber",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "amber",
+   "vp": 1280,
+   "dt": "amber",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "teal",
+   "vp": 390,
+   "dt": "teal",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "teal",
+   "vp": 1280,
+   "dt": "teal",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "indigo",
+   "vp": 390,
+   "dt": "indigo",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "indigo",
+   "vp": 1280,
+   "dt": "indigo",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "solarized",
+   "vp": 390,
+   "dt": "solarized",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 2,
+   "sample": [
+    ".w-fit Element has insufficient color contrast of 4.4 (foreground color: #586e74, background colo",
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "solarized",
+   "vp": 1280,
+   "dt": "solarized",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 2,
+   "sample": [
+    ".w-fit Element has insufficient color contrast of 4.4 (foreground color: #586e74, background colo",
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "pine",
+   "vp": 390,
+   "dt": "pine",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "pine",
+   "vp": 1280,
+   "dt": "pine",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "kimbie",
+   "vp": 390,
+   "dt": "kimbie",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "kimbie",
+   "vp": 1280,
+   "dt": "kimbie",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "midnight",
+   "vp": 390,
+   "dt": "midnight",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "midnight",
+   "vp": 1280,
+   "dt": "midnight",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  },
+  {
+   "role": "superadmin",
+   "theme": "obsidian",
+   "vp": 390,
+   "dt": "obsidian",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 0
+  },
+  {
+   "role": "superadmin",
+   "theme": "obsidian",
+   "vp": 1280,
+   "dt": "obsidian",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 1,
+   "sample": [
+    ".has-\\[\\>svg\\]\\:px-3 Element has insufficient color contrast of 3.65 (foreground color: #ffffff, background col"
+   ],
+   "small44": 25
+  }
+ ],
+ "vp": [
+  {
+   "role": "staff",
+   "theme": "ocean",
+   "vp": 320,
+   "dt": "ocean",
+   "sw": 320,
+   "iw": 320,
+   "overflow": false,
+   "contrast": 0,
+   "sample": [],
+   "small44": 0
+  },
+  {
+   "role": "staff",
+   "theme": "ocean",
+   "vp": 360,
+   "dt": "ocean",
+   "sw": 360,
+   "iw": 360,
+   "overflow": false,
+   "contrast": 0,
+   "sample": [],
+   "small44": 0
+  },
+  {
+   "role": "staff",
+   "theme": "ocean",
+   "vp": 390,
+   "dt": "ocean",
+   "sw": 390,
+   "iw": 390,
+   "overflow": false,
+   "contrast": 0,
+   "sample": [],
+   "small44": 0
+  },
+  {
+   "role": "staff",
+   "theme": "ocean",
+   "vp": 414,
+   "dt": "ocean",
+   "sw": 414,
+   "iw": 414,
+   "overflow": false,
+   "contrast": 0,
+   "sample": [],
+   "small44": 0
+  },
+  {
+   "role": "staff",
+   "theme": "ocean",
+   "vp": 768,
+   "dt": "ocean",
+   "sw": 768,
+   "iw": 768,
+   "overflow": false,
+   "contrast": 0,
+   "sample": [],
+   "small44": 0
+  },
+  {
+   "role": "staff",
+   "theme": "ocean",
+   "vp": 1024,
+   "dt": "ocean",
+   "sw": 1024,
+   "iw": 1024,
+   "overflow": false,
+   "contrast": 0,
+   "sample": [],
+   "small44": 15
+  },
+  {
+   "role": "staff",
+   "theme": "ocean",
+   "vp": 1280,
+   "dt": "ocean",
+   "sw": 1280,
+   "iw": 1280,
+   "overflow": false,
+   "contrast": 0,
+   "sample": [],
+   "small44": 15
+  },
+  {
+   "role": "staff",
+   "theme": "ocean",
+   "vp": 1440,
+   "dt": "ocean",
+   "sw": 1440,
+   "iw": 1440,
+   "overflow": false,
+   "contrast": 0,
+   "sample": [],
+   "small44": 15
+  }
+ ]
+}

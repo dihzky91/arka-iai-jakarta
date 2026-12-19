@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { AccessDenied } from "@/components/layout/AccessDenied";
 import { ProjectDetail } from "@/components/projects/ProjectDetail";
-import { requireSession } from "@/server/actions/auth";
+import { isProjectAdmin } from "@/server/lib/project-visibility";
+import { isForbiddenError } from "@/lib/forbidden-error";
+import { getCurrentUserAccess, requireSession } from "@/server/actions/auth";
 import {
   getBrevetSummaryByProject,
   getHonorariumSummaryByProject,
@@ -45,7 +48,21 @@ export default async function Page({
   const { tab } = await searchParams;
   const activeTab = tab ?? "overview";
 
-  const [project, session] = await Promise.all([getProjectById(id), requireSession()]);
+  let loaded: [
+    Awaited<ReturnType<typeof getProjectById>>,
+    Awaited<ReturnType<typeof requireSession>>,
+    Awaited<ReturnType<typeof getCurrentUserAccess>>,
+  ];
+  try {
+    loaded = await Promise.all([getProjectById(id), requireSession(), getCurrentUserAccess()]);
+  } catch (error) {
+    // Bukan anggota/admin: tampilkan Akses Ditolak, tanpa membocorkan data project.
+    if (isForbiddenError(error)) return <AccessDenied />;
+    throw error;
+  }
+  const [project, session, access] = loaded;
+  // CP-09C: server action duplicateProject mensyaratkan projects:create; sembunyikan menu jika tak berhak.
+  const canDuplicate = Boolean((access && isProjectAdmin(access)) || access?.capabilities.includes("projects:create"));
   if (!project) notFound();
 
   const initialLoadedTabs: string[] = ["overview", "members", "activity"];
@@ -100,6 +117,7 @@ export default async function Page({
     <ProjectDetail
       project={project}
       currentUserId={session.user.id}
+      canDuplicate={canDuplicate}
       initialMembers={members}
       initialComments={comments}
       initialFiles={files}

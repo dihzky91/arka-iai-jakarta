@@ -1,7 +1,8 @@
 "use server";
 
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/server/db";
@@ -39,7 +40,7 @@ import {
 import { addDaysToIsoDate } from "@/lib/utils";
 import { expandIsoDateRange } from "@/lib/jadwal-otomatis/scheduleSimulator";
 import { toNumber } from "./honorarium-utils";
-import { generateSchedule } from "./generate";
+import { generateSchedule } from "@/server/lib/jadwal-generate";
 
 export type KelasOtomatisRow = {
   id: string;
@@ -142,6 +143,7 @@ function resolveFinanceContactFromCandidates(values: {
 // ─── SHARED INTERNAL HELPERS ──────────────────────────────────────────────────
 
 function revalidateKelas(kelasId?: string) {
+  updateTag(DASHBOARD_TAGS.agenda);
   revalidatePath("/jadwal-otomatis");
   if (kelasId) {
     revalidatePath(`/jadwal-otomatis/${kelasId}`);
@@ -169,6 +171,8 @@ export async function regenerateScheduleForKelas(kelas: {
   classTypeId: string;
   startDate: string;
 }): Promise<{ endDate: string | null; preservedAssignmentsCount: number }> {
+  // Ekspor "use server" = endpoint publik; tulis ulang jadwal wajib izin kelola jadwal.
+  await requirePermission("jadwalPelatihan", "manage");
   return db.transaction(async (tx) => {
     const existingRows = await tx
       .select({

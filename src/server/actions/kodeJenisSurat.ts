@@ -55,6 +55,7 @@ export async function listKodeJenisSurat(): Promise<KodeJenisSuratRow[]> {
 export async function getKodeByJenisSurat(
   jenis: string,
 ): Promise<string | null> {
+  await requireSession();
   const [row] = await db
     .select({ kode: kodeJenisSurat.kode })
     .from(kodeJenisSurat)

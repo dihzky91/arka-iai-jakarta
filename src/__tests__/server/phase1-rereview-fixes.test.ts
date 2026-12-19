@@ -4,8 +4,9 @@ import type { SQL } from "drizzle-orm";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/server/lib/dashboard-revalidate", () => ({ revalidateDashboardTag: vi.fn() }));
 vi.mock("@/server/actions/statistics", () => ({ revalidateDashboardTag: vi.fn() }));
-vi.mock("@/server/actions/calendar", () => ({
+vi.mock("@/server/lib/calendar-sync", () => ({
   syncUjianEvent: vi.fn().mockResolvedValue(undefined),
   syncPenugasanPengawasEvent: vi.fn().mockResolvedValue(undefined),
   syncAdminJagaEvent: vi.fn().mockResolvedValue(undefined),

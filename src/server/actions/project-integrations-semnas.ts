@@ -7,6 +7,7 @@ import { projects } from "@/server/db/schema";
 import { env } from "@/lib/env";
 import { semnasEventSnapshotSchema } from "@/lib/semnas-webhook";
 import { syncProjectFromSemnasSnapshot } from "@/server/lib/semnas-sync";
+import { invalidateAgendaAndProjectsFromAction } from "@/server/lib/dashboard-cache-invalidation";
 import { requireCapability } from "@/server/actions/auth";
 import {
   isAdminSession,
@@ -72,10 +73,14 @@ export async function syncSingleProjectFromSemnas(projectId: string): Promise<{
       };
     }
 
-    await syncProjectFromSemnasSnapshot(validated.data, {
-      actorUserId: session.user.id,
-      source: "manual_sync",
-    });
+    try {
+      await syncProjectFromSemnasSnapshot(validated.data, {
+        actorUserId: session.user.id,
+        source: "manual_sync",
+      });
+    } finally {
+      invalidateAgendaAndProjectsFromAction();
+    }
 
     revalidatePath("/projects");
     revalidatePath(`/projects/${parsedId}`);
@@ -133,16 +138,20 @@ export async function syncAllEventsFromSemnas(): Promise<{
     let created = 0;
     let updated = 0;
 
-    for (const raw of rawEvents) {
-      const validated = semnasEventSnapshotSchema.safeParse(raw);
-      if (!validated.success) continue;
+    try {
+      for (const raw of rawEvents) {
+        const validated = semnasEventSnapshotSchema.safeParse(raw);
+        if (!validated.success) continue;
 
-      const result = await syncProjectFromSemnasSnapshot(validated.data, {
-        actorUserId: session.user.id,
-        source: "manual_sync",
-      });
-      if (result.action === "created") created++;
-      else if (result.action === "updated") updated++;
+        const result = await syncProjectFromSemnasSnapshot(validated.data, {
+          actorUserId: session.user.id,
+          source: "manual_sync",
+        });
+        if (result.action === "created") created++;
+        else if (result.action === "updated") updated++;
+      }
+    } finally {
+      invalidateAgendaAndProjectsFromAction();
     }
 
     revalidatePath("/projects");

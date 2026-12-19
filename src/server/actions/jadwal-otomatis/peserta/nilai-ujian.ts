@@ -10,7 +10,7 @@ import {
   kelasUjian,
 } from "@/server/db/schema";
 import { requirePermission } from "@/server/actions/auth";
-import { recomputeStatusPeserta } from "./recompute-status";
+import { recomputeStatusPeserta } from "@/server/lib/peserta-recompute-status";
 
 interface NilaiInput {
   pesertaId: string;
