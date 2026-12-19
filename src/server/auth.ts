@@ -39,7 +39,8 @@ export const auth = betterAuth({
   // supaya tidak perlu ganti-ganti BETTER_AUTH_URL saat pakai dev tunnel.
   trustedOrigins: [
     "http://localhost:6700",
-    "https://*.devtunnels.ms",
+    // R06: wildcard dev tunnel hanya untuk pengembangan lokal (tidak di build production/preview).
+    ...(process.env.NODE_ENV === "production" ? [] : ["https://*.devtunnels.ms"]),
     ...(process.env.BETTER_AUTH_URL ? [process.env.BETTER_AUTH_URL] : []),
     ...(process.env.NEXT_PUBLIC_APP_URL ? [process.env.NEXT_PUBLIC_APP_URL] : []),
     ...previewDeploymentOrigins(),

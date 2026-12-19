@@ -763,8 +763,15 @@ export async function bulkAddProjectMembers(input: {
       .from(projects)
       .where(inArray(projects.id, projectIds));
 
+    // R07: bagi non-admin, "tidak ditemukan" dan "tidak berhak" memakai pesan yang sama
+    // agar ID project tidak dapat dienumerasi lewat perbedaan respons.
+    const NO_ACCESS_MESSAGE =
+      "Anda tidak memiliki izin mengelola anggota pada sebagian project yang dipilih.";
     if (targetProjects.length !== projectIds.length) {
-      return { ok: false, error: "Sebagian project yang dipilih tidak ditemukan." };
+      return {
+        ok: false,
+        error: access.isAdmin ? "Sebagian project yang dipilih tidak ditemukan." : NO_ACCESS_MESSAGE,
+      };
     }
 
     if (!access.isAdmin) {
@@ -783,10 +790,7 @@ export async function bulkAddProjectMembers(input: {
         );
 
       if (actorMemberships.length !== projectIds.length) {
-        return {
-          ok: false,
-          error: "Anda tidak memiliki izin mengelola anggota pada sebagian project yang dipilih.",
-        };
+        return { ok: false, error: NO_ACCESS_MESSAGE };
       }
 
       if (role === "owner" && actorMemberships.some((row) => row.role !== "owner")) {

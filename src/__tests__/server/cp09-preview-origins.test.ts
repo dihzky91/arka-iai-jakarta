@@ -31,3 +31,15 @@ describe("CP-09B QA-F17 — pemetaan Forbidden", () => {
     expect(isForbiddenError(null)).toBe(false);
   });
 });
+
+import { isProjectAdmin } from "@/server/lib/project-visibility";
+
+describe("CP-09 R04: satu definisi administrator project", () => {
+  it("hanya Super Admin atau role admin", () => {
+    expect(isProjectAdmin({ isSuperAdmin: true, role: "staff" })).toBe(true);
+    expect(isProjectAdmin({ isSuperAdmin: false, role: "admin" })).toBe(true);
+    expect(isProjectAdmin({ isSuperAdmin: false, role: "staff" })).toBe(false);
+    expect(isProjectAdmin({ role: null })).toBe(false);
+    expect(isProjectAdmin(null)).toBe(false);
+  });
+});

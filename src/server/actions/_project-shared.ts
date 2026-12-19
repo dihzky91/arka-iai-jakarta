@@ -1,5 +1,6 @@
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { isProjectAdmin } from "@/server/lib/project-visibility";
 import { db, type DBTransaction } from "@/server/db";
 import {
   notifications,
@@ -128,7 +129,7 @@ export type ProjectListRow = {
 
 export function isAdminSession(session: Awaited<ReturnType<typeof requireSession>>) {
   const user = session.user as { role?: string; isSuperAdmin?: boolean };
-  return user.isSuperAdmin === true || user.role === "admin";
+  return isProjectAdmin(user);
 }
 
 export function normalizeOptionalText(value?: string | null) {
@@ -209,7 +210,7 @@ export async function getGlobalAccess(userId: string) {
 
   return {
     role: row?.role ?? null,
-    isAdmin: row?.isSuperAdmin === true || row?.role === "admin",
+    isAdmin: isProjectAdmin(row),
   };
 }
 

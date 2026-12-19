@@ -40,7 +40,7 @@ import {
   syncAdminJagaEvent,
   syncJadwalAdminJagaEvent,
 } from "@/server/lib/calendar-sync";
-import { projectVisibilityCondition } from "@/server/lib/project-visibility";
+import { isProjectAdmin, projectVisibilityCondition } from "@/server/lib/project-visibility";
 
 
 export async function getCalendarEvents(options?: {
@@ -495,7 +495,7 @@ export async function getCalendarMonthFeed(
   );
 
   // Visibilitas project: butuh projects:view; non-admin hanya project yang ia ikuti.
-  const projectsAdmin = Boolean(access?.isSuperAdmin);
+  const projectsAdmin = isProjectAdmin(access);
   const canViewProjects = projectsAdmin || Boolean(access?.capabilities.includes("projects:view"));
 
   const monthKey = `${year}-${String(month).padStart(2, "0")}`;

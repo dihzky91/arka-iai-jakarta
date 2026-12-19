@@ -13,7 +13,7 @@ import {
   users,
 } from "@/server/db/schema";
 import { getCurrentUserAccess, requireSession } from "@/server/actions/auth";
-import { projectVisibilityCondition } from "@/server/lib/project-visibility";
+import { isProjectAdmin, projectVisibilityCondition } from "@/server/lib/project-visibility";
 import {
   buildNotificationEventKey,
   emitNotification,
@@ -523,7 +523,7 @@ export async function searchChatReferences(
   // perihal surat, nama kelas tidak boleh bocor lewat pencarian chat).
   const access = await getCurrentUserAccess();
   if (!access) return [];
-  const isAdmin = access.isSuperAdmin;
+  const isAdmin = isProjectAdmin(access);
   const can = (cap: "projects:view" | "surat_masuk:view" | "surat_keluar:view") =>
     isAdmin || access.capabilities.includes(cap);
 

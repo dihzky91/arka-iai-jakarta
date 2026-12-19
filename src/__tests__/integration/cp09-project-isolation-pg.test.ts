@@ -196,4 +196,14 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
     expect(owner.users.length).toBeGreaterThan(0);
     expect(owner.projects.map((p) => p.title)).toEqual(["CP09 PROJ-BETA"]);
   });
+  it("R07: non-admin mendapat pesan sama untuk project tidak ada dan project yang bukan miliknya", async () => {
+    as("cp09-a");
+    const { bulkAddProjectMembers } = await import("@/server/actions/project-core");
+    const ghost = "09000000-0000-4000-8000-0000000000ff";
+    const notMine = await bulkAddProjectMembers({ projectIds: [P3], userIds: ["cp09-b"], role: "member" });
+    const missing = await bulkAddProjectMembers({ projectIds: [ghost], userIds: ["cp09-b"], role: "member" });
+    expect(notMine.ok).toBe(false);
+    expect(missing.ok).toBe(false);
+    expect((missing as { error: string }).error).toBe((notMine as { error: string }).error);
+  });
 });

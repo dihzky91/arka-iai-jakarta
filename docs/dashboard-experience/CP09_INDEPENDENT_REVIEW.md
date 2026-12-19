@@ -52,3 +52,14 @@ Perbaikan F14 pada jalur baca kalender, laporan project, timesheet, pencarian ch
 | R03 | `revalidateDashboardTag` dipindahkan ke `src/server/lib/dashboard-revalidate.ts` (`server-only`); 11 pemanggil server dan mock tes diperbarui | Selesai |
 
 Bukti lokal: tes guard baru `cp09-internal-exports-guard.test.ts` (4 tes); Vitest penuh **903 lulus / 52 dilewati / 0 gagal**; PG lokal **23/23 lulus**; `tsc` 0 error baru; `git diff --check` bersih; `npm run build` sukses; ESLint file berubah bersih (satu error `no-control-regex` pada `attendance-workbook.ts` sudah ada sebelumnya dan tidak disentuh). Tidak ada migrasi dan tidak ada perubahan database. Verifikasi staging tetap menunggu preview (BLOCKED). R04–R07 tidak dikerjakan (menunggu keputusan PO).
+
+## Remediasi R04–R07 (disetujui PO)
+
+| ID | Perbaikan | Status |
+|---|---|---|
+| R04 | Satu definisi administrator: `isProjectAdmin({role, isSuperAdmin})` di `src/server/lib/project-visibility.ts`, dipakai `getGlobalAccess`, `isAdminSession`, kalender dan pencarian chat. Semantik tidak berubah (Super Admin atau role admin) | Selesai |
+| R05 | Perilaku tidak diubah: non-anggota pemegang `projects:view` tidak melihat project di laporan/timesheet/chat. Diterima atas instruksi PO "kerjakan R04–R07"; keputusan D-1 tetap tercatat di CP09_REMEDIATION_REPORT. Tidak ada perubahan kode | Dicatat |
+| R06 | Wildcard `https://*.devtunnels.ms` hanya aktif bila `NODE_ENV !== "production"`, sehingga tidak ada di build production maupun preview Vercel. Mitigasi F09 (host persis) tidak terpengaruh | Selesai |
+| R07 | `bulkAddProjectMembers`: non-admin mendapat pesan yang sama untuk project tidak ada dan project yang tidak berhak dikelola; admin tetap melihat pesan "tidak ditemukan". Tes PG baru memverifikasi kesamaan pesan | Selesai |
+
+Bukti lokal: Vitest penuh **904 lulus / 53 dilewati / 0 gagal**; PG lokal **24/24 lulus** (+1 tes R07); unit R04 +1; `tsc` 0 error baru; build sukses; `git diff --check` bersih; ESLint file berubah bersih kecuali error lama di `attendance-workbook.ts`. Tanpa migrasi atau perubahan database. Verifikasi staging tetap menunggu Preview (BLOCKED). Catatan: setelah R06, penggunaan dev tunnel hanya berfungsi pada `next dev`.
