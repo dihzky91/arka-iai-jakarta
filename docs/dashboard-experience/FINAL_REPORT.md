@@ -34,7 +34,7 @@ Legenda: **PASS** = diuji dan lulus pada cakupan yang disebut; **PARTIAL** = seb
 | AC-15 Preferensi lama kompatibel | **PASS** | Unit (urutan lama searah registry, CP03-REV-03) + SQL nyata (simpan parsial; baris tak dikenal tidak merusak). |
 | AC-16 Typecheck, lint, test, build | **PASS dengan baseline terdokumentasi** | tsc: 9 TS2345 baseline di `leave-workdays.test.ts` (identik di `main`), 0 baru. ESLint seluruh `src`: 1 error `no-control-regex` di `attendance-workbook.ts` + 13 warning `<img>`, identik di `main`; 0 pada berkas yang diubah. Build sukses. Vitest historis CP-06 873 lulus / 4 gagal baseline (§6); empat kegagalan ditutup pada remediasi (§12, TEST_REPORT). |
 | AC-17 Tanpa biaya layanan baru | **PASS** | 0 dependency baru (`pg` sudah di `package.json`), 0 layanan, 0 migrasi pada DB bersama. Schema hanya didorong ke DB lokal sementara. |
-| AC-18 Staging & UAT disetujui sebelum production | **PENDING** | Menunggu PO (PO-04). |
+| AC-18 Staging & UAT disetujui sebelum production | **DISETUJUI PO (2026-12-19)** | Persetujuan PO disampaikan di sesi kerja (PO-04). Catatan: PO menyetujui dengan mengetahui bahwa commit setelah `0de493c` tidak diuji di Preview/staging, hanya lokal (tes otomatis + uji manual akun staff). |
 
 ## 3. Audit DV-01 s.d. DV-05 (ringkas)
 

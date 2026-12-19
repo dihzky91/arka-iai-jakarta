@@ -59,7 +59,7 @@ Tanpa polling, cron, dependensi, atau layanan berbayar baru. Cache agenda tetap 
 | AC-11 | PARTIAL (query dibandingkan; CU/Vercel tak terukur) |
 | AC-16 | PASS (tes/typecheck/lint/build lokal) |
 | AC-17 | PASS (tanpa dependensi baru) |
-| AC-18 | PENDING PO |
+| AC-18 | **DISETUJUI PO (2026-12-19)**, dengan catatan commit setelah `0de493c` hanya diuji lokal |
 
 ## 7. Berkas berubah
 
