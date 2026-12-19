@@ -1210,7 +1210,8 @@ async function getProjectCentricDataInternal(
         overdue: sql<number>`(count(*) FILTER (WHERE ${projectTasks.status} != 'done' AND ${projectTasks.dueDate} < ${todayStr}))::int`,
       })
       .from(projectTasks)
-      .where(eq(projectTasks.assigneeId, userId))
+      // G-03: hanya tugas pada project yang penggunanya masih anggota.
+      .where(and(eq(projectTasks.assigneeId, userId), sql`exists (select 1 from ${projectMembers} pm where pm.project_id = ${projectTasks.projectId} and pm.user_id = ${userId})`))
       .groupBy(projectTasks.status) : Promise.resolve([]),
     // My tasks (5 terbaru, open, sorted by due date)
     selection.myTasks ? db
@@ -1228,6 +1229,7 @@ async function getProjectCentricDataInternal(
         and(
           eq(projectTasks.assigneeId, userId),
           sql`${projectTasks.status} != 'done'`,
+          sql`exists (select 1 from ${projectMembers} pm where pm.project_id = ${projectTasks.projectId} and pm.user_id = ${userId})`,
         ),
       )
       .orderBy(

@@ -12,6 +12,7 @@ import {
   users,
 } from "@/server/db/schema";
 import { requirePermission } from "@/server/actions/auth";
+import { requireProjectMember } from "@/server/actions/_project-shared";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
 
@@ -69,6 +70,14 @@ export async function getEmbeddedProjectData(
     .limit(1);
 
   if (!project) return null;
+
+  // G-06: ringkasan project (anggaran, aktivitas, tugas) hanya untuk anggota/admin project.
+  // Non-anggota diperlakukan seperti "tidak ada project" agar keberadaannya tidak bocor.
+  try {
+    await requireProjectMember(project.id);
+  } catch {
+    return null;
+  }
 
   // Task counts
   const [taskAgg] = await db

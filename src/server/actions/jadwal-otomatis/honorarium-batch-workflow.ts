@@ -45,7 +45,7 @@ import {
   notifyHonorariumStatusTransition,
 } from "@/server/lib/honorarium-notifications";
 import { revalidateNotificationPaths } from "@/server/lib/notifications";
-import { revalidateHonorariumPaths } from "./honorarium-revalidate";
+import { revalidateHonorariumPaths } from "@/server/lib/honorarium-revalidate";
 import {
   getHonorariumReport,
   getOutstandingHonorariumSessions,
@@ -396,7 +396,7 @@ async function transitionBatchStatus(params: {
     return { documentNumber: existing.documentNumber, auditLogId };
   });
 
-  await revalidateHonorariumPaths(params.batchId);
+  revalidateHonorariumPaths(params.batchId);
   revalidateNotificationPaths();
 }
 
@@ -597,7 +597,7 @@ export async function markHonorariumBatchPaid(
     },
   });
 
-  await revalidateHonorariumPaths(parsed.batchId);
+  revalidateHonorariumPaths(parsed.batchId);
   if (saved.becamePaid) {
     revalidateNotificationPaths();
   }
@@ -740,7 +740,7 @@ export async function correctHonorariumBatchPayment(
     });
   });
 
-  await revalidateHonorariumPaths(parsed.batchId);
+  revalidateHonorariumPaths(parsed.batchId);
 
   return { ok: true as const };
 }
@@ -867,7 +867,7 @@ export async function reopenHonorariumBatch(
     return { existing, auditLogId };
   });
 
-  await revalidateHonorariumPaths(parsed.batchId);
+  revalidateHonorariumPaths(parsed.batchId);
   revalidateNotificationPaths();
 
   return { ok: true as const };
@@ -1067,7 +1067,7 @@ async function generateBatchCore(input: GenerateBatchInput) {
   });
 
   // 8. Revalidate
-  await revalidateHonorariumPaths();
+  revalidateHonorariumPaths();
 
   return {
     ok: true as const,
@@ -1140,7 +1140,7 @@ export async function deleteHonorariumBatch(batchId: string) {
     return existing;
   });
 
-  await revalidateHonorariumPaths(parsed.batchId);
+  revalidateHonorariumPaths(parsed.batchId);
 
   return {
     ok: true as const,

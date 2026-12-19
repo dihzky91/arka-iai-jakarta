@@ -27,3 +27,44 @@ Pemindaian kasar semua berkas `"use server"` di `src/server/actions/**` menandai
 6. G-06: tanyakan ke PO. G-07/G-08/G-09: perbaikan kecil, tes tambahan, koreksi wording laporan.
 7. Tes penjaga baru: pindai SEMUA berkas `"use server"` dan gagalkan bila ada ekspor tanpa otorisasi yang tidak ada di allowlist eksplisit (mencegah kelas bug ini berulang).
 8. Audit manual atas 43 ekspor yang ditandai heuristik, dilaporkan sebagai lampiran.
+
+---
+
+## Remediasi temuan Gemini (G-01 s.d. G-09) — disetujui PO
+
+Persetujuan: seluruh item 1–7 rencana, termasuk G-03 (penugasan tugas dilepas saat anggota dikeluarkan) dan G-06 (batasi ringkasan project di modul PPL untuk non-anggota). Status di bawah adalah hasil **lokal** (belum diuji ulang di Preview).
+
+| ID | Perbaikan | Bukti lokal |
+|---|---|---|
+| G-01 (P1) | `ppl-evaluasi/project-sync.ts` tinggal 2 server action (`getPplSummaryByProject`, `getProjectByKegiatanId`), keduanya kini wajib izin PPL + keanggotaan project. Enam helper tulis dipindah ke `src/server/lib/ppl-project-sync.ts` (`server-only`); pemanggil di `kegiatan.ts`/`narasumber.ts` diarahkan ke sana. `checkAllTasksCompleted` dan `getProjectStatusForKegiatan` (tanpa pemanggil) ikut pindah. | tsc, build, guard test |
+| G-02 (P2) | `updateCalendarEvent`/`deleteCalendarEvent` tidak lagi diekspor; WHERE ditambah `entitas_type IS NULL`. Kategori agenda manual divalidasi saat runtime (`rapat`/`reminder`/`other`). | PG: ubah/hapus baris `disposisi` ditolak; kategori `ujian`/`admin_jaga`/`disposisi` ditolak |
+| G-03 (P2) | `listMyTasks` memakai `projectVisibilityCondition`; dua query tugas di `getProjectCentricDataInternal` disyaratkan keanggotaan; `removeProjectMember` mengosongkan `assignee_id` tugas milik anggota tersebut. | PG: tugas project non-anggota tidak tampil; setelah anggota dikeluarkan assignee NULL dan tugas hilang dari daftar |
+| G-04 (P2/P3) | `honorarium-revalidate` dipindah ke `src/server/lib` (`server-only`, sinkron). | build, guard test |
+| G-05 (P3) | `getCalendarEvents` dan `getCalendarMonthFeed` juga menyaring `entitas_type='project_milestone'`. | PG: baris publik lama tidak muncul |
+| G-06 | `getEmbeddedProjectData` dan `getProjectByKegiatanId` mengembalikan `null` untuk non-anggota. **Keputusan kebijakan**: pemegang `pplEvaluasi:view` yang bukan anggota project tidak lagi melihat ringkasan/judul project. Mudah dikembalikan bila PO tidak menghendaki. | PG: non-anggota null, anggota menerima data |
+| G-07 | `getBulkInviteOptions`: query direktori pegawai dijalankan setelah cek project yang dikelola; `canDuplicate` memakai `isProjectAdmin`. | PG existing |
+| G-08 | Tes baru PG (G-02, G-03 x2, G-05, G-06) dan tes tabs membaca kelas dasar dari `ui/tabs.tsx`. | 30/30 PG |
+| G-09 | Klaim "laporan = 1 statement" dikoreksi: `getProjectsReport` = 1 query data + 1 query akses (tes: ≤ 2). | PG |
+
+### Audit manual ekspor "use server" tanpa pemanggilan auth langsung (38 hasil heuristik)
+
+Heuristik awal menandai 38 ekspor (kini 20 setelah perbaikan dan pengenalan helper auth lokal). Hasil audit per fungsi:
+
+**Temuan nyata (diperbaiki):**
+- `jadwal-otomatis/kelasOtomatis.ts::regenerateScheduleForKelas` — MENULIS ulang jadwal kelas tanpa auth → kini `requirePermission("jadwalPelatihan","manage")` (semua pemanggil sudah memerlukan izin yang sama).
+- `peserta/recompute-status.ts::recomputeStatusPeserta(+ByKelas)` — menulis status peserta tanpa auth → dipindah ke `src/server/lib/peserta-recompute-status.ts` (`server-only`).
+- `jadwal-otomatis/generate.ts::generateSchedule` — pembaca template kurikulum tanpa auth → dipindah ke `src/server/lib/jadwal-generate.ts` (`server-only`).
+- `tft/pertanyaan.ts::saveJawaban` — INSERT jawaban untuk `pendaftarId` sembarang tanpa auth, tanpa pemanggil (kode mati) → dihapus.
+- `tft/pertanyaan.ts::listPertanyaan` — kini `requireSession`; `listPertanyaanPublic` tetap publik (formulir pendaftaran) lewat fungsi privat.
+- `kodeJenisSurat.ts::getKodeByJenisSurat`, `suratKeluar.ts::getNextCounter`/`getSaranKodeSurat` → `requireSession`.
+- `penilaianKinerja.ts::getTemplateTotalBobot` → `requirePermission("penilaianKinerja","manage")` (selaras dengan `getTemplate`).
+
+**Aman, didokumentasikan di allowlist guard test:** publik/berbasis token (`getKuesionerByToken`, `submitResponse`, `verifyByNoSertifikat`, `submitPendaftaranTft`, `getPeriodeTftBySlug`, `listPertanyaanPublic`, `getSuratKeluarVerificationById`) dan fungsi yang mendelegasikan ke fungsi terotorisasi (`substituteInstructor`, `listHonorariumBatches`, `generateHonorariumBatch*`, `deletePeserta`, `getGoogleSheetById`, `addProjectMembers`, `getProjectIntegrationsSummary`).
+
+**Perlu keputusan PO (tidak diubah):** `getSuratKeluarVerificationById` melayani halaman verifikasi QR publik dan mengembalikan juga `tujuan`, `pihakKedua`, `pihakKeduaAlamat` dan `nilaiKerjasama` kepada siapa pun yang memegang UUID surat. UUID tidak dapat ditebak, tetapi QR yang tersebar membuka nilai kerja sama. Rekomendasi: batasi kolom publik pada nomor, perihal, tanggal, status dan pejabat.
+
+Guard test baru `cp09-use-server-auth-guard.test.ts` memindai seluruh `src/server/actions/**` dan gagal bila ada ekspor `"use server"` tanpa auth di luar allowlist (dan bila allowlist usang).
+
+### Belum dikerjakan / belum diuji
+- Tes PG tambahan usulan Gemini: gating `searchChatReferences` untuk `surat_masuk`/`surat_keluar` + admin `role:"admin"` non-Super Admin, serta honorarium multi-bulan (`bulanIni < ytd < paidAllTime`) — **belum** ditulis.
+- Verifikasi Preview untuk perubahan ini — belum (menunggu deployment baru).

@@ -1,4 +1,4 @@
-"use server";
+import "server-only";
 
 import { revalidatePath } from "next/cache";
 import { revalidateDashboardTag } from "@/server/lib/dashboard-revalidate";
@@ -8,7 +8,7 @@ import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
  * Revalidate all honorarium-related paths.
  * Call this after any batch mutation to ensure UI consistency.
  */
-export async function revalidateHonorariumPaths(batchId?: string) {
+export function revalidateHonorariumPaths(batchId?: string): void {
   revalidatePath("/keuangan/honorarium/pengajuan");
   revalidatePath("/keuangan");
   revalidatePath("/keuangan/honorarium");
@@ -19,5 +19,5 @@ export async function revalidateHonorariumPaths(batchId?: string) {
     revalidatePath(`/jadwal-otomatis/honorarium/${batchId}`);
   }
 
-  await revalidateDashboardTag(DASHBOARD_TAGS.keuangan);
+  revalidateDashboardTag(DASHBOARD_TAGS.keuangan);
 }

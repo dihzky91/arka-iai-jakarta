@@ -1,4 +1,4 @@
-"use server";
+import "server-only";
 
 import { eq, asc } from "drizzle-orm";
 import { nanoid } from "nanoid";

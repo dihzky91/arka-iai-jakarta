@@ -55,6 +55,7 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
     h.dbRef.db = drizzle(pool, { schema });
     const ids = ["cp09-a", "cp09-b", "cp09-admin", "cp09-noview"];
     await pool.query("delete from calendar_events where id like 'cp09-%'");
+    await pool.query("delete from project_tasks where project_id = any($1)", [[P1, P2, P3]]);
     await pool.query("delete from project_timesheets where project_id = any($1)", [[P1, P2, P3]]);
     await pool.query("delete from project_milestones where project_id = any($1)", [[P1, P2, P3]]);
     await pool.query("delete from project_members where project_id = any($1)", [[P1, P2, P3]]);
@@ -150,15 +151,103 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
 
   it("update/delete/deadline dengan userId milik orang lain ditolak", async () => {
     as("cp09-a");
-    const { updateCalendarEvent, deleteCalendarEvent, getUpcomingDeadlines } = await import("@/server/actions/calendar");
-    await expect(updateCalendarEvent("cp09-ev-b", { title: "x" }, "cp09-b")).rejects.toThrow("Forbidden");
-    await expect(deleteCalendarEvent("cp09-ev-b", "cp09-b")).rejects.toThrow("Forbidden");
+    const { updateManualCalendarEvent, deleteManualCalendarEvent, getUpcomingDeadlines } = await import("@/server/actions/calendar");
+    const input = { title: "x", category: "other" as const, startDateIso: day(10), allDay: true, isPublic: false };
+    // Event milik orang lain: tidak ditemukan untuk pengguna ini, baris tidak berubah.
+    await expect(updateManualCalendarEvent("cp09-ev-b", input)).rejects.toThrow();
+    await deleteManualCalendarEvent("cp09-ev-b");
     await expect(getUpcomingDeadlines("cp09-b")).rejects.toThrow("Forbidden");
     const { rows } = await pool.query("select title from calendar_events where id='cp09-ev-b'");
     expect(rows[0]?.title).toBe("CP09 AGENDA-PRIBADI-B");
   });
 
-  it("timesheet global dan laporan project hanya memuat project yang boleh dilihat; laporan = 1 statement", async () => {
+  it("G-02: agenda hasil sinkronisasi (entitas_type terisi) tidak bisa diubah/dihapus lewat CRUD manual, walau milik sendiri", async () => {
+    as("cp09-a");
+    await pool.query("delete from calendar_events where id='cp09-ev-disp'");
+    await pool.query(
+      "insert into calendar_events (id, title, event_type, start_date, all_day, user_id, is_public, entitas_type, entitas_id) values ('cp09-ev-disp','CP09 DISPOSISI-A','other',$1,true,'cp09-a',false,'disposisi','cp09-disp-1')",
+      [`${day(10)} 03:00:00`],
+    );
+    const { updateManualCalendarEvent, deleteManualCalendarEvent } = await import("@/server/actions/calendar");
+    const input = { title: "DIUBAH", category: "other" as const, startDateIso: day(10), allDay: true, isPublic: false };
+    await expect(updateManualCalendarEvent("cp09-ev-disp", input)).rejects.toThrow();
+    await deleteManualCalendarEvent("cp09-ev-disp");
+    const { rows } = await pool.query("select title from calendar_events where id='cp09-ev-disp'");
+    expect(rows[0]?.title).toBe("CP09 DISPOSISI-A");
+  });
+
+  it("G-02: kategori sistem (ujian, admin_jaga) ditolak saat runtime pada create dan update", async () => {
+    as("cp09-a");
+    const { createManualCalendarEvent, updateManualCalendarEvent } = await import("@/server/actions/calendar");
+    const base = { title: "CP09 KATEGORI", startDateIso: day(10), allDay: true, isPublic: false };
+    for (const category of ["ujian", "admin_jaga", "disposisi"]) {
+      await expect(createManualCalendarEvent({ ...base, category } as never)).rejects.toThrow("Kategori agenda tidak valid");
+      await expect(updateManualCalendarEvent("cp09-ev-a", { ...base, category } as never)).rejects.toThrow("Kategori agenda tidak valid");
+    }
+    const { rows } = await pool.query("select count(*)::int as n from calendar_events where title='CP09 KATEGORI'");
+    expect(rows[0].n).toBe(0);
+  });
+
+  it("G-05: baris lama entitas_type=project_milestone (publik) tidak muncul di feed maupun getCalendarEvents", async () => {
+    as("cp09-a");
+    await pool.query("delete from calendar_events where id='cp09-ev-legacy-ms'");
+    await pool.query(
+      "insert into calendar_events (id, title, event_type, start_date, all_day, user_id, is_public, entitas_type, entitas_id) values ('cp09-ev-legacy-ms','CP09 LEGACY-MS-RAHASIA','other',$1,true,null,true,'project_milestone',$2)",
+      [`${day(10)} 03:00:00`, P3],
+    );
+    const { text } = await feedText();
+    expect(text).not.toContain("LEGACY-MS-RAHASIA");
+    const { getCalendarEvents } = await import("@/server/actions/calendar");
+    expect((await getCalendarEvents()).map((e) => e.title)).not.toContain("CP09 LEGACY-MS-RAHASIA");
+  });
+
+  it("G-03: tugas pada project yang bukan lagi/tidak pernah diikuti pengguna tidak tampil di daftar tugas saya", async () => {
+    await pool.query("delete from project_tasks where project_id = any($1)", [[P1, P3]]);
+    await pool.query(
+      "insert into project_tasks (project_id, title, status, assignee_id, created_by) values ($1,'CP09 TUGAS-P1','todo','cp09-noview','cp09-b'),($2,'CP09 TUGAS-P3-BEKAS','todo','cp09-noview','cp09-b')",
+      [P1, P3],
+    );
+    as("cp09-noview");
+    const { listMyTasks } = await import("@/server/actions/project-global");
+    const titles = (await listMyTasks()).map((t) => t.title);
+    expect(titles).toContain("CP09 TUGAS-P1");
+    expect(titles).not.toContain("CP09 TUGAS-P3-BEKAS");
+  });
+
+  it("G-03: mengeluarkan anggota melepas penugasan tugasnya, sehingga tidak lagi tampil", async () => {
+    as("cp09-admin", { isSuperAdmin: true, capabilities: [], role: "admin" });
+    const { removeProjectMember } = await import("@/server/actions/project-core");
+    const res = await removeProjectMember(P1, "cp09-noview");
+    expect(res.ok).toBe(true);
+    const { rows } = await pool.query("select assignee_id from project_tasks where project_id=$1 and title='CP09 TUGAS-P1'", [P1]);
+    expect(rows[0].assignee_id).toBeNull();
+    as("cp09-noview");
+    const { listMyTasks } = await import("@/server/actions/project-global");
+    expect((await listMyTasks()).map((t) => t.title)).not.toContain("CP09 TUGAS-P1");
+    await pool.query("insert into project_members (project_id, user_id, role, added_by) values ($1,'cp09-noview','member','cp09-b') on conflict do nothing", [P1]);
+  });
+
+  it("G-06: ringkasan project dari modul PPL hanya untuk anggota/admin; non-anggota mendapat null", async () => {
+    await pool.query("update projects set ppl_kegiatan_id = null where id = any($1)", [[P1, P3]]);
+    await pool.query("delete from ppl_kegiatan where nama_kegiatan='CP09 KEGIATAN'");
+    const { rows: kg } = await pool.query(
+      "insert into ppl_kegiatan (nama_kegiatan, kategori_ppl, tipe_pelaksanaan, tanggal_mulai, tanggal_selesai, skp) values ('CP09 KEGIATAN','Audit',(select enumlabel from pg_enum e join pg_type t on t.oid=e.enumtypid where t.typname='tipe_pelaksanaan' limit 1)::tipe_pelaksanaan,$1,$1,1) returning id",
+      [day(10)],
+    );
+    await pool.query("update projects set ppl_kegiatan_id=$1 where id=$2", [kg[0].id, P3]);
+    try {
+      const { getEmbeddedProjectData } = await import("@/server/actions/ppl-evaluasi/project-embedded");
+      as("cp09-a");
+      expect(await getEmbeddedProjectData(kg[0].id)).toBeNull();
+      as("cp09-b");
+      expect((await getEmbeddedProjectData(kg[0].id))?.title).toBe("CP09 PROJ-RAHASIA");
+    } finally {
+      await pool.query("update projects set ppl_kegiatan_id = null where id=$1", [P3]);
+      await pool.query("delete from ppl_kegiatan where nama_kegiatan='CP09 KEGIATAN'");
+    }
+  });
+
+  it("timesheet global dan laporan project hanya memuat project yang boleh dilihat; laporan = 2 statement (data + akses)", async () => {
     as("cp09-a");
     const { listGlobalTimesheets, getGlobalTimesheetSummary, getProjectsReport } = await import("@/server/actions/project-global");
     const ts = await listGlobalTimesheets();

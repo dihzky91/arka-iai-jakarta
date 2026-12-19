@@ -12,7 +12,7 @@ const agendaWriters = [
   "jadwal-otomatis/assignments.ts", "jadwal-otomatis/course-pauses.ts", "jadwal-otomatis/forceMajeure.ts",
   "jadwal-otomatis/holidays.ts", "jadwal-otomatis/kelasOtomatis.ts",
 ];
-const projectWriters = ["project-core.ts", "project-tasks.ts", "ppl-evaluasi/project-sync.ts"];
+const projectWriters = ["project-core.ts", "project-tasks.ts", "../lib/ppl-project-sync.ts"];
 
 describe("CP-04B — hook invalidasi cache agenda", () => {
   it.each(agendaWriters)("%s memanggil updateTag(DASHBOARD_TAGS.agenda)", (file) => {

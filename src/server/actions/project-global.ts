@@ -187,6 +187,8 @@ export type GlobalTaskRow = {
 
 export async function listMyTasks(): Promise<GlobalTaskRow[]> {
   const session = await requireCapability("projects:view");
+  // G-03: tugas pada project yang aksesnya sudah dicabut tidak boleh tampil.
+  const access = await getGlobalAccess(session.user.id);
 
   return db
     .select({
@@ -203,7 +205,12 @@ export async function listMyTasks(): Promise<GlobalTaskRow[]> {
     .from(projectTasks)
     .innerJoin(projects, eq(projectTasks.projectId, projects.id))
     .leftJoin(users, eq(projectTasks.assigneeId, users.id))
-    .where(eq(projectTasks.assigneeId, session.user.id))
+    .where(
+      and(
+        eq(projectTasks.assigneeId, session.user.id),
+        projectVisibilityCondition(session.user.id, access.isAdmin),
+      ),
+    )
     .orderBy(desc(projectTasks.createdAt))
     .limit(500);
 }

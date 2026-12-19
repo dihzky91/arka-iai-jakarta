@@ -19,7 +19,7 @@ import { instructorSlotsOverlap, canSubstituteSession, replacementInstructorId }
 import { writeAuditLog } from "@/server/lib/audit";
 import { requirePermission } from "@/server/actions/auth";
 import { addDaysToIsoDate, getTodayIsoInJakarta } from "@/lib/utils";
-import { recomputeStatusPesertaByKelas } from "./peserta/recompute-status";
+import { recomputeStatusPesertaByKelas } from "@/server/lib/peserta-recompute-status";
 
 const bulkUnassignSchema = z.object({
   assignmentIds: z.array(z.string().min(1)).min(1, "Pilih minimal satu assignment").max(200),

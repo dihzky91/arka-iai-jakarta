@@ -16,7 +16,7 @@ import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import { nanoid } from "nanoid";
 import { requirePermission } from "@/server/actions/auth";
 import { parseIsoDateInJakarta } from "@/lib/utils";
-import { recomputeStatusPesertaByKelas } from "./peserta/recompute-status";
+import { recomputeStatusPesertaByKelas } from "@/server/lib/peserta-recompute-status";
 
 export interface CancelSessionInput {
   sessionId: string;

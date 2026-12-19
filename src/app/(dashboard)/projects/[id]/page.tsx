@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AccessDenied } from "@/components/layout/AccessDenied";
 import { ProjectDetail } from "@/components/projects/ProjectDetail";
+import { isProjectAdmin } from "@/server/lib/project-visibility";
 import { isForbiddenError } from "@/lib/forbidden-error";
 import { getCurrentUserAccess, requireSession } from "@/server/actions/auth";
 import {
@@ -61,7 +62,7 @@ export default async function Page({
   }
   const [project, session, access] = loaded;
   // CP-09C: server action duplicateProject mensyaratkan projects:create; sembunyikan menu jika tak berhak.
-  const canDuplicate = Boolean(access?.isSuperAdmin || access?.capabilities.includes("projects:create"));
+  const canDuplicate = Boolean((access && isProjectAdmin(access)) || access?.capabilities.includes("projects:create"));
   if (!project) notFound();
 
   const initialLoadedTabs: string[] = ["overview", "members", "activity"];

@@ -28,7 +28,7 @@ import {
   users,
 } from "@/server/db/schema";
 import { getEffectivePengawasInfoMap } from "@/server/lib/pengawas-name";
-import { eq, and, gte, lte, desc, asc, or, inArray, ne, isNotNull, isNull } from "drizzle-orm";
+import { eq, and, gte, lte, desc, asc, or, inArray, ne, notInArray, isNotNull, isNull } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { addDaysToIsoDate, parseIsoDateTimeInJakarta } from "@/lib/utils";
 import { requireSession, requirePermission, getCurrentUserAccess } from "./auth";
@@ -69,7 +69,10 @@ export async function getCalendarEvents(options?: {
   }
   // Baris sinkronisasi project (lama) tidak boleh keluar lewat jalur ini.
   conditions.push(
-    or(isNull(calendarEvents.entitasType), ne(calendarEvents.entitasType, "project")) as ReturnType<typeof eq>,
+    or(
+      isNull(calendarEvents.entitasType),
+      notInArray(calendarEvents.entitasType, ["project", "project_milestone"]),
+    ) as ReturnType<typeof eq>,
   );
 
   if (options?.startDate) {
@@ -114,7 +117,7 @@ export async function getCalendarEventsByMonth(
   });
 }
 
-export async function updateCalendarEvent(
+async function updateCalendarEvent(
   eventId: string,
   input: Partial<CalendarEventInput>,
   userId: string
@@ -136,7 +139,14 @@ export async function updateCalendarEvent(
   const result = await db
     .update(calendarEvents)
     .set(updateData)
-    .where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.userId, userId)))
+    .where(
+      and(
+        eq(calendarEvents.id, eventId),
+        eq(calendarEvents.userId, userId),
+        // G-02: hanya agenda manual; baris sinkronisasi (disposisi, ujian, dst.) tidak boleh diubah lewat jalur ini.
+        isNull(calendarEvents.entitasType),
+      ),
+    )
     .returning();
 
   if (!result[0]) {
@@ -147,12 +157,18 @@ export async function updateCalendarEvent(
   return result[0];
 }
 
-export async function deleteCalendarEvent(eventId: string, userId: string): Promise<void> {
+async function deleteCalendarEvent(eventId: string, userId: string): Promise<void> {
   const session = await requireSession();
   if (userId !== session.user.id) throw new Error("Forbidden");
   await db
     .delete(calendarEvents)
-    .where(and(eq(calendarEvents.id, eventId), eq(calendarEvents.userId, userId)));
+    .where(
+      and(
+        eq(calendarEvents.id, eventId),
+        eq(calendarEvents.userId, userId),
+        isNull(calendarEvents.entitasType),
+      ),
+    );
   updateTag(DASHBOARD_TAGS.agenda);
 
 }
@@ -540,7 +556,10 @@ export async function getCalendarMonthFeed(
           ),
           // Baris sinkronisasi project lama (public) tidak boleh bocor ke non-anggota;
           // project dibaca dari sumber 9/10 dengan otorisasi keanggotaan.
-          or(isNull(calendarEvents.entitasType), ne(calendarEvents.entitasType, "project")),
+          or(
+            isNull(calendarEvents.entitasType),
+            notInArray(calendarEvents.entitasType, ["project", "project_milestone"]),
+          ),
           gte(calendarEvents.startDate, startTs),
           lte(calendarEvents.startDate, endTs),
         ),
@@ -1118,10 +1137,20 @@ export interface ManualCalendarEventInput {
   isPublic: boolean;
 }
 
+const MANUAL_CATEGORIES: readonly string[] = ["rapat", "reminder", "other"];
+
+/** Tipe TypeScript tidak melindungi saat runtime; enum DB menerima kategori sistem. */
+function assertManualCategory(category: unknown): void {
+  if (typeof category !== "string" || !MANUAL_CATEGORIES.includes(category)) {
+    throw new Error("Kategori agenda tidak valid");
+  }
+}
+
 export async function createManualCalendarEvent(
   input: ManualCalendarEventInput,
 ): Promise<CalendarFeedItem> {
   const session = await requireSession();
+  assertManualCategory(input.category);
   const userId = session.user.id;
 
   const title = input.title.trim();
@@ -1182,6 +1211,7 @@ export async function updateManualCalendarEvent(
   input: ManualCalendarEventInput,
 ): Promise<CalendarFeedItem> {
   const session = await requireSession();
+  assertManualCategory(input.category);
   const userId = session.user.id;
 
   const title = input.title.trim();

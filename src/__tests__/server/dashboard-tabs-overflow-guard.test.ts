@@ -11,8 +11,11 @@ describe("DashboardTabs: tab pertama tidak boleh terpotong", () => {
     const src = readFileSync("src/components/dashboard/DashboardTabs.tsx", "utf8");
     const m = src.match(/<TabsList\s+className="([^"]+)"/);
     expect(m).not.toBeNull();
-    const base =
-      "group/tabs-list inline-flex max-w-full w-fit items-center justify-start overflow-x-auto overflow-y-hidden sm:justify-center max-lg:justify-start";
+    // Kelas dasar dibaca dari komponen sebenarnya, bukan string yang di-hard-code.
+    const tabsSrc = readFileSync("src/components/ui/tabs.tsx", "utf8");
+    const bm = tabsSrc.match(/tabsListVariants\s*=\s*cva\(\s*"([^"]+)"/);
+    expect(bm).not.toBeNull();
+    const base = bm![1];
     const merged = cn(base, m![1]);
     expect(merged).not.toContain("sm:justify-center");
     expect(merged).toContain("sm:justify-start");

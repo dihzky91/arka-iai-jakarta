@@ -34,7 +34,7 @@ export type JawabanTftRow = {
 
 // ─── QUERIES ─────────────────────────────────────────────────────────────────
 
-export async function listPertanyaan(periodeId: string): Promise<PertanyaanTftRow[]> {
+async function queryPertanyaan(periodeId: string): Promise<PertanyaanTftRow[]> {
   const rows = await db
     .select({
       id: pertanyaanTft.id,
@@ -54,9 +54,14 @@ export async function listPertanyaan(periodeId: string): Promise<PertanyaanTftRo
   return rows as PertanyaanTftRow[];
 }
 
+export async function listPertanyaan(periodeId: string): Promise<PertanyaanTftRow[]> {
+  await requireSession();
+  return queryPertanyaan(periodeId);
+}
+
 export async function listPertanyaanPublic(periodeId: string): Promise<PertanyaanTftRow[]> {
-  // Same query but no auth required (used on public form)
-  return listPertanyaan(periodeId);
+  // Sengaja publik (formulir pendaftaran); hanya membaca pertanyaan.
+  return queryPertanyaan(periodeId);
 }
 
 export async function getJawabanByPendaftar(pendaftarId: string): Promise<JawabanTftRow[]> {
@@ -177,23 +182,4 @@ export async function deletePertanyaan(id: string) {
 
   revalidatePath(`/jadwal-otomatis/tft/${existing[0].periodeId}`);
   return { ok: true as const };
-}
-
-// ─── SAVE JAWABAN (called during form submission) ────────────────────────────
-
-export async function saveJawaban(
-  pendaftarId: string,
-  jawaban: { pertanyaanId: string; nilai?: string; nilaiArray?: string[]; fileStorageKey?: string; fileOriginalName?: string }[],
-) {
-  for (const j of jawaban) {
-    await db.insert(jawabanTft).values({
-      id: nanoid(),
-      pendaftarId,
-      pertanyaanId: j.pertanyaanId,
-      nilai: j.nilai || null,
-      nilaiArray: j.nilaiArray ?? [],
-      fileStorageKey: j.fileStorageKey || null,
-      fileOriginalName: j.fileOriginalName || null,
-    });
-  }
 }

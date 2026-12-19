@@ -642,19 +642,7 @@ export async function getBulkInviteOptions(): Promise<BulkInviteOptionsResult> {
   const session = await requireSession();
   const access = await getGlobalAccess(session.user.id);
 
-  const [activeUsers, manageableProjectRows] = await Promise.all([
-    db
-      .select({
-        id: users.id,
-        namaLengkap: users.namaLengkap,
-        email: users.email,
-        avatarUrl: users.avatarUrl,
-        divisiNama: divisi.nama,
-      })
-      .from(users)
-      .leftJoin(divisi, eq(users.divisiId, divisi.id))
-      .where(eq(users.isActive, true))
-      .orderBy(asc(users.namaLengkap), asc(users.email)),
+  const [manageableProjectRows] = await Promise.all([
     access.isAdmin
       ? db
           .select({
@@ -696,6 +684,19 @@ export async function getBulkInviteOptions(): Promise<BulkInviteOptionsResult> {
   if (!access.isAdmin && manageableProjectRows.length === 0) {
     return { users: [], projects: [], canAssignOwnerAny: false };
   }
+
+  const activeUsers = await db
+    .select({
+      id: users.id,
+      namaLengkap: users.namaLengkap,
+      email: users.email,
+      avatarUrl: users.avatarUrl,
+      divisiNama: divisi.nama,
+    })
+    .from(users)
+    .leftJoin(divisi, eq(users.divisiId, divisi.id))
+    .where(eq(users.isActive, true))
+    .orderBy(asc(users.namaLengkap), asc(users.email));
 
   const projectIds = manageableProjectRows.map((row) => row.id);
   const membershipRows = projectIds.length
@@ -975,6 +976,12 @@ export async function removeProjectMember(projectId: string, userId: string) {
     await db
       .delete(projectMembers)
       .where(and(eq(projectMembers.projectId, parsedId), eq(projectMembers.userId, userId)));
+
+    // G-03: lepaskan tugas yang masih ditugaskan ke anggota yang dikeluarkan.
+    await db
+      .update(projectTasks)
+      .set({ assigneeId: null, updatedAt: new Date() })
+      .where(and(eq(projectTasks.projectId, parsedId), eq(projectTasks.assigneeId, userId)));
 
     updateTag(DASHBOARD_TAGS.projects);
     await logProjectActivity(parsedId, session.user.id, "member_removed", "Anggota project dihapus.");

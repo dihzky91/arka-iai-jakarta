@@ -373,6 +373,7 @@ export async function closePeriode(id: number) {
 // ─── HELPER: Get total bobot for a template ───────────────────────────────────
 
 export async function getTemplateTotalBobot(templateId: number): Promise<number> {
+  await requirePermission("penilaianKinerja", "manage");
   const [result] = await db
     .select({
       total: sql<string>`COALESCE(SUM(bobot::numeric), 0)`,

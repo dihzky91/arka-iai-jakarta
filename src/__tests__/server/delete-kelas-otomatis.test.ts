@@ -30,7 +30,7 @@ vi.mock("@/lib/validators/jadwalOtomatis.schema", () => ({}));
 vi.mock("@/lib/utils", () => ({ addDaysToIsoDate: vi.fn() }));
 vi.mock("@/lib/jadwal-otomatis/scheduleSimulator", () => ({ expandIsoDateRange: vi.fn() }));
 vi.mock("@/server/actions/jadwal-otomatis/honorarium-utils", () => ({ toNumber: vi.fn() }));
-vi.mock("@/server/actions/jadwal-otomatis/generate", () => ({ generateSchedule: vi.fn() }));
+vi.mock("@/server/lib/jadwal-generate", () => ({ generateSchedule: vi.fn() }));
 
 import { deleteKelasOtomatis } from "@/server/actions/jadwal-otomatis/kelasOtomatis";
 

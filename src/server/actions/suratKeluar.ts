@@ -1666,6 +1666,7 @@ export async function catatSuratManual(data: unknown) {
 // ─── GET NEXT COUNTER (Preview) ─────────────────────────────────────────────
 
 export async function getNextCounter(tanggalSurat: string) {
+  await requireSession();
   const tanggal = parseIsoDateInJakarta(tanggalSurat);
   const bulan = tanggal.getMonth() + 1;
   const tahun = tanggal.getFullYear();
@@ -1691,6 +1692,7 @@ export async function getNextCounter(tanggalSurat: string) {
 // ─── GET SARAN KODE (Autocomplete) ──────────────────────────────────────────
 
 export async function getSaranKodeSurat() {
+  await requireSession();
   const { getSaranKodeSurat: getSaran } = await import("@/lib/nomor-surat-helpers");
   return getSaran();
 }
