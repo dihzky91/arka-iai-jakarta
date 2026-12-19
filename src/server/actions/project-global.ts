@@ -11,8 +11,6 @@ import {
   users,
 } from "@/server/db/schema";
 import { requireCapability } from "@/server/actions/auth";
-import { getGlobalAccess } from "@/server/actions/_project-shared";
-import { projectVisibilityCondition } from "@/server/lib/project-visibility";
 
 // ─── Global Timesheets (lintas project) ───────────────────────────────────────
 
@@ -30,7 +28,6 @@ export type GlobalTimesheetRow = {
 
 export async function listGlobalTimesheets(): Promise<GlobalTimesheetRow[]> {
   const session = await requireCapability("projects:view");
-  const access = await getGlobalAccess(session.user.id);
 
   return db
     .select({
@@ -50,7 +47,6 @@ export async function listGlobalTimesheets(): Promise<GlobalTimesheetRow[]> {
     .where(
       and(
         sql`${projectTimesheets.endTime} IS NOT NULL`,
-        projectVisibilityCondition(session.user.id, access.isAdmin),
       ),
     )
     .orderBy(desc(projectTimesheets.startTime))
@@ -66,7 +62,6 @@ export type GlobalTimesheetSummary = {
 
 export async function getGlobalTimesheetSummary(): Promise<GlobalTimesheetSummary> {
   const session = await requireCapability("projects:view");
-  const access = await getGlobalAccess(session.user.id);
 
   const rows = await db
     .select({
@@ -82,7 +77,6 @@ export async function getGlobalTimesheetSummary(): Promise<GlobalTimesheetSummar
     .where(
       and(
         sql`${projectTimesheets.endTime} IS NOT NULL`,
-        projectVisibilityCondition(session.user.id, access.isAdmin),
       ),
     );
 
@@ -133,7 +127,6 @@ export type ProjectReportRow = {
 
 export async function getProjectsReport(): Promise<ProjectReportRow[]> {
   const session = await requireCapability("projects:view");
-  const access = await getGlobalAccess(session.user.id);
 
   // Satu statement (sebelumnya 1 + 3 query per project / N+1). Hanya project yang
   // boleh dilihat pengguna (anggota atau admin RBAC), termasuk angka anggaran/biaya.
@@ -153,7 +146,6 @@ export async function getProjectsReport(): Promise<ProjectReportRow[]> {
     .where(
       and(
         eq(projects.isTemplate, false),
-        projectVisibilityCondition(session.user.id, access.isAdmin),
       ),
     )
     .orderBy(desc(projects.updatedAt));
@@ -187,8 +179,6 @@ export type GlobalTaskRow = {
 
 export async function listMyTasks(): Promise<GlobalTaskRow[]> {
   const session = await requireCapability("projects:view");
-  // G-03: tugas pada project yang aksesnya sudah dicabut tidak boleh tampil.
-  const access = await getGlobalAccess(session.user.id);
 
   return db
     .select({
@@ -208,7 +198,6 @@ export async function listMyTasks(): Promise<GlobalTaskRow[]> {
     .where(
       and(
         eq(projectTasks.assigneeId, session.user.id),
-        projectVisibilityCondition(session.user.id, access.isAdmin),
       ),
     )
     .orderBy(desc(projectTasks.createdAt))

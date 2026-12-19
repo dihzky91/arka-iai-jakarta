@@ -13,7 +13,7 @@ import {
   users,
 } from "@/server/db/schema";
 import { getCurrentUserAccess, requireSession } from "@/server/actions/auth";
-import { isProjectAdmin, projectVisibilityCondition } from "@/server/lib/project-visibility";
+import { isProjectAdmin } from "@/server/lib/project-visibility";
 import {
   buildNotificationEventKey,
   emitNotification,
@@ -535,7 +535,7 @@ export async function searchChatReferences(
         ? db
             .select({ id: projects.id, title: projects.title })
             .from(projects)
-            .where(and(ilike(projects.title, pattern), projectVisibilityCondition(session.user.id, isAdmin)))
+            .where(ilike(projects.title, pattern))
             .limit(3)
         : Promise.resolve([] as { id: string; title: string }[]),
       // Jadwal kelas bersifat publik di Kalender; perilaku lama dipertahankan.

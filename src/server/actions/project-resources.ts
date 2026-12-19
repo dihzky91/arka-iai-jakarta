@@ -15,6 +15,7 @@ import {
   uuidSchema,
   logProjectActivity,
   requireProjectMember,
+  requireProjectViewer,
   requireProjectWriter,
   canWrite,
   normalizeError,
@@ -81,7 +82,7 @@ const timesheetDescriptionSchema = z.object({
 
 export async function listProjectSpeakers(projectId: string): Promise<ProjectSpeakerRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
   return db
     .select()
     .from(projectSpeakers)
@@ -175,7 +176,7 @@ export async function deleteProjectSpeaker(speakerId: string) {
 
 export async function listProjectBudgetItems(projectId: string): Promise<ProjectBudgetItemRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
   return db
     .select({
       id: projectBudgetItems.id,
@@ -272,7 +273,7 @@ export async function deleteProjectBudgetItem(itemId: string) {
 
 export async function listProjectExpenses(projectId: string): Promise<ProjectExpenseRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
   return db
     .select({
       id: projectExpenses.id,
@@ -375,7 +376,7 @@ export async function deleteProjectExpense(expenseId: string) {
 
 export async function getProjectFinancialSummary(projectId: string): Promise<ProjectFinancialSummary> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
   const [budgetRows, expenseRows] = await Promise.all([
     db
       .select({ kategori: projectBudgetItems.kategori, amount: sql<string>`sum(${projectBudgetItems.jumlahRencana})` })
@@ -410,7 +411,7 @@ export async function getProjectFinancialSummary(projectId: string): Promise<Pro
 
 export async function listProjectTimesheets(projectId: string): Promise<ProjectTimesheetRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
   return db
     .select({
       id: projectTimesheets.id,
@@ -432,7 +433,7 @@ export async function listProjectTimesheets(projectId: string): Promise<ProjectT
 
 export async function getProjectTimesheetSummary(projectId: string): Promise<ProjectTimesheetSummary> {
   const parsedId = uuidSchema.parse(projectId);
-  const { session } = await requireProjectMember(parsedId);
+  const { session } = await requireProjectViewer(parsedId);
   const rows = await db
     .select({
       id: projectTimesheets.id,

@@ -30,6 +30,7 @@ import {
   buildNotificationEventKey,
   notifyProjectUser,
   requireProjectMember,
+  requireProjectViewer,
   requireProjectRole,
   getProjectRole,
   getGlobalAccess,
@@ -100,7 +101,7 @@ export type ProjectCapacityStatus = {
 
 export async function listProjectTasks(projectId: string): Promise<ProjectTaskRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const rows = await db
     .select({
@@ -482,7 +483,7 @@ export async function deleteProjectTask(id: string) {
 
 export async function listProjectMilestones(projectId: string): Promise<ProjectMilestoneRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   return db
     .select({
@@ -690,7 +691,7 @@ async function recalculateProjectProgress(projectId: string) {
 
 export async function getBrevetSummaryByProject(projectId: string): Promise<BrevetSummary | null> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const [project] = await db
     .select({ kelasUjianId: projects.kelasUjianId })
@@ -941,7 +942,7 @@ export async function syncBrevetTasks(projectId: string) {
 
 export async function getProjectParticipantCounts(projectId: string): Promise<ProjectParticipantCounts> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const [project] = await db
     .select({ eventId: projects.eventId })
@@ -961,7 +962,7 @@ export async function getProjectParticipantCounts(projectId: string): Promise<Pr
 
 export async function getProjectCapacityStatus(projectId: string): Promise<ProjectCapacityStatus> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const [project] = await db
     .select({

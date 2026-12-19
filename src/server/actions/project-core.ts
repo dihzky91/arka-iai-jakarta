@@ -38,6 +38,7 @@ import {
   buildNotificationEventKey,
   notifyProjectUser,
   requireProjectMember,
+  requireProjectViewer,
   requireProjectRole,
   getProjectRole,
   getGlobalAccess,
@@ -81,7 +82,7 @@ export type ProjectDetailRow = ProjectListRow & {
   kelasUjianId: string | null;
   isTemplate: boolean;
   templateSourceId: string | null;
-  currentUserProjectRole: ProjectMemberRole | "admin";
+  currentUserProjectRole: ProjectMemberRole | "admin" | "viewer";
 };
 
 export type ProjectMemberRow = {
@@ -166,15 +167,7 @@ export async function listProjects(
       )`,
     );
   }
-  if (!access.isAdmin) {
-    baseConditions.push(
-      sql`exists (
-        select 1 from project_members pm
-        where pm.project_id = ${projects.id}
-          and pm.user_id = ${session.user.id}
-      )`,
-    );
-  }
+  // Kebijakan PO: pemegang projects:view (dijamin requireCapability di atas) melihat semua project, hanya baca.
 
   const conditions: SQL[] = [...baseConditions];
   if (filters.status && filters.status !== "all") {
@@ -310,7 +303,7 @@ export async function listProjects(
 
 export async function getProjectById(id: string): Promise<ProjectDetailRow | null> {
   const projectId = uuidSchema.parse(id);
-  const { session, role } = await requireProjectMember(projectId);
+  const { session, role } = await requireProjectViewer(projectId);
 
   const [row] = await db
     .select({
@@ -580,7 +573,7 @@ export async function updateProjectStatus(id: string, status: ProjectStatus) {
 
 export async function getProjectMembers(projectId: string): Promise<ProjectMemberRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const rows = await db
     .select({

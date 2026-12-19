@@ -10,7 +10,7 @@ import {
   pplKuesionerLink,
 } from "@/server/db/schema";
 import { requirePermission } from "@/server/actions/auth";
-import { requireProjectMember } from "@/server/actions/_project-shared";
+import { requireProjectViewer } from "@/server/actions/_project-shared";
 import { computeConversionRate } from "@/lib/ppl-conversion-rate";
 
 // ─── TYPES ───────────────────────────────────────────────────────────────────
@@ -40,7 +40,7 @@ export async function getPplSummaryByProject(
 ): Promise<PplProjectSummary | null> {
   // Server action publik: wajib anggota project (atau admin) + izin modul PPL.
   await requirePermission("pplEvaluasi", "view");
-  await requireProjectMember(projectId);
+  await requireProjectViewer(projectId);
 
   const [project] = await db
     .select({ pplKegiatanId: projects.pplKegiatanId })
@@ -115,7 +115,7 @@ export async function getProjectByKegiatanId(
   if (!project) return null;
   // G-06: judul project hanya untuk anggota/admin project.
   try {
-    await requireProjectMember(project.id);
+    await requireProjectViewer(project.id);
   } catch {
     return null;
   }

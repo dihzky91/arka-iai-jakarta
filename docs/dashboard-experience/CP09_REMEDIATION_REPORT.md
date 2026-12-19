@@ -79,3 +79,16 @@ Tes baru: `cp09-project-isolation-pg.test.ts`, `cp09-honorarium-nominal-pg.test.
 ## 9. Rencana rollback
 
 Tanpa migrasi atau perubahan data: `git revert 4615b55` (dan commit dokumentasi) pada branch fitur, push, lalu redeploy preview. Production belum tersentuh sehingga tidak ada yang dikembalikan di sana.
+
+
+---
+
+## Perubahan kebijakan D-1 (keputusan PO, setelah review Gemini)
+
+PO (13 pengguna, tidak ada project yang perlu dirahasiakan) memutuskan: **siapa pun yang memegang `projects:view` boleh MEMBACA semua project, hanya baca.** Ini menggantikan D-1 awal ("hanya anggota dan admin").
+
+- Baca terbuka untuk pemegang `projects:view`: daftar project, detail, anggota, tugas, milestone, anggaran/pengeluaran, timesheet, berkas, komentar, aktivitas, integrasi (honorarium/invoice/sertifikat), laporan/timesheet global, daftar tugas saya, pencarian chat, kalender, ringkasan project di modul PPL, dan unduh berkas project.
+- Tulis tetap berbasis peran project (owner/manager/member) atau admin. Non-anggota pemegang `projects:view` menerima peran "viewer" dan ditolak pada semua aksi tulis (`requireProjectMember`/`requireProjectRole`).
+- Tidak berubah: agenda pribadi hanya untuk pemiliknya; agenda dashboard tetap per anggota; update/hapus agenda hanya untuk agenda manual; auth pada server action; pembatasan kolom QR publik; pelepasan penugasan saat anggota dikeluarkan.
+- Implementasi: `requireProjectViewer` (`_project-shared.ts`) dipakai hanya pada fungsi `list*`/`get*` (dijaga `cp09-project-viewer-guard.test.ts`); `projectVisibilityCondition` dihapus. UI: aksi tulis tetap tampil bagi viewer tetapi ditolak server (belum disembunyikan; perapihan UI opsional).
+- Bukti lokal: tsc, ESLint, Vitest dan PG lokal (33/33, termasuk viewer membaca detail dan ditolak menulis). **Tidak diuji di Preview/staging** (keputusan PO terkait kuota Vercel).

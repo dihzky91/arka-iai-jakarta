@@ -40,7 +40,7 @@ import {
   syncAdminJagaEvent,
   syncJadwalAdminJagaEvent,
 } from "@/server/lib/calendar-sync";
-import { isProjectAdmin, projectVisibilityCondition } from "@/server/lib/project-visibility";
+import { isProjectAdmin } from "@/server/lib/project-visibility";
 
 
 export async function getCalendarEvents(options?: {
@@ -510,9 +510,8 @@ export async function getCalendarMonthFeed(
       access?.capabilities.includes("cuti:approve"),
   );
 
-  // Visibilitas project: butuh projects:view; non-admin hanya project yang ia ikuti.
-  const projectsAdmin = isProjectAdmin(access);
-  const canViewProjects = projectsAdmin || Boolean(access?.capabilities.includes("projects:view"));
+  // Kebijakan PO: pemegang projects:view (atau admin) melihat semua project/milestone di kalender, hanya baca.
+  const canViewProjects = isProjectAdmin(access) || Boolean(access?.capabilities.includes("projects:view"));
 
   const monthKey = `${year}-${String(month).padStart(2, "0")}`;
   const { startIso, endIso } = computeMonthGridIsoRange(year, month);
@@ -762,7 +761,6 @@ export async function getCalendarMonthFeed(
           isNotNull(projects.startDate),
           lte(projects.startDate, endIso),
           or(gte(projects.endDate, startIso), gte(projects.startDate, startIso)),
-          projectVisibilityCondition(userId, projectsAdmin),
         ),
       )
       .orderBy(asc(projects.startDate))
@@ -786,7 +784,6 @@ export async function getCalendarMonthFeed(
           isNotNull(projectMilestones.targetDate),
           gte(projectMilestones.targetDate, startIso),
           lte(projectMilestones.targetDate, endIso),
-          projectVisibilityCondition(userId, projectsAdmin),
         ),
       )
       .orderBy(asc(projectMilestones.targetDate))

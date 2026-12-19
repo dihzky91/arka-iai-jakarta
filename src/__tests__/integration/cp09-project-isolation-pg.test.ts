@@ -100,24 +100,25 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
     return { text: JSON.stringify(feed), statements: h.n.v };
   }
 
-  it("anggota/owner hanya melihat project dan milestone miliknya di kalender", async () => {
+  it("kebijakan PO: pemegang projects:view melihat semua project dan milestone di kalender (baca saja)", async () => {
     as("cp09-a");
     const { text } = await feedText();
     expect(text).toContain("CP09 PROJ-ALPHA");
     expect(text).toContain("CP09 PROJ-BETA");
-    expect(text).toContain("MS CP09 PROJ-ALPHA");
-    expect(text).not.toContain("RAHASIA"); // judul, milestone, lokasi, baris sinkronisasi lama
+    expect(text).toContain("CP09 PROJ-RAHASIA"); // bukan anggota, tetapi pemegang projects:view
+    expect(text).toContain("MS CP09 PROJ-RAHASIA");
+    expect(text).not.toContain("cp09-ev-legacy"); // baris sinkronisasi lama tetap tersaring
     expect(text).toContain("CP09 AGENDA-PUBLIK");
     expect(text).toContain("CP09 AGENDA-PRIBADI-A");
     expect(text).not.toContain("CP09 AGENDA-PRIBADI-B");
   });
 
-  it("pemilik project lain hanya melihat project-nya sendiri; agenda pribadi tidak tertukar", async () => {
+  it("agenda pribadi tidak tertukar antar pengguna meski project terbuka untuk dibaca", async () => {
     as("cp09-b");
     const { text } = await feedText();
     expect(text).toContain("CP09 PROJ-RAHASIA");
-    expect(text).not.toContain("CP09 PROJ-ALPHA");
-    expect(text).not.toContain("CP09 PROJ-BETA");
+    expect(text).toContain("CP09 PROJ-ALPHA");
+    expect(text).toContain("CP09 PROJ-BETA");
     expect(text).toContain("CP09 AGENDA-PRIBADI-B");
     expect(text).not.toContain("CP09 AGENDA-PRIBADI-A");
   });
@@ -201,7 +202,7 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
     expect((await getCalendarEvents()).map((e) => e.title)).not.toContain("CP09 LEGACY-MS-RAHASIA");
   });
 
-  it("G-03: tugas pada project yang bukan lagi/tidak pernah diikuti pengguna tidak tampil di daftar tugas saya", async () => {
+  it("daftar tugas saya memuat tugas yang ditugaskan kepada pengguna, juga pada project yang hanya dibaca", async () => {
     await pool.query("delete from project_tasks where project_id = any($1)", [[P1, P3]]);
     await pool.query(
       "insert into project_tasks (project_id, title, status, assignee_id, created_by) values ($1,'CP09 TUGAS-P1','todo','cp09-noview','cp09-b'),($2,'CP09 TUGAS-P3-BEKAS','todo','cp09-noview','cp09-b')",
@@ -211,7 +212,7 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
     const { listMyTasks } = await import("@/server/actions/project-global");
     const titles = (await listMyTasks()).map((t) => t.title);
     expect(titles).toContain("CP09 TUGAS-P1");
-    expect(titles).not.toContain("CP09 TUGAS-P3-BEKAS");
+    expect(titles).toContain("CP09 TUGAS-P3-BEKAS");
   });
 
   it("G-03: mengeluarkan anggota melepas penugasan tugasnya, sehingga tidak lagi tampil", async () => {
@@ -227,7 +228,7 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
     await pool.query("insert into project_members (project_id, user_id, role, added_by) values ($1,'cp09-noview','member','cp09-b') on conflict do nothing", [P1]);
   });
 
-  it("G-06: ringkasan project dari modul PPL hanya untuk anggota/admin; non-anggota mendapat null", async () => {
+  it("ringkasan project dari modul PPL: pemegang projects:view membaca; tanpa projects:view dan bukan anggota mendapat null", async () => {
     await pool.query("update projects set ppl_kegiatan_id = null where id = any($1)", [[P1, P3]]);
     await pool.query("delete from ppl_kegiatan where nama_kegiatan='CP09 KEGIATAN'");
     const { rows: kg } = await pool.query(
@@ -238,6 +239,8 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
     try {
       const { getEmbeddedProjectData } = await import("@/server/actions/ppl-evaluasi/project-embedded");
       as("cp09-a");
+      expect((await getEmbeddedProjectData(kg[0].id))?.title).toBe("CP09 PROJ-RAHASIA");
+      as("cp09-noview", { capabilities: ["calendar:view", "pplEvaluasi:view"] });
       expect(await getEmbeddedProjectData(kg[0].id)).toBeNull();
       as("cp09-b");
       expect((await getEmbeddedProjectData(kg[0].id))?.title).toBe("CP09 PROJ-RAHASIA");
@@ -247,29 +250,29 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
     }
   });
 
-  it("timesheet global dan laporan project hanya memuat project yang boleh dilihat; laporan = 2 statement (data + akses)", async () => {
+  it("timesheet global dan laporan project memuat semua project bagi pemegang projects:view; laporan <= 2 statement", async () => {
     as("cp09-a");
     const { listGlobalTimesheets, getGlobalTimesheetSummary, getProjectsReport } = await import("@/server/actions/project-global");
     const ts = await listGlobalTimesheets();
-    expect(ts.map((r) => r.projectTitle).sort()).toEqual(["CP09 PROJ-ALPHA", "CP09 PROJ-BETA"]);
+    expect(ts.map((r) => r.projectTitle).sort()).toEqual(["CP09 PROJ-ALPHA", "CP09 PROJ-BETA", "CP09 PROJ-RAHASIA"]);
     const sum = await getGlobalTimesheetSummary();
-    expect(sum.byProject.map((r) => r.projectTitle)).not.toContain("CP09 PROJ-RAHASIA");
+    expect(sum.byProject.map((r) => r.projectTitle)).toContain("CP09 PROJ-RAHASIA");
     h.n.v = 0;
     const report = await getProjectsReport();
     const reportStatements = h.n.v;
-    expect(report.map((r) => r.title).filter((t) => t.startsWith("CP09")).sort()).toEqual(["CP09 PROJ-ALPHA", "CP09 PROJ-BETA"]);
+    expect(report.map((r) => r.title).filter((t) => t.startsWith("CP09")).sort()).toEqual(["CP09 PROJ-ALPHA", "CP09 PROJ-BETA", "CP09 PROJ-RAHASIA"]);
     expect(reportStatements).toBeLessThanOrEqual(2); // sebelumnya 1 + 3 per project (N+1)
     as("cp09-admin", { isSuperAdmin: true, capabilities: [], role: "admin" });
     const all = await getProjectsReport();
     expect(all.filter((r) => r.title.startsWith("CP09")).length).toBe(3);
   });
 
-  it("pencarian referensi chat tidak membocorkan project non-anggota", async () => {
+  it("pencarian referensi chat memuat semua project bagi pemegang projects:view, tidak bagi yang tanpa hak lihat", async () => {
     as("cp09-a");
     const { searchChatReferences } = await import("@/server/actions/internal-chat");
     const found = await searchChatReferences("CP09 PROJ");
     const titles = found.filter((r) => r.category === "Project").map((r) => r.title).sort();
-    expect(titles).toEqual(["CP09 PROJ-ALPHA", "CP09 PROJ-BETA"]);
+    expect(titles).toEqual(["CP09 PROJ-ALPHA", "CP09 PROJ-BETA", "CP09 PROJ-RAHASIA"]);
     as("cp09-noview", { capabilities: ["calendar:view"] });
     expect((await searchChatReferences("CP09 PROJ")).filter((r) => r.category === "Project")).toEqual([]);
   });
@@ -345,5 +348,29 @@ run("CP-09A — isolasi project & agenda pada SQL nyata", () => {
       await pool.query("delete from surat_masuk where perihal like 'CP09 SM-%'");
       await pool.query("delete from surat_keluar where perihal like 'CP09 SK-%'");
     }
+  });
+
+  it("kebijakan PO: non-anggota pemegang projects:view membaca detail project tetapi DITOLAK menulis", async () => {
+    as("cp09-a"); // bukan anggota P3
+    const core = await import("@/server/actions/project-core");
+    const detail = await core.getProjectById(P3);
+    expect(detail?.title).toBe("CP09 PROJ-RAHASIA");
+    expect(detail?.currentUserProjectRole).toBe("viewer");
+    expect((await core.getProjectMembers(P3)).length).toBeGreaterThan(0);
+    const list = await core.listProjects({});
+    const row = list.rows.find((r) => r.id === P3);
+    expect(row?.currentUserProjectRole).toBeNull();
+    // Tulis: ditolak (anggota/peran diperlukan).
+    const upd = await core.updateProjectStatus(P3, "on_hold").catch((e: Error) => ({ ok: false as const, error: e.message }));
+    expect((upd as { ok: boolean }).ok).toBe(false);
+    const rm = await core.removeProjectMember(P3, "cp09-b");
+    expect(rm.ok).toBe(false);
+    const { rows } = await pool.query("select status from projects where id=$1", [P3]);
+    expect(rows[0].status).not.toBe("on_hold");
+    const { rows: mem } = await pool.query("select 1 from project_members where project_id=$1 and user_id='cp09-b'", [P3]);
+    expect(mem.length).toBe(1);
+    // Tanpa projects:view dan bukan anggota: ditolak membaca.
+    as("cp09-noview", { capabilities: ["calendar:view"] });
+    await expect(core.getProjectById(P3)).rejects.toThrow("Forbidden");
   });
 });

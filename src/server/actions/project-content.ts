@@ -27,6 +27,7 @@ import {
   buildNotificationEventKey,
   notifyProjectUser,
   requireProjectMember,
+  requireProjectViewer,
   getProjectRole,
   getGlobalAccess,
   isAdminSession,
@@ -148,7 +149,7 @@ const noteSchema = z.object({
 
 export async function listComments(projectId: string): Promise<ProjectCommentRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   const rows = await db
     .select({
@@ -351,7 +352,7 @@ export async function deleteComment(commentId: string) {
 
 export async function listProjectFiles(projectId: string): Promise<ProjectFileRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   return db
     .select({
@@ -546,7 +547,7 @@ export async function updateProjectFile(fileId: string, data: unknown) {
 
 export async function listProjectActivity(projectId: string): Promise<ProjectActivityRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   return db
     .select({
@@ -565,7 +566,7 @@ export async function listProjectActivity(projectId: string): Promise<ProjectAct
 
 export async function listProjectNotes(projectId: string): Promise<ProjectNoteRow[]> {
   const parsedId = uuidSchema.parse(projectId);
-  await requireProjectMember(parsedId);
+  await requireProjectViewer(parsedId);
 
   return db
     .select({
