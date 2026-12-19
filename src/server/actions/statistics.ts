@@ -840,11 +840,7 @@ async function getPendingBatchListInternal(
   }));
 }
 
-import { DASHBOARD_TAGS, type DashboardTag } from "@/lib/dashboard-cache-tags";
-
-export async function revalidateDashboardTag(tag: DashboardTag) {
-  updateTag(tag);
-}
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 
 const cachedPersuratanMetrics = unstable_cache(
   (

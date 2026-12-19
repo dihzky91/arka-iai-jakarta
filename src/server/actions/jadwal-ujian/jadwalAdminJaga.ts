@@ -14,7 +14,7 @@ import { requirePermission } from "@/server/actions/auth";
 import {
   syncJadwalAdminJagaEvent,
   removeJadwalAdminJagaEvent,
-} from "@/server/actions/calendar";
+} from "@/server/lib/calendar-sync";
 import {
   buildNotificationEventKey,
   emitPenugasanPengawasInTx,

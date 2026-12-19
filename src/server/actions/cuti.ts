@@ -72,7 +72,7 @@ import {
   revalidateNotificationPaths,
 } from "@/server/lib/notifications";
 import { writeAuditLog } from "@/server/lib/audit";
-import { revalidateDashboardTag } from "@/server/actions/statistics";
+import { revalidateDashboardTag } from "@/server/lib/dashboard-revalidate";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
 import {
   enumerateDates,

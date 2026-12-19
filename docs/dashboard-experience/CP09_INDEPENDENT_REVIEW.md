@@ -42,3 +42,13 @@ Perbaikan F14 pada jalur baca kalender, laporan project, timesheet, pencarian ch
 2. Fixture milestone + baris legacy project di staging (butuh persetujuan PO) untuk bukti isolasi di lingkungan nyata.
 3. Remediasi CP09-R01 (wajib sebelum GO), R02/R03 (disarankan), R04–R07 sesuai keputusan PO.
 4. Review ChatGPT lalu persetujuan PO. Production tetap HOLD.
+
+## Remediasi R01/R02/R03 (disetujui PO, putaran lanjutan)
+
+| ID | Perbaikan | Status |
+|---|---|---|
+| R01 | `createCalendarEvent` dan seluruh `sync*`/`remove*` (disposisi, surat keluar, ujian, pengawas, admin jaga, jadwal admin jaga) dipindahkan dari `actions/calendar.ts` (`"use server"`) ke `src/server/lib/calendar-sync.ts` (`server-only`, bukan server action), sehingga tidak lagi dapat dipanggil klien. Pemanggil internal (`jadwal-ujian/*`, `disposisi.ts`, backfill) memakai modul itu setelah otorisasi modulnya sendiri. Jalur pembuatan agenda dari UI (`createManualCalendarEvent`) tetap memaksa `userId` dari sesi | Selesai |
+| R02 | `syncProjectToCalendar` dan `removeProjectCalendarEvent` dihapus (tanpa pemanggil) | Selesai |
+| R03 | `revalidateDashboardTag` dipindahkan ke `src/server/lib/dashboard-revalidate.ts` (`server-only`); 11 pemanggil server dan mock tes diperbarui | Selesai |
+
+Bukti lokal: tes guard baru `cp09-internal-exports-guard.test.ts` (4 tes); Vitest penuh **903 lulus / 52 dilewati / 0 gagal**; PG lokal **23/23 lulus**; `tsc` 0 error baru; `git diff --check` bersih; `npm run build` sukses; ESLint file berubah bersih (satu error `no-control-regex` pada `attendance-workbook.ts` sudah ada sebelumnya dan tidak disentuh). Tidak ada migrasi dan tidak ada perubahan database. Verifikasi staging tetap menunggu preview (BLOCKED). R04–R07 tidak dikerjakan (menunggu keputusan PO).

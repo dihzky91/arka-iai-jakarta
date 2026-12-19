@@ -37,6 +37,7 @@ vi.mock("@/server/lib/notifications", () => ({
 vi.mock("@/server/lib/notification-preferences", () => ({
   checkNotificationPreference: vi.fn().mockResolvedValue({ inApp: true }),
 }));
+vi.mock("@/server/lib/dashboard-revalidate", () => ({ revalidateDashboardTag: vi.fn() }));
 vi.mock("@/server/actions/statistics", () => ({
   revalidateDashboardTag: vi.fn(),
 }));

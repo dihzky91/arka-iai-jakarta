@@ -11,7 +11,7 @@ import { requirePermission } from "@/server/actions/auth";
 import {
   syncPenugasanPengawasEvent,
   removePenugasanPengawasEvent,
-} from "@/server/actions/calendar";
+} from "@/server/lib/calendar-sync";
 import {
   buildNotificationEventKey,
   emitPenugasanPengawasInTx,
