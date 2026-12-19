@@ -113,7 +113,7 @@ export function DashboardTabs({
       className="space-y-5 sm:space-y-6"
     >
       <TabsList
-        className="no-scrollbar h-auto w-full justify-start gap-1.5 overflow-x-auto overflow-y-hidden rounded-2xl bg-muted/60 p-1.5"
+        className="no-scrollbar h-auto w-full justify-start sm:justify-start gap-1.5 overflow-x-auto overflow-y-hidden rounded-2xl bg-muted/60 p-1.5"
       >
         {visibleTabs.map((tab) => (
           <TabsTrigger
