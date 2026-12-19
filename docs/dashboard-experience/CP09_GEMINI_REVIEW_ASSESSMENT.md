@@ -68,3 +68,9 @@ Guard test baru `cp09-use-server-auth-guard.test.ts` memindai seluruh `src/serve
 ### Belum dikerjakan / belum diuji
 - Tes PG tambahan usulan Gemini: gating `searchChatReferences` untuk `surat_masuk`/`surat_keluar` + admin `role:"admin"` non-Super Admin, serta honorarium multi-bulan (`bulanIni < ytd < paidAllTime`) — **belum** ditulis.
 - Verifikasi Preview untuk perubahan ini — belum (menunggu deployment baru).
+
+### Verifikasi Preview `0de493c` (smoke, 5 akun sintetis, hanya baca)
+
+Preview `dpl_8aM5fMNmR96W3JviiGuacvAD2eUL` (READY). Delapan halaman × lima akun: tidak ada HTTP non-200 maupun layar "Application error". Isolasi kalender tidak berubah dari `eb8e576`: Super Admin melihat milestone privat dan member; staff hanya milestone member; approver, finance dan korespondensi tidak melihat keduanya; baris project lama tidak terlihat siapa pun. Akses Ditolak tetap muncul untuk peran tanpa izin (`/projects` untuk approver/finance/korespondensi, `/keuangan/honorarium` untuk staff/approver/korespondensi).
+
+**Belum diuji di Preview** (hanya lokal): perilaku `removeProjectMember` → tugas lepas, ubah/hapus agenda sinkron, ringkasan PPL non-anggota, serta halaman `/ppl-evaluasi/[id]` dengan project terhubung (fixture staging tidak memuat kegiatan PPL terhubung). Halaman `/ppl-evaluasi` dan `/projects/tugas` memuat tanpa error tetapi isinya pendek; tidak diperiksa lebih jauh.
