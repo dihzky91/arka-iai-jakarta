@@ -82,3 +82,19 @@ Preview dibuat atas permintaan PO lewat Vercel (target preview, bukan production
 **Belum diuji pada Preview (NOT TESTED):** log runtime `POST /absensi` Forbidden (belum diperiksa), UI menu Duplikat dan Undang Massal (QA-I1/I3 hanya terbukti lewat kode/PG lokal), isolasi milestone dan baris kalender lama di staging (staging punya 0 milestone dan 0 baris lama; butuh fixture dari PO), nominal honorarium non-nol di staging, regresi responsif 8 viewport/12 tema, PWA offline/reconnect, agenda 45 multi-hari, perangkat fisik, serta konsumsi Neon/Vercel.
 
 Dengan bukti ini, **QA-F14 dapat diusulkan CLOSED untuk project internal pada fixture yang ada**; penutupan penuh menunggu fixture milestone/legacy atau penerimaan PO atas bukti PG lokal. QA-F09, F15, F16, F17 diusulkan CLOSED. Rekomendasi tetap CONDITIONAL GO, production HOLD.
+
+## Verifikasi Preview `eb8e576` dengan fixture milestone dan baris kalender legacy
+
+Fixture sintetis dijalankan PO pada branch default project `arka-pengembangan` (DB development/staging, bukan production `arka-dev`); keberadaannya saya konfirmasi lewat SELECT: 2 milestone (`CP09 MS Privat` pada project privat `…0003`, `CP09 MS Member` pada project `…0001`) dan 1 baris kalender legacy publik bertipe `project`. Preview baru dibuat dari `eb8e576` (`dpl_GKJgiibJ6xCNBz5vnCWk99BmEHqz`, READY), lima akun sintetis, tampilan Kalender (bulan Desember 2026 dan Agenda).
+
+| Akun | CP09 MS Privat | CP09 MS Member | Legacy project publik | Project privat CP08 |
+|---|---|---|---|---|
+| superadmin | tampil | tampil | tidak tampil | tampil |
+| staff (anggota project …0001) | **tidak tampil** | tampil | tidak tampil | tidak tampil |
+| approver | tidak tampil | tidak tampil | tidak tampil | tidak tampil |
+| finance | tidak tampil | tidak tampil | tidak tampil | tidak tampil |
+| correspondence | tidak tampil | tidak tampil | tidak tampil | tidak tampil |
+
+Kesimpulan: milestone mengikuti hak akses project induk, dan baris kalender legacy bertipe `project` tidak lagi bocor ke siapa pun (termasuk tidak diduplikasi untuk admin, karena project dibaca dari sumber project). **QA-F14 diusulkan CLOSED** pada fixture ini (project internal, milestone, dan baris legacy). Tambahan: tab pertama dashboard ("Ringkasan") berada di tepi kiri daftar pada lebar 768px (`justify-content: flow-start`, tidak terpotong).
+
+Tetap NOT TESTED di Preview: log runtime `POST /absensi`, UI menu Duplikat dan Undang Massal, regresi responsif 8 viewport/12 tema, PWA offline, agenda 45 multi-hari, nominal honorarium non-nol di staging, perangkat fisik, serta konsumsi Neon/Vercel. Fixture tidak dihapus; pembersihan menunggu review independen selesai.
