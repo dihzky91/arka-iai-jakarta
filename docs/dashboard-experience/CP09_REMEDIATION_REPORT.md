@@ -92,3 +92,7 @@ PO (13 pengguna, tidak ada project yang perlu dirahasiakan) memutuskan: **siapa 
 - Tidak berubah: agenda pribadi hanya untuk pemiliknya; agenda dashboard tetap per anggota; update/hapus agenda hanya untuk agenda manual; auth pada server action; pembatasan kolom QR publik; pelepasan penugasan saat anggota dikeluarkan.
 - Implementasi: `requireProjectViewer` (`_project-shared.ts`) dipakai hanya pada fungsi `list*`/`get*` (dijaga `cp09-project-viewer-guard.test.ts`); `projectVisibilityCondition` dihapus. UI: aksi tulis tetap tampil bagi viewer tetapi ditolak server (belum disembunyikan; perapihan UI opsional).
 - Bukti lokal: tsc, ESLint, Vitest dan PG lokal (33/33, termasuk viewer membaca detail dan ditolak menulis). **Tidak diuji di Preview/staging** (keputusan PO terkait kuota Vercel).
+
+### Uji manual lokal akun staff (dilaporkan PO, 2026-12-19)
+
+PO menguji di DB development lokal dengan akun role staff non-admin yang memegang `projects:view` dan bukan anggota project: baca project terbuka, aksi tulis ditolak. Hasil: **lulus** (dilaporkan PO; tidak diverifikasi langsung oleh pelaksana remediasi). Tidak diuji di Preview/staging.
