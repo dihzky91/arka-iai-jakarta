@@ -973,15 +973,17 @@ export async function removeProjectMember(projectId: string, userId: string) {
       }
     }
 
-    await db
-      .delete(projectMembers)
-      .where(and(eq(projectMembers.projectId, parsedId), eq(projectMembers.userId, userId)));
-
-    // G-03: lepaskan tugas yang masih ditugaskan ke anggota yang dikeluarkan.
-    await db
-      .update(projectTasks)
-      .set({ assigneeId: null, updatedAt: new Date() })
-      .where(and(eq(projectTasks.projectId, parsedId), eq(projectTasks.assigneeId, userId)));
+    // G-10: hapus keanggotaan dan lepas penugasan tugas secara atomik.
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(projectMembers)
+        .where(and(eq(projectMembers.projectId, parsedId), eq(projectMembers.userId, userId)));
+      // G-03: lepaskan tugas yang masih ditugaskan ke anggota yang dikeluarkan.
+      await tx
+        .update(projectTasks)
+        .set({ assigneeId: null, updatedAt: new Date() })
+        .where(and(eq(projectTasks.projectId, parsedId), eq(projectTasks.assigneeId, userId)));
+    });
 
     updateTag(DASHBOARD_TAGS.projects);
     await logProjectActivity(parsedId, session.user.id, "member_removed", "Anggota project dihapus.");

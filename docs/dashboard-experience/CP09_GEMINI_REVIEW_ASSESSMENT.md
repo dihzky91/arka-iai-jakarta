@@ -78,3 +78,10 @@ Atas permintaan PO (kuota Fluid Active CPU Vercel mendekati batas), tidak ada pe
 Preview `dpl_8aM5fMNmR96W3JviiGuacvAD2eUL` (READY). Delapan halaman × lima akun: tidak ada HTTP non-200 maupun layar "Application error". Isolasi kalender tidak berubah dari `eb8e576`: Super Admin melihat milestone privat dan member; staff hanya milestone member; approver, finance dan korespondensi tidak melihat keduanya; baris project lama tidak terlihat siapa pun. Akses Ditolak tetap muncul untuk peran tanpa izin (`/projects` untuk approver/finance/korespondensi, `/keuangan/honorarium` untuk staff/approver/korespondensi).
 
 **Belum diuji di Preview** (hanya lokal): perilaku `removeProjectMember` → tugas lepas, ubah/hapus agenda sinkron, ringkasan PPL non-anggota, serta halaman `/ppl-evaluasi/[id]` dengan project terhubung (fixture staging tidak memuat kegiatan PPL terhubung). Halaman `/ppl-evaluasi` dan `/projects/tugas` memuat tanpa error tetapi isinya pendek; tidak diperiksa lebih jauh.
+
+### Re-review Gemini (3dcd896..7a2ec8c): GO untuk kode CP-09; dua catatan ringan ditutup
+
+- **G-10 (P3):** `removeProjectMember` kini menghapus keanggotaan dan melepas `assignee_id` dalam satu `db.transaction`.
+- **G-11 (Info):** guard auth `use server` kini juga gagal bila berkas memakai `export const x = async`/arrow function atau `export { } from`/`export * from`; komentar usang pada allowlist diperbarui; dokumentasi guard menegaskan bahwa ia hanya mengecek adanya pemanggilan auth, bukan hasilnya.
+- Bukti lokal: tsc tanpa error baru, ESLint bersih, Vitest 909 lulus / 0 gagal, PG lokal 32/32. Tidak diuji di Preview (keputusan PO terkait kuota Vercel).
+- Catatan: tes PG 32/32 dan smoke Preview `0de493c` adalah hasil dari pelaksana remediasi; reviewer independen tidak dapat menjalankannya (tanpa PG lokal/akses Preview).
