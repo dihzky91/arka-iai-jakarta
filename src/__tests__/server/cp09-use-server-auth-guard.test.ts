@@ -33,7 +33,7 @@ const ALLOWLIST: Record<string, string> = {
   "jadwal-otomatis/peserta/enrollment.ts::deletePeserta": "delegasi ke updateStatusEnrollment (requirePermission)",
   "googleSheets.ts::getGoogleSheetById": "delegasi ke listGoogleSheets (requireSheetsUser)",
   "project-core.ts::addProjectMembers": "delegasi ke bulkAddProjectMembers (requireProjectRole)",
-  "project-integrations.ts::getProjectIntegrationsSummary": "tiga helper memanggil requireProjectMember",
+  "project-integrations.ts::getProjectIntegrationsSummary": "tiga helper memanggil requireProjectViewer (baca; admin/anggota/pemegang projects:view)",
 };
 
 function walk(dir: string): string[] {

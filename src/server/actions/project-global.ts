@@ -128,8 +128,8 @@ export type ProjectReportRow = {
 export async function getProjectsReport(): Promise<ProjectReportRow[]> {
   const session = await requireCapability("projects:view");
 
-  // Satu statement (sebelumnya 1 + 3 query per project / N+1). Hanya project yang
-  // boleh dilihat pengguna (anggota atau admin RBAC), termasuk angka anggaran/biaya.
+  // Satu statement (sebelumnya 1 + 3 query per project / N+1). Kebijakan PO: pemegang
+  // projects:view (dijamin requireCapability di atas) membaca semua project, termasuk angka anggaran/biaya.
   const rows = await db
     .select({
       id: projects.id,

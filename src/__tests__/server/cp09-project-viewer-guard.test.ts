@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 const FILES = [
   "project-core", "project-tasks", "project-resources", "project-content",
   "project-integrations", "project-integrations-ppl", "project-integrations-semnas",
+  "ppl-evaluasi/project-sync", "ppl-evaluasi/project-embedded",
 ].map((f) => `src/server/actions/${f}.ts`);
 
 const READ_NAME = /^(list|get)[A-Z]/;
