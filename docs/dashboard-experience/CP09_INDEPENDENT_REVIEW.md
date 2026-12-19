@@ -63,3 +63,22 @@ Bukti lokal: tes guard baru `cp09-internal-exports-guard.test.ts` (4 tes); Vites
 | R07 | `bulkAddProjectMembers`: non-admin mendapat pesan yang sama untuk project tidak ada dan project yang tidak berhak dikelola; admin tetap melihat pesan "tidak ditemukan". Tes PG baru memverifikasi kesamaan pesan | Selesai |
 
 Bukti lokal: Vitest penuh **904 lulus / 53 dilewati / 0 gagal**; PG lokal **24/24 lulus** (+1 tes R07); unit R04 +1; `tsc` 0 error baru; build sukses; `git diff --check` bersih; ESLint file berubah bersih kecuali error lama di `attendance-workbook.ts`. Tanpa migrasi atau perubahan database. Verifikasi staging tetap menunggu Preview (BLOCKED). Catatan: setelah R06, penggunaan dev tunnel hanya berfungsi pada `next dev`.
+
+## Verifikasi Preview/staging pada `5ca3721` (R01–R07 termasuk)
+
+Preview dibuat atas permintaan PO lewat Vercel (target preview, bukan production) dari `5ca3721`, deployment `dpl_Yp4CnaccAUimgCLPCKRHdhJE6LdR`, state READY, memakai DB staging yang sama (`arka-pengembangan`). Akses via share link; tanpa perubahan data (hanya login dan membaca halaman). Lima akun sintetis diuji secara black-box di host unik deployment.
+
+| Butir | Hasil |
+|---|---|
+| QA-F09 login di host Preview unik (sebelumnya "Invalid origin") | **PASS**: kelima akun berhasil login dan masuk `/dashboard` |
+| QA-F14 kalender (bulan, Agenda) memuat "CP08 QA Project privat admin" | superadmin: tampil (kontrol positif); **staff, approver, finance, correspondence: tidak tampil**. PASS |
+| Daftar `/projects` | superadmin melihat project privat; staff tidak; approver/finance/correspondence Akses Ditolak |
+| Detail project langsung via URL | staff: project member dan owner terbuka, project privat **Akses Ditolak**; superadmin: ketiganya terbuka (QA-F17 untuk `/projects/[id]`) |
+| `/surat-keluar`, `/keuangan/honorarium`, `/sertifikat/kegiatan` | Akses Ditolak untuk peran tanpa hak (staff, approver; finance hanya honorarium terbuka; correspondence hanya surat keluar terbuka); superadmin terbuka. QA-F17 PASS |
+| QA-F15 aria-label filter Projects | staff: "Filter tipe project", "Filter label project", "Urutkan project" |
+| QA-F16 / axe wcag2a+aa pada `/pengumuman` dan `/projects` (staff) | 0 pelanggaran |
+| QA-I2 `/absensi` finance dan correspondence | menampilkan catatan "Rekap absensi tidak tersedia…"; staff, approver, superadmin tetap menampilkan rekap |
+
+**Belum diuji pada Preview (NOT TESTED):** log runtime `POST /absensi` Forbidden (belum diperiksa), UI menu Duplikat dan Undang Massal (QA-I1/I3 hanya terbukti lewat kode/PG lokal), isolasi milestone dan baris kalender lama di staging (staging punya 0 milestone dan 0 baris lama; butuh fixture dari PO), nominal honorarium non-nol di staging, regresi responsif 8 viewport/12 tema, PWA offline/reconnect, agenda 45 multi-hari, perangkat fisik, serta konsumsi Neon/Vercel.
+
+Dengan bukti ini, **QA-F14 dapat diusulkan CLOSED untuk project internal pada fixture yang ada**; penutupan penuh menunggu fixture milestone/legacy atau penerimaan PO atas bukti PG lokal. QA-F09, F15, F16, F17 diusulkan CLOSED. Rekomendasi tetap CONDITIONAL GO, production HOLD.
