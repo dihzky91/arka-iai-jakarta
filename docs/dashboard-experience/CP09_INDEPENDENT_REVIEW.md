@@ -1,0 +1,44 @@
+# CP-09 — Independent Technical Review
+
+Objek: `4615b55` (kode) dan HEAD `8808c4e` (dokumen), branch `refactor/dashboard-experience`, basis `c1eb221`. Reviewer: sesi independen. Tidak ada perubahan source, production, Neon, atau merge `main`. Neon hanya dibaca (SELECT).
+
+## Kesimpulan: CONDITIONAL GO (HOLD production)
+
+Perbaikan F14 pada jalur baca kalender, laporan project, timesheet, pencarian chat, dan Undang Massal benar menurut diff dan lulus ulang pada PostgreSQL lokal (13 tes CP-09 lulus pada HEAD). Namun review menemukan satu temuan P2 baru (penulisan agenda tanpa otorisasi) dan verifikasi Preview/staging tidak dapat dilakukan. QA-F14 belum dapat dinyatakan CLOSED di staging.
+
+## Verifikasi lingkungan
+
+| Item | Hasil |
+|---|---|
+| Vercel Preview untuk `4615b55` / `8808c4e` | **BLOCKED**: `list_deployments` pada branch hanya memuat 3 deployment lama (terbaru `d1a3ee1`), tanpa deployment untuk kedua commit. Tidak ada deployment manual yang dipicu. QA-F09 tidak dapat dibuktikan |
+| Neon staging `arka-pengembangan` (read-only) | 3 project, 4 anggota, **0 milestone**, 0 baris `calendar_events` bertipe project. Isolasi milestone dan baris legacy tidak dapat dibuktikan di staging tanpa fixture baru; hanya terbukti pada PG lokal. Indeks `project_members` ada (pkey, unique, project, user) |
+| Tes lokal ulang pada HEAD | 2 file, 13 tes lulus (9 isolasi PG, 4 unit) |
+
+## Temuan
+
+| ID | Sev | Temuan | Rekomendasi |
+|---|---|---|---|
+| CP09-R01 | **P2** | `createCalendarEvent` hanya `requireSession()` lalu menyimpan `userId`, `isPublic`, `entitasType`, `entitasId` dari input. Setiap pengguna login dapat menyuntikkan agenda publik palsu ke semua orang, atau menaruh agenda ke agenda pribadi pengguna lain. Seluruh `sync*`/`remove*` (ujian, pengawas, admin jaga, jadwal admin jaga) juga hanya butuh sesi: pengguna mana pun dapat menimpa atau menghapus jadwal ujian/penugasan. Perbaikan CP-09 menutup akses tanpa sesi, bukan otorisasi | Pisahkan fungsi internal (non-`"use server"`) dari yang diekspos; untuk yang diekspos pakai capability modul terkait; paksa `userId` = sesi dan tolak `isPublic`/`entitasType` dari klien |
+| CP09-R02 | P3 | `syncProjectToCalendar` dan `removeProjectCalendarEvent` tidak punya pemanggil namun tetap menjadi endpoint publik | Hapus atau jadikan internal |
+| CP09-R03 | P3 | `revalidateDashboardTag(tag)` (statistics.ts) tanpa autentikasi dan tag bebas, sehingga klien dapat meng-expire cache dashboard berulang (tekanan Neon/Vercel). Pra-ada, bukan dari CP-09 | Hapus ekspor (jadikan internal) atau wajibkan sesi dan allowlist tag |
+| CP09-R04 | P3 | Definisi admin ada dua: `access.isSuperAdmin` (kalender, chat) dan `getGlobalAccess().isAdmin` (project-global). Hari ini sama, tetapi berisiko drift | Satukan lewat satu helper |
+| CP09-R05 | P3 (butuh PO) | Perubahan perilaku: pemegang `projects:view` non-anggota kini tidak melihat project di laporan/timesheet/chat. Sesuai kebijakan visibilitas, tetapi menghilangkan fungsi lintas-project untuk non-admin | PO konfirmasi tertulis (terkait D-1) |
+| CP09-R06 | P3 | `trustedOrigins` produksi sudah memuat wildcard `https://*.devtunnels.ms` (pra-ada). Mitigasi F09 baru sudah sempit (host persis, hanya `VERCEL_ENV=preview`) | Pertimbangkan membatasi wildcard devtunnels ke non-produksi |
+| CP09-R07 | Info | `bulkAddProjectMembers` membedakan pesan "tidak ditemukan" dan "tidak berhak" (enumerasi ID project) | Seragamkan pesan |
+| CP09-R08 | Info | Klaim "AC-09 PASS lokal" konsisten dengan bukti; tidak ada klaim PASS staging. Konsumsi Neon/Vercel tidak terukur oleh siapa pun | Ukur dari konsol setelah preview ada |
+
+## Area diaudit tanpa temuan
+
+- Kondisi visibilitas SQL memakai `exists` pada `project_members` (tanpa N+1), diparameterisasi (bukan interpolasi string), dipakai bersama kalender, laporan, timesheet, chat.
+- IDOR baca/ubah/hapus agenda dan `getUpcomingDeadlines` kini dibandingkan dengan sesi; `deleteCalendarEvent` tetap memfilter `userId` pada WHERE.
+- Cache: feed kalender tidak di-cache lintas pengguna; agenda dashboard ber-key per pengguna. Tidak ditemukan kebocoran lintas pengguna melalui cache.
+- Aksi project (`project-core/content/tasks/resources/integrations`) memakai `requireProjectMember/Role`; ringkasan integrasi aman secara transitif.
+- Mitigasi `previewDeploymentOrigins`: tanpa wildcard, tanpa efek di production, input dari platform.
+- Perubahan UI (aria-label, badge `text-primary-text`, AccessDenied, panel absensi) tidak mengubah aturan RBAC server.
+
+## Checkpoint dan syarat penutupan
+
+1. PO/Vercel membuat preview untuk HEAD; uji ulang F14/F15/F16/F17/F09/I1/I3 dengan lima akun sintetis.
+2. Fixture milestone + baris legacy project di staging (butuh persetujuan PO) untuk bukti isolasi di lingkungan nyata.
+3. Remediasi CP09-R01 (wajib sebelum GO), R02/R03 (disarankan), R04–R07 sesuai keputusan PO.
+4. Review ChatGPT lalu persetujuan PO. Production tetap HOLD.
