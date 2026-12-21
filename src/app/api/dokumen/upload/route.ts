@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { env } from "@/lib/env";
+import { REPOSITORY_SERVER_FALLBACK_BYTES, REPOSITORY_TICKET_TTL_SECONDS, REPOSITORY_CLAIM_TTL_SECONDS, repositorySizeError } from "@/lib/dokumen-upload-policy";
 import { enforceUploadRateLimit } from "@/lib/rate-limit/upload-guard";
 import { getStorageProvider, parseStorageProviderKind } from "@/lib/storage";
 import { HostedStorageProvider } from "@/lib/storage/providers/hosted";
@@ -33,10 +34,6 @@ const presignSchema = z.object({
 
 function fail(error: string, status: number) {
   return NextResponse.json({ ok: false, error }, { status });
-}
-
-function maxUploadBytes() {
-  return Math.max(env.STORAGE_MAX_FILE_MB || 10, 20) * 1024 * 1024;
 }
 
 function storageFolder(folderId: string | null) {
@@ -83,22 +80,25 @@ async function handlePresign(userId: string, body: unknown) {
 
   const type = resolveDokumenFileType(fileName);
   if (!type) return fail("Tipe file tidak didukung.", 400);
-  const maxBytes = maxUploadBytes();
-  if (size > maxBytes) return fail(`Ukuran file melebihi ${maxBytes / (1024 * 1024)} MB.`, 413);
+  const sizeError = repositorySizeError(size);
+  if (sizeError) return fail(sizeError, 413);
 
   const kind = parseStorageProviderKind();
   const toHosted =
     kind === "hosted" ||
     (kind === "hybrid" && !new Set(parseHybridCloudinaryFolders()).has(ROOT_FOLDER));
   if (!toHosted || !env.HOSTED_STORAGE_BASE_URL || !env.HOSTED_STORAGE_SECRET) {
+    if (size > REPOSITORY_SERVER_FALLBACK_BYTES && process.env.NODE_ENV === "production") {
+      return fail("Upload file besar memerlukan direct upload Hostinger yang aktif.", 503);
+    }
     return NextResponse.json({ ok: true, mode: "server" });
   }
 
   const ticket = new HostedStorageProvider().createDirectUploadTicket({
     fileName,
     folder: storageFolder(folderId),
-    maxBytes,
-    ttlSeconds: 180,
+    maxBytes: size,
+    ttlSeconds: REPOSITORY_TICKET_TTL_SECONDS,
   });
   const token = signUploadClaim({
     key: ticket.key,
@@ -107,7 +107,7 @@ async function handlePresign(userId: string, body: unknown) {
     name: fileName,
     mimeType: type.mime,
     size,
-    exp: Math.floor(Date.now() / 1000) + 600,
+    exp: Math.floor(Date.now() / 1000) + REPOSITORY_CLAIM_TTL_SECONDS,
   });
 
   return NextResponse.json({
@@ -120,7 +120,7 @@ async function handlePresign(userId: string, body: unknown) {
 /** Langkah 2 direct upload: catat file yang sudah sampai di storage. */
 async function handleComplete(userId: string, token: string) {
   const claim = verifyUploadClaim(token);
-  if (!claim || claim.userId !== userId) return fail("Tiket upload tidak valid.", 403);
+  if (!claim || claim.userId !== userId || repositorySizeError(claim.size)) return fail("Tiket upload tidak valid.", 403);
 
   const denied = await checkUploadPermission(userId, claim.folderId);
   if (denied) return fail(denied, 403);
@@ -154,9 +154,10 @@ async function handleMultipart(userId: string, formData: FormData) {
   if (!(file instanceof File)) return fail("File tidak ditemukan dalam request.", 400);
   if (file.name.length > 255) return fail("Nama file maksimal 255 karakter.", 400);
 
-  const maxBytes = maxUploadBytes();
-  if (file.size <= 0 || file.size > maxBytes) {
-    return fail(`Ukuran file harus antara 1 byte dan ${maxBytes / (1024 * 1024)} MB.`, 413);
+  const sizeError = repositorySizeError(file.size);
+  if (sizeError) return fail(sizeError, 413);
+  if (process.env.NODE_ENV === "production" && file.size > REPOSITORY_SERVER_FALLBACK_BYTES) {
+    return fail("Gunakan direct upload Hostinger untuk file di atas 3 MB.", 413);
   }
 
   const type = resolveDokumenFileType(file.name);
