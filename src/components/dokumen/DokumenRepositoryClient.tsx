@@ -46,6 +46,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ManageAccessModal } from "@/components/dokumen/ManageAccessModal";
 import { tryDirectHostedUpload } from "@/lib/storage/client-upload";
+import { optimizeRepositoryImage } from "@/lib/storage/repository-image-optimization";
+import { REPOSITORY_MAX_FILE_MB, REPOSITORY_UPLOAD_TIMEOUT_MS, repositorySizeError } from "@/lib/dokumen-upload-policy";
 import { cn } from "@/lib/utils";
 import {
   createDokumenFolder,
@@ -110,6 +112,9 @@ export function DokumenRepositoryClient({
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [compressImages, setCompressImages] = useState(true);
+  const [uploadStatus, setUploadStatus] = useState<{ name: string; index: number; total: number; percent: number | null; phase: string } | null>(null);
+  const uploadLock = useRef(false);
   const [dragOver, setDragOver] = useState(false);
 
   const [selected, setSelected] = useState<SelectedItem>(null);
@@ -235,15 +240,20 @@ export function DokumenRepositoryClient({
       folder: "dokumen-repo",
       presignEndpoint: "/api/dokumen/upload",
       extraBody: { folderId },
+      timeoutMs: REPOSITORY_UPLOAD_TIMEOUT_MS,
+      onProgress: (percent) => setUploadStatus((current) => current ? { ...current, phase: "Mengunggah", percent } : current),
     });
 
     let init: RequestInit;
     if (uploaded) {
+      if (!uploaded.token || uploaded.size !== file.size) throw new Error("Ukuran file di storage tidak sesuai atau tiket tidak valid.");
+      setUploadStatus((current) => current ? { ...current, phase: "Menyimpan metadata", percent: 100 } : current);
       init = {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token: uploaded.token }),
       };
     } else {
+      setUploadStatus((current) => current ? { ...current, phase: "Mengunggah lewat server", percent: null } : current);
       const fd = new FormData();
       fd.append("file", file);
       if (folderId) fd.append("folderId", folderId);
@@ -282,14 +292,21 @@ export function DokumenRepositoryClient({
 
   const handleUploadFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
-    if (files.length === 0) return;
+    if (files.length === 0 || uploadLock.current || !canUploadHere) return;
 
+    uploadLock.current = true;
     setUploading(true);
     let successCount = 0;
     try {
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
         try {
-          await uploadFile(file);
+          const sizeError = repositorySizeError(file.size);
+          if (sizeError) throw new Error(sizeError);
+          setUploadStatus({ name: file.name, index: index + 1, total: files.length, percent: null, phase: "Menyiapkan file" });
+          const prepared = compressImages ? await optimizeRepositoryImage(file) : file;
+          setUploadStatus((current) => current ? { ...current, phase: "Memvalidasi upload" } : current);
+          await uploadFile(prepared);
+          if (prepared.size < file.size) toast.info(`Gambar dioptimalkan: ${formatBytes(file.size)} → ${formatBytes(prepared.size)}.`);
           successCount += 1;
         } catch (err) {
           toast.error(`${file.name}: ${err instanceof Error ? err.message : "Gagal upload"}`);
@@ -300,7 +317,9 @@ export function DokumenRepositoryClient({
         await loadDirectory();
       }
     } finally {
+      uploadLock.current = false;
       setUploading(false);
+      setUploadStatus(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
@@ -714,6 +733,24 @@ export function DokumenRepositoryClient({
               )}
             </div>
           </div>
+
+          {canUploadHere && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>Maks. {REPOSITORY_MAX_FILE_MB} MB per file</span>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={compressImages} disabled={uploading} onChange={(event) => setCompressImages(event.target.checked)} />
+                Optimalkan JPG/PNG (metadata gambar dapat berubah)
+              </label>
+              <span>Nonaktifkan untuk menyimpan gambar asli.</span>
+            </div>
+          )}
+          {uploadStatus && (
+            <div className="mb-3 rounded-md border p-3 text-sm" role="status" aria-live="polite">
+              <p className="truncate font-medium">{uploadStatus.index}/{uploadStatus.total} · {uploadStatus.name}</p>
+              <p className="text-xs text-muted-foreground">{uploadStatus.phase}{uploadStatus.percent !== null ? ` · ${uploadStatus.percent}%` : ""}</p>
+              <progress className="mt-2 h-2 w-full" max={100} value={uploadStatus.percent ?? undefined} aria-label="Progres upload file" />
+            </div>
+          )}
 
           {/* Listing */}
           {loading ? (

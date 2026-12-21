@@ -41,11 +41,12 @@ function postFormDataWithProgress(
   url: string,
   formData: FormData,
   onProgress?: (percent: number) => void,
+  timeoutMs = 120_000,
 ): Promise<{ status: number; bodyText: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", url, true);
-    xhr.timeout = 120_000;
+    xhr.timeout = timeoutMs;
 
     if (onProgress && xhr.upload) {
       xhr.upload.onprogress = (event) => {
@@ -86,6 +87,7 @@ export async function tryDirectHostedUpload(params: {
   presignEndpoint?: string;
   extraBody?: Record<string, unknown>;
   onProgress?: (percent: number) => void;
+  timeoutMs?: number;
 }): Promise<DirectUploadResult | null> {
   const {
     file,
@@ -93,6 +95,7 @@ export async function tryDirectHostedUpload(params: {
     presignEndpoint = "/api/storage/presign",
     extraBody,
     onProgress,
+    timeoutMs,
   } = params;
 
   const presignRes = await fetch(presignEndpoint, {
@@ -132,6 +135,7 @@ export async function tryDirectHostedUpload(params: {
       ticket.uploadUrl,
       formData,
       onProgress,
+      timeoutMs,
     );
 
     let uploadData: HostingerDirectResponse = {};
