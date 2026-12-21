@@ -38,6 +38,12 @@ describe("repository upload optimization", () => {
     expect(hasSafeImageDimensions(pngHeader(1000, 1000), "image/png")).toBe(true);
     expect(hasSafeImageDimensions(pngHeader(10000, 10000), "image/png")).toBe(false);
   });
+  it("rejects a JPEG truncated after repeated marker padding and keeps valid dimensions", () => {
+    const truncated = new Uint8Array([255, 216, 255, 255, 255, 255]);
+    expect(hasSafeImageDimensions(truncated, "image/jpeg")).toBe(false);
+    const valid = new Uint8Array([255, 216, 255, 192, 0, 8, 8, 3, 232, 3, 232, 1]);
+    expect(hasSafeImageDimensions(valid, "image/jpeg")).toBe(true);
+  });
   it("preserves PDFs byte-for-byte", async () => {
     const file = new File([new Uint8Array(1024 * 1024)], "signed.pdf", {type: "application/pdf"});
     expect(await optimizeRepositoryImage(file)).toBe(file);

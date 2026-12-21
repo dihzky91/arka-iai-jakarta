@@ -40,6 +40,7 @@ export function hasSafeImageDimensions(bytes: Uint8Array, mime: "image/jpeg" | "
     if (bytes[offset++] !== 255) return false;
     while (bytes[offset] === 255) offset++;
     const marker = bytes[offset++];
+    if (marker === undefined) return false;
     if (marker === 0xda || marker === 0xd9 || offset + 2 > bytes.length) return false;
     const length = view.getUint16(offset);
     if (length < 2 || offset + length > bytes.length) return false;
