@@ -125,70 +125,56 @@ export function buildSessionQueueFromData(
   );
 
   const queue: QueueItem[] = [];
+  const activeExams = examPoints.filter((point) => point.hasExam);
   let nextExamIdx = 0;
 
-  for (let i = 0; i < sessions.length; i += 2) {
-    const s1 = sessions[i];
-    if (!s1) continue;
-    const s2 = sessions[i + 1] ?? null;
-    const lastSessionInPair = s2?.sessionNumber ?? s1.sessionNumber;
+  // An exam ends the current teaching block. Reserve its morning session
+  // before pairing so a mixed day never consumes the next block's first row.
+  for (let i = 0; i < sessions.length; ) {
+    const first = sessions[i++];
+    if (!first) continue;
+    const next = sessions[i];
+    const exam = activeExams[nextExamIdx];
+    const canPair = next && (!exam || (
+      next.sessionNumber < exam.afterSessionNumber ||
+      (next.sessionNumber === exam.afterSessionNumber && !exam.isMixedDay)
+    ));
 
-    if (!s2) {
-      queue.push({
-        type: "single_session",
-        sessionNum: s1.sessionNumber,
-        materiName: s1.materiName,
-      });
-    } else {
+    if (canPair && next) {
+      i++;
       queue.push({
         type: "session_pair",
-        session1Num: s1.sessionNumber,
-        session2Num: s2.sessionNumber,
-        session1Materi: s1.materiName,
-        session2Materi: s2.materiName,
+        session1Num: first.sessionNumber,
+        session2Num: next.sessionNumber,
+        session1Materi: first.materiName,
+        session2Materi: next.materiName,
+      });
+    } else if (exam?.isMixedDay && first.sessionNumber === exam.afterSessionNumber) {
+      queue.push({
+        type: "mixed",
+        sessionNum: first.sessionNumber,
+        materiName: first.materiName,
+        examSubjects: exam.examSubjects,
+      });
+      nextExamIdx++;
+    } else {
+      queue.push({
+        type: "single_session",
+        sessionNum: first.sessionNumber,
+        materiName: first.materiName,
       });
     }
 
-    while (nextExamIdx < examPoints.length) {
-      const ep = examPoints[nextExamIdx];
-      if (!ep) break;
-      if (ep.afterSessionNumber > lastSessionInPair) break;
-      nextExamIdx++;
-
-      if (!ep.hasExam) continue;
-
-      if (ep.isMixedDay) {
-        const popped = queue.pop();
-        if (popped?.type === "session_pair") {
-          queue.push({
-            type: "mixed",
-            sessionNum: popped.session1Num,
-            materiName: popped.session1Materi,
-            examSubjects: ep.examSubjects,
-          });
-        } else if (popped?.type === "single_session") {
-          queue.push({
-            type: "mixed",
-            sessionNum: popped.sessionNum,
-            materiName: popped.materiName,
-            examSubjects: ep.examSubjects,
-          });
-        } else {
-          if (popped) queue.push(popped);
-          queue.push({
-            type: "exam_day",
-            examSubjects: ep.examSubjects,
-            examSlotCount: ep.examSlotCount,
-          });
-        }
-        continue;
-      }
-
+    const lastNumber = canPair && next ? next.sessionNumber : first.sessionNumber;
+    while (nextExamIdx < activeExams.length) {
+      const point = activeExams[nextExamIdx];
+      if (!point || point.afterSessionNumber > lastNumber) break;
       queue.push({
         type: "exam_day",
-        examSubjects: ep.examSubjects,
-        examSlotCount: ep.examSlotCount,
+        examSubjects: point.examSubjects,
+        examSlotCount: point.examSlotCount,
       });
+      nextExamIdx++;
     }
   }
 
