@@ -6,15 +6,12 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import {
-  AlertCircle,
   Calendar,
   CalendarCheck,
   ChevronDown,
   ChevronUp,
-  Clock,
   Info,
   RotateCcw,
-  Sparkles,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -35,6 +32,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SchedulePreview } from "./SchedulePreview";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import {
@@ -91,23 +89,6 @@ interface FormBuatKelasOtomatisProps {
     whatsappNumber: string | null;
   };
 }
-
-type TimelineRow =
-  | {
-      kind: "meeting";
-      date: string;
-      dayName: string;
-      meetingNumber: number;
-      meetingKind: "materi" | "exam" | "mixed";
-      label: string;
-      detail: string;
-    }
-  | {
-      kind: "skipped";
-      date: string;
-      dayName: string;
-      reason: string;
-    };
 
 export function FormBuatKelasOtomatis({
   programs,
@@ -208,28 +189,6 @@ export function FormBuatKelasOtomatis({
     curriculumExamPoints,
   ]);
 
-  const timelineRows = useMemo<TimelineRow[]>(() => {
-    if (!simulation) return [];
-    const rows: TimelineRow[] = [
-      ...simulation.meetings.map((m) => ({
-        kind: "meeting" as const,
-        date: m.date,
-        dayName: m.dayName,
-        meetingNumber: m.meetingNumber,
-        meetingKind: m.kind,
-        label: m.label,
-        detail: m.detail,
-      })),
-      ...simulation.skippedActiveDates.map((s) => ({
-        kind: "skipped" as const,
-        date: s.date,
-        dayName: s.dayName,
-        reason: s.reason,
-      })),
-    ];
-    return rows.sort((a, b) => a.date.localeCompare(b.date));
-  }, [simulation]);
-
   function addExcludedDate() {
     if (!excludeStartInput) return;
     const dateRegex = /^\d{4}-\d{2}-\d{2}$/;
@@ -302,20 +261,20 @@ export function FormBuatKelasOtomatis({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-start">
       {/* Kolom Kiri: Form */}
-      <div className="lg:col-span-7">
+      <div className="min-w-0 lg:col-span-7">
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
+          <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
             {/* Section 1: Identitas Kelas */}
-            <Card className="rounded-[24px]">
-              <CardHeader className="border-b border-border/60">
+            <Card className="rounded-2xl gap-4 py-4">
+              <CardHeader className="border-b border-border/60 [.border-b]:pb-4">
                 <CardTitle>Identitas Kelas</CardTitle>
                 <CardDescription>
                   Informasi dasar kelas, program kurikulum, dan tipe hari aktif.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="pt-6 space-y-5">
+              <CardContent className="space-y-4">
                 <FormField
                   control={form.control}
                   name="namaKelas"
@@ -330,7 +289,7 @@ export function FormBuatKelasOtomatis({
                   )}
                 />
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
                   <FormField
                     control={form.control}
                     name="programId"
@@ -339,7 +298,7 @@ export function FormBuatKelasOtomatis({
                         <FormLabel>Program</FormLabel>
                         <Select onValueChange={field.onChange} value={field.value}>
                           <FormControl>
-                            <SelectTrigger>
+                            <SelectTrigger className="w-full min-w-0">
                               <SelectValue placeholder="Pilih program" />
                             </SelectTrigger>
                           </FormControl>
@@ -369,7 +328,7 @@ export function FormBuatKelasOtomatis({
                         <FormLabel>Tipe Kelas</FormLabel>
                         <Select onValueChange={field.onChange} value={field.value}>
                           <FormControl>
-                            <SelectTrigger>
+                            <SelectTrigger className="w-full min-w-0">
                               <SelectValue placeholder="Pilih tipe" />
                             </SelectTrigger>
                           </FormControl>
@@ -393,7 +352,7 @@ export function FormBuatKelasOtomatis({
                   />
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
                   <FormField
                     control={form.control}
                     name="mode"
@@ -402,7 +361,7 @@ export function FormBuatKelasOtomatis({
                         <FormLabel>Metode</FormLabel>
                         <Select onValueChange={field.onChange} value={field.value}>
                           <FormControl>
-                            <SelectTrigger>
+                            <SelectTrigger className="w-full min-w-0">
                               <SelectValue />
                             </SelectTrigger>
                           </FormControl>
@@ -452,7 +411,7 @@ export function FormBuatKelasOtomatis({
                         <FormLabel>Kode Kelas Sertifikat</FormLabel>
                         <Select onValueChange={field.onChange} value={field.value || ""}>
                           <FormControl>
-                            <SelectTrigger>
+                            <SelectTrigger className="w-full min-w-0">
                               <SelectValue placeholder="Pilih kode" />
                             </SelectTrigger>
                           </FormControl>
@@ -491,14 +450,14 @@ export function FormBuatKelasOtomatis({
             </Card>
 
             {/* Section 2: Jadwal & Eksklusi */}
-            <Card className="rounded-[24px]">
-              <CardHeader className="border-b border-border/60">
+            <Card className="rounded-2xl gap-4 py-4">
+              <CardHeader className="border-b border-border/60 [.border-b]:pb-4">
                 <CardTitle>Jadwal & Tanggal Eksklusi</CardTitle>
                 <CardDescription>
                   Tentukan tanggal mulai dan tanggal libur/eksklusi. Perubahan langsung terlihat pada simulasi jadwal di samping.
                 </CardDescription>
               </CardHeader>
-              <CardContent className="pt-6 space-y-5">
+              <CardContent className="space-y-4">
                 <FormField
                   control={form.control}
                   name="startDate"
@@ -660,7 +619,7 @@ export function FormBuatKelasOtomatis({
             </Card>
 
             {/* Section 3: Pengaturan Lanjutan (Collapsible) */}
-            <Card className="rounded-[24px]">
+            <Card className="rounded-2xl gap-4 py-4">
               <button
                 type="button"
                 onClick={() => setShowAdvanced((v) => !v)}
@@ -740,134 +699,20 @@ export function FormBuatKelasOtomatis({
       </div>
 
       {/* Kolom Kanan: Sticky Live Preview Jadwal */}
-      <div className="lg:col-span-5 lg:sticky lg:top-6">
-        <Card className="rounded-[24px]">
-          <CardHeader className="border-b border-border/60">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  Simulasi Jadwal Otomatis
-                </CardTitle>
-                <CardDescription className="mt-1">
-                  Pratinjau tanggal selesai dan urutan pertemuan secara langsung.
-                </CardDescription>
-              </div>
-              {simulation && (
-                <Badge variant="secondary" className="shrink-0">
-                  {simulation.totalMeetings} Pertemuan
-                </Badge>
-              )}
-            </div>
-          </CardHeader>
-          <CardContent className="pt-5">
-            {!simulation ? (
-              <EmptyState
-                icon={CalendarCheck}
-                title="Menunggu pilihan jadwal"
-                description="Pilih Program, Tipe Kelas, dan Tanggal Mulai untuk melihat estimasi tanggal selesai serta daftar pertemuannya."
-                className="min-h-64"
-              />
-            ) : (
-              <div className="space-y-4">
-                {/* Ringkasan Tanggal */}
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="rounded-xl border border-border/60 bg-muted/20 p-3">
-                    <p className="text-[11px] font-medium text-muted-foreground">Mulai Efektif</p>
-                    <p className="text-sm font-semibold mt-0.5 font-mono">
-                      {simulation.effectiveStartDate}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {simulation.effectiveStartDate ? getDayNameId(simulation.effectiveStartDate) : "-"}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-primary/30 bg-primary/5 p-3">
-                    <p className="text-[11px] font-medium text-primary">Estimasi Selesai</p>
-                    <p className="text-sm font-semibold mt-0.5 font-mono text-primary">
-                      {simulation.estimatedEndDate}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {simulation.estimatedEndDate ? getDayNameId(simulation.estimatedEndDate) : "-"}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Statistik Ringkas */}
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1">
-                    <Clock className="h-3 w-3" />
-                    {simulation.materiMeetings} hari materi · {simulation.examMeetings} hari ujian ({simulation.totalSessions} baris sesi)
-                  </span>
-                  {simulation.skippedActiveDates.length > 0 ? (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 text-amber-700 dark:text-amber-400 px-2 py-1">
-                      <AlertCircle className="h-3 w-3" />
-                      {simulation.skippedActiveDates.length} hari libur memotong jadwal
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1">
-                      0 hari libur memotong jadwal
-                    </span>
-                  )}
-                </div>
-
-                {/* Timeline Pertemuan & Libur */}
-                <div className="max-h-[460px] overflow-y-auto pr-1 space-y-1.5 border-t border-border/60 pt-3">
-                  {timelineRows.map((row, idx) => {
-                    if (row.kind === "skipped") {
-                      return (
-                        <div
-                          key={`skip-${row.date}-${idx}`}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-mono text-[11px] text-amber-700 dark:text-amber-400 shrink-0">
-                              {row.date}
-                            </span>
-                            <span className="text-muted-foreground shrink-0">{row.dayName}</span>
-                            <span className="truncate font-medium text-amber-700 dark:text-amber-400">
-                              Dilewati · {row.reason}
-                            </span>
-                          </div>
-                          <Badge variant="outline" className="text-[10px] border-amber-500/40 text-amber-700 dark:text-amber-400 shrink-0">
-                            Libur
-                          </Badge>
-                        </div>
-                      );
-                    }
-
-                    const isExam = row.meetingKind === "exam" || row.meetingKind === "mixed";
-                    return (
-                      <div
-                        key={`meet-${row.date}-${row.meetingNumber}`}
-                        className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${
-                          isExam
-                            ? "border-primary/25 bg-primary/5"
-                            : "border-border/50 bg-muted/15"
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-5 text-[11px] font-medium text-muted-foreground shrink-0">
-                            #{row.meetingNumber}
-                          </span>
-                          <span className="font-mono text-[11px] shrink-0">{row.date}</span>
-                          <span className="text-muted-foreground shrink-0">{row.dayName}</span>
-                          <span className="truncate text-muted-foreground">{row.detail}</span>
-                        </div>
-                        <Badge
-                          variant={isExam ? "default" : "secondary"}
-                          className="text-[10px] shrink-0"
-                        >
-                          {row.label}
-                        </Badge>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+      <aside className="min-w-0 lg:col-span-5 lg:sticky lg:top-[4.5rem]">
+        {simulation ? (
+          <SchedulePreview simulation={simulation} />
+        ) : (
+          <Card className="rounded-2xl">
+            <EmptyState
+              icon={CalendarCheck}
+              title="Menunggu pilihan jadwal"
+              description="Pilih program, tipe kelas, dan tanggal mulai untuk melihat simulasi jadwal."
+              className="min-h-64"
+            />
+          </Card>
+        )}
+      </aside>
     </div>
   );
 }
