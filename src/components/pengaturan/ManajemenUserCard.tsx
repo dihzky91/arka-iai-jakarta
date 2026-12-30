@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -80,6 +81,7 @@ import {
   resendUserInvitation,
   updateUserEmail,
   updateAccountKind,
+  bulkUpdateAccountKind,
   cancelInvite,
   toggleUserStatus,
   adminResetPassword,
@@ -175,6 +177,9 @@ export function ManajemenUserCard({
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("users");
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkKind, setBulkKind] = useState<AccountKind>("unclassified");
   const [kindTarget, setKindTarget] = useState<UserRow | null>(null);
   const [kindValue, setKindValue] = useState<AccountKind>("unclassified");
   const [accessTarget, setAccessTarget] = useState<UserRow | null>(null);
@@ -203,6 +208,9 @@ export function ManajemenUserCard({
         .includes(q),
     );
   }, [userRows, query]);
+
+  const selectedUsers = filteredUsers.filter((user) => selectedIds.includes(user.id));
+  const allSelected = filteredUsers.length > 0 && selectedUsers.length === filteredUsers.length;
 
   const filteredInvitations = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -348,14 +356,14 @@ export function ManajemenUserCard({
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setQuery(e.target.value); setSelectedIds([]); }}
               placeholder="Cari nama, email, role..."
               className="pl-9"
             />
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+          <Tabs value={activeTab} onValueChange={(value) => { setActiveTab(value); setSelectedIds([]); }} className="w-full">
             <div className="border-b border-border/60 px-6">
               <TabsList variant="line" className="h-auto w-max gap-4 rounded-none p-0">
                 <TabsTrigger value="users" className="rounded-none border-b-2 border-transparent px-1 py-3 data-[state=active]:border-primary">
@@ -369,6 +377,23 @@ export function ManajemenUserCard({
 
             {/* Users tab */}
             <TabsContent value="users" className="m-0">
+              {filteredUsers.length > 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 px-6 py-3">
+                  <label className="flex items-center gap-3 text-sm">
+                    <Checkbox
+                      aria-label="Pilih semua hasil pencarian"
+                      checked={allSelected ? true : selectedUsers.length > 0 ? "indeterminate" : false}
+                      disabled={isPending || filteredUsers.length > 200}
+                      onCheckedChange={(checked) => setSelectedIds(checked === true ? filteredUsers.map((user) => user.id) : [])}
+                    />
+                    Pilih semua ({selectedUsers.length}/{filteredUsers.length})
+                  </label>
+                  <Button size="sm" variant="outline" disabled={!selectedUsers.length || selectedUsers.length > 200 || isPending}
+                    onClick={() => { setBulkKind("unclassified"); setBulkOpen(true); }}>
+                    Klasifikasi massal
+                  </Button>
+                </div>
+              )}
               <div className="divide-y divide-border/60">
                 {filteredUsers.length > 0 ? (
                   filteredUsers.map((user) => (
@@ -376,6 +401,11 @@ export function ManajemenUserCard({
                       key={user.id}
                       className="flex items-center gap-4 px-6 py-4 transition-colors hover:bg-muted/35"
                     >
+                      <Checkbox aria-label={`Pilih ${user.namaLengkap}`}
+                        checked={selectedIds.includes(user.id)}
+                        disabled={isPending || (!selectedIds.includes(user.id) && selectedUsers.length >= 200)}
+                        onCheckedChange={(checked) => setSelectedIds((prev) => checked === true ? [...new Set([...prev, user.id])] : prev.filter((id) => id !== user.id))}
+                      />
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-sm font-semibold text-primary">
                         {getInitials(user.namaLengkap)}
                       </div>
@@ -626,8 +656,8 @@ export function ManajemenUserCard({
             <DialogDescription>{kindTarget?.namaLengkap} — mengubah status kepegawaian, bukan role atau akses login. Histori tetap disimpan.</DialogDescription>
           </DialogHeader>
           <Label htmlFor="account-kind">Jenis akun</Label>
-          <Select value={kindValue} onValueChange={(value) => setKindValue(value as AccountKind)}>
-            <SelectTrigger id="account-kind"><SelectValue placeholder="Pilih klasifikasi" /></SelectTrigger>
+          <Select value={kindValue === "unclassified" ? "" : kindValue} onValueChange={(value) => setKindValue(value as AccountKind)}>
+            <SelectTrigger id="account-kind" className="w-full"><SelectValue placeholder="Pilih klasifikasi" /></SelectTrigger>
             <SelectContent>{CLASSIFIED_ACCOUNT_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{ACCOUNT_KIND_LABELS[kind]}</SelectItem>)}</SelectContent>
           </Select>
           <DialogFooter>
@@ -643,6 +673,35 @@ export function ManajemenUserCard({
                 } catch { toast.error("Klasifikasi gagal diperbarui."); }
               });
             }}>Simpan</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={bulkOpen} onOpenChange={(open) => { if (!isPending) setBulkOpen(open); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Klasifikasi Massal</DialogTitle>
+            <DialogDescription>{selectedUsers.length} akun terpilih. Perubahan hanya berlaku pada jenis akun, bukan role, akses login, atau histori.</DialogDescription>
+          </DialogHeader>
+          <ul className="max-h-40 overflow-y-auto rounded-md border p-3 text-sm">
+            {selectedUsers.map((user) => <li key={user.id} className="flex flex-wrap items-center justify-between gap-1 py-1"><span>{user.namaLengkap}</span><span className="text-muted-foreground">{ACCOUNT_KIND_LABELS[user.accountKind]}</span></li>)}
+          </ul>
+          <Label htmlFor="bulk-account-kind">Jenis akun</Label>
+          <Select value={bulkKind === "unclassified" ? "" : bulkKind} onValueChange={(value) => setBulkKind(value as AccountKind)} disabled={isPending}>
+            <SelectTrigger id="bulk-account-kind" className="w-full"><SelectValue placeholder="Pilih klasifikasi" /></SelectTrigger>
+            <SelectContent>{CLASSIFIED_ACCOUNT_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{ACCOUNT_KIND_LABELS[kind]}</SelectItem>)}</SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" disabled={isPending} onClick={() => setBulkOpen(false)}>Batal</Button>
+            <Button disabled={isPending || bulkKind === "unclassified" || !selectedUsers.length || selectedUsers.length > 200} onClick={() => {
+              startTransition(async () => {
+                try {
+                  const result = await bulkUpdateAccountKind({ userIds: selectedUsers.map((user) => user.id), accountKind: bulkKind });
+                  if (!result.ok) { toast.error(result.error); return; }
+                  toast.success(`${result.changedCount} akun diperbarui, ${result.unchangedCount} tidak berubah.`);
+                  setSelectedIds([]); setBulkOpen(false); router.refresh();
+                } catch { toast.error("Klasifikasi massal gagal. Coba lagi."); }
+              });
+            }}>Simpan klasifikasi</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -897,7 +956,7 @@ function InviteDialog({
               <FormItem>
                 <FormLabel>Jenis akun</FormLabel>
                 <Select value={field.value ?? "unclassified"} onValueChange={field.onChange}>
-                  <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
+                  <FormControl><SelectTrigger className="w-full"><SelectValue /></SelectTrigger></FormControl>
                   <SelectContent>{(["unclassified", ...CLASSIFIED_ACCOUNT_KINDS] as const).map((kind) => <SelectItem key={kind} value={kind}>{ACCOUNT_KIND_LABELS[kind]}</SelectItem>)}</SelectContent>
                 </Select>
                 <FormMessage />

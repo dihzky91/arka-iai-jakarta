@@ -1,6 +1,6 @@
 "use server";
 
-import { and, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { revalidatePath, updateTag } from "next/cache";
 import { db } from "@/server/db";
 import { z } from "zod";
@@ -1305,10 +1305,48 @@ export async function updateAccountKind(input: unknown) {
     }, tx);
     return { ok: true as const };
   });
-  if (result.ok) {
-    updateTag(DASHBOARD_TAGS.kepegawaian);
-    updateTag(DASHBOARD_TAGS.persuratan);
-    for (const path of ["/pengaturan", "/pegawai", "/divisi", "/dashboard", "/cuti", "/cuti/kelola", "/absensi", "/penilaian-kinerja"]) revalidatePath(path);
-  }
+  if (result.ok) invalidateAccountKindViews();
+  return result;
+}
+
+function invalidateAccountKindViews() {
+  updateTag(DASHBOARD_TAGS.kepegawaian);
+  updateTag(DASHBOARD_TAGS.persuratan);
+  for (const path of ["/pengaturan", "/pegawai", "/divisi", "/dashboard", "/cuti", "/cuti/kelola", "/absensi", "/penilaian-kinerja"]) revalidatePath(path);
+}
+
+/** All-or-nothing classification. Locks and checks every target before writing. */
+export async function bulkUpdateAccountKind(input: unknown) {
+  const actor = await requireExplicitCapability("users:manage");
+  const parsed = z.object({
+    userIds: z.array(z.string().min(1)).min(1).max(200),
+    accountKind: z.enum(CLASSIFIED_ACCOUNT_KINDS),
+  }).safeParse(input);
+  if (!parsed.success) return { ok: false as const, error: "Pilih 1–200 akun dan klasifikasi yang valid." };
+  const { accountKind } = parsed.data;
+  const ids = [...new Set(parsed.data.userIds)].sort();
+  const result = await db.transaction(async (tx) => {
+    const targets = await tx.select({
+      id: users.id, accountKind: users.accountKind, isSuperAdmin: users.isSuperAdmin, role: users.role,
+    }).from(users).where(inArray(users.id, ids)).orderBy(asc(users.id)).for("update");
+    if (targets.length !== ids.length) {
+      return { ok: false as const, error: "Salah satu akun tidak ditemukan. Tidak ada perubahan." };
+    }
+    if (actor.user.isSuperAdmin !== true && targets.some((target) => target.isSuperAdmin || target.role === "admin")) {
+      return { ok: false as const, error: "Hanya super admin dapat mengklasifikasi akun admin. Tidak ada perubahan." };
+    }
+    const changed = targets.filter((target) => target.accountKind !== accountKind);
+    if (changed.length) {
+      await tx.update(users).set({ accountKind, updatedAt: new Date() }).where(inArray(users.id, changed.map((target) => target.id)));
+      for (const target of changed) {
+        await writeAuditLog({
+          userId: actor.user.id, aksi: "ACCOUNT_KIND_UPDATED", entitasType: "users", entitasId: target.id,
+          detail: { previous: target.accountKind, next: accountKind },
+        }, tx);
+      }
+    }
+    return { ok: true as const, changedCount: changed.length, unchangedCount: targets.length - changed.length };
+  });
+  if (result.ok && result.changedCount) invalidateAccountKindViews();
   return result;
 }

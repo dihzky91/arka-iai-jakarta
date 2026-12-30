@@ -171,3 +171,34 @@ no configuration changes or connection-dropping operation performed.
 PO can suspend after finishing UAT if not needed.
 EM-05 browser UAT and Performance 2.0 confidentiality workflow remain
 pending. Production HOLD; no push or merge.
+
+## EM-04B — Bulk classification and local UAT roster (30 Dec 2026)
+
+PO-approved development-only roster copy: production read was limited to
+active master names, division, job title and employment type. Known system
+and test identities excluded from the read. Inserted 14 roster-only users
+and 4 divisions into arka-pengembangan / arka-development / neondb, leaving
+the original 4 local users untouched. Verified 18 users in total, 14
+imported users unclassified with viewer role, reserved synthetic email,
+no superadmin flag, no verified email, zero imported account/credential
+rows and zero imported sessions. No production identifiers, actual emails,
+credentials, balances, performance, or historical records copied. No names
+or other live roster values committed to Git. No production database writes.
+No staging branch touched and no preview/deployment requested.
+
+The classification dialog now displays a full-width selector with a valid
+placeholder. Multi-select is scoped to visible search results and resets
+on filter/tab change. Bulk classification supports up to 200 users per
+transaction, explicitly confirms selected identities, locks all target
+rows, validates administrative targets before writing, updates only
+changed account_kind and updated_at, audits each change, and invalidates
+the affected views. All original and imported accounts deliberately
+remain unclassified pending PO review; simulated viewer accounts are
+not fixtures for real login or leave authorization. EM-05 browser UAT
+remains pending; production HOLD.
+
+Validation: targeted classification tests 9/9; full Vitest 963 passed,
+63 skipped, no failures; typecheck PASS; lint on changed TypeScript files
+PASS. Full repository lint has one existing no-control-regex error in
+unchanged attendance-workbook.ts and 13 warnings. Not remediated in this
+scope. Browser UAT has not yet been performed.
