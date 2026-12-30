@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PageWrapper } from "@/components/layout/PageWrapper";
 import { PeriodPanel } from "@/components/penilaian/PeriodPanel";
+import { StatusMonitor } from "@/components/penilaian/StatusMonitor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { PERAN_LABEL, STATUS_LABEL } from "@/lib/performance/labels";
@@ -13,11 +14,16 @@ import {
   listPerformanceTemplates,
 } from "@/server/actions/performance";
 import { hasPerformanceAccess } from "@/server/lib/performance/access";
+import { canMonitorPerformance, getPerformanceMonitor } from "@/server/lib/performance/monitor";
 
 export const dynamic = "force-dynamic";
 
 export default async function PenilaianPage({ searchParams }: { searchParams: Promise<{ periode?: string }> }) {
-  if (!(await hasPerformanceAccess())) notFound();
+  const { periode } = await searchParams;
+  if (!(await hasPerformanceAccess())) {
+    if (!(await canMonitorPerformance())) notFound();
+    return <StatusMonitor {...await getPerformanceMonitor(periode)} />;
+  }
   const [role, periods, subjects, templates] = await Promise.all([
     getPerformanceRole(),
     listPerformancePeriods(),
@@ -27,7 +33,6 @@ export default async function PenilaianPage({ searchParams }: { searchParams: Pr
   if (!role.ok || !periods.ok || !subjects.ok || !templates.ok) notFound();
   const withTemplate = new Set(templates.data.filter((row) => row.status === "active").map((row) => row.subjectUserId));
 
-  const { periode } = await searchParams;
   const selected = periods.data.find((row) => String(row.id) === periode) ?? periods.data[0] ?? null;
   const assessments = selected ? await listPerformanceAssessments(selected.id) : null;
   const rows = assessments?.ok ? assessments.data : [];

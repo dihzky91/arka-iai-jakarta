@@ -8,7 +8,7 @@ import { countUnreadChatMessages } from "@/server/actions/internal-chat";
 import { getSystemSettings } from "@/server/actions/systemSettings";
 import { getUserColorTheme } from "@/server/actions/color-theme";
 import { getMyAvatarUrl } from "@/server/actions/profile";
-import { hasPerformanceAccess } from "@/server/lib/performance/access";
+import { canOpenPerformance } from "@/server/lib/performance/monitor";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { AnnouncementToastNotifier } from "@/components/announcements/AnnouncementToastNotifier";
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
@@ -64,7 +64,7 @@ export default async function DashboardLayout({
     getUserColorTheme(),
     getMyAvatarUrl(),
     canViewCourseLogbook(),
-    hasPerformanceAccess(),
+    canOpenPerformance(),
   ]);
 
   // Ambil pathname dari header agar SSR match dengan client hydration

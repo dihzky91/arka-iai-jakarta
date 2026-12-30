@@ -121,6 +121,15 @@ Gap tersisa:
 - Format bobot XLSX `0.##%`, pemisah desimal, dan total di layar ponsel belum dirapikan.
 - Data pertama yang direncanakan PO: Triwulan III 2026, setelah rilis production disetujui.
 
+## PM-04b — Pemantauan status untuk super admin (30 Desember 2026)
+
+Keputusan PO: super admin boleh melihat status penilaian, bukan nilainya. Ini mengubah ketentuan awal bahwa super admin tidak melihat menu sama sekali.
+
+- `/penilaian` untuk super admin tanpa penugasan hanya menampilkan periode, nama pegawai, dan tahap. Kuerinya (`monitor.ts`) tidak mengambil total, nilai, catatan, alasan, riwayat, maupun ID penilaian.
+- Detail, template, ekspor, dan semua server action tetap memakai `requirePerformanceAccess()`, sehingga super admin tetap ditolak.
+- Admin biasa dan pegawai lain tetap tidak melihat menu dan mendapat 404.
+- Langkah negatif PM-05: menu kini tampil untuk super admin, tetapi hanya berisi status.
+
 ## Berikutnya
 
 PM-05: UAT lokal oleh PO.

@@ -7,7 +7,7 @@ import { performanceAccess, users, type PerformancePeran } from "@/server/db/sch
 export type PerformanceActor = { userId: string; peran: PerformancePeran };
 
 /**
- * Satu-satunya guard data penilaian. Role, capability, super admin, nama dan email
+ * Satu-satunya guard data penilaian (status tanpa nilai: lihat monitor.ts). Role, capability, super admin, nama dan email
  * sengaja tidak diperhitungkan. Tidak di-cache agar pencabutan berlaku seketika.
  */
 export async function requirePerformanceAccess(): Promise<PerformanceActor> {
