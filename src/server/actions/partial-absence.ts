@@ -2,6 +2,7 @@
 import {and,desc,eq,ne} from "drizzle-orm";
 import {z} from "zod";
 import {revalidatePath} from "next/cache";
+import {employeeExists} from "@/server/lib/employee-identity";
 import {db} from "@/server/db";
 import {partialAbsenceReports,users} from "@/server/db/schema";
 import {requireSession} from "@/server/actions/auth";
@@ -27,7 +28,7 @@ export async function createPartialAbsence(raw:unknown){
  if(v.workDate>today||v.workDate<addDaysToIsoDate(today,-30))throw new Error("Tanggal laporan maksimal 30 hari sebelumnya.");
  if((!v.start&&v.workDate!==today)||(v.end&&v.kind!=="temporary"))throw new Error("Jam laporan tidak valid.");
  await db.transaction(async tx=>{
-  await lockAttendanceUserRows(tx,[userId]);await lockAttendanceDayPairs(tx,[{userId,workDate:v.workDate}]);
+  await lockAttendanceUserRows(tx,[userId]);if(!await employeeExists(userId,true,tx))throw new Error("Hanya pegawai aktif dapat membuat laporan.");await lockAttendanceDayPairs(tx,[{userId,workDate:v.workDate}]);
   const effective=await resolveEffectiveAttendance(userId,v.workDate,{executor:tx,now});
   if(!effective.checkIn.at||effective.conflictReason)throw new Error("Tidak ada absensi masuk yang valid.");
   const start=v.start?parseIsoDateTimeInJakarta(v.workDate,v.start):now;

@@ -107,6 +107,12 @@ async function withFixture(run) {
       await client.query(fs.readFileSync(path.join(migrationDir, name), "utf8"));
       await client.query("COMMIT");
     }
+    // EM-03: explicit additional fixture schema only; no external target.
+    for (const name of ["0100_employee_account_kind.sql", "0101_employee_kind_employment_default.sql"]) {
+      await client.query("BEGIN");
+      await client.query(fs.readFileSync(path.join(migrationDir, name), "utf8"));
+      await client.query("COMMIT");
+    }
     const seed = fs.readFileSync(path.join(__dirname, "seed.sql"), "utf8");
     await client.query(seed);
     await client.query(seed);

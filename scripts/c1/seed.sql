@@ -1,5 +1,5 @@
-INSERT INTO users (id, nama_lengkap, email)
-SELECT 'c1-user-' || i, 'Synthetic ' || i, 'c1-' || i || '@example.invalid'
+INSERT INTO users (id, nama_lengkap, email, account_kind)
+SELECT 'c1-user-' || i, 'Synthetic ' || i, 'c1-' || i || '@example.invalid', 'employee'
 FROM generate_series(1, 13) i ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO attendance_shifts (id, code, name) VALUES

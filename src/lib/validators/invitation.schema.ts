@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ACCOUNT_KINDS } from "@/lib/account-kind";
 
 export const INVITE_DELIVERY_CHANNELS = ["whatsapp", "email", "both"] as const;
 export type InviteDeliveryChannel = (typeof INVITE_DELIVERY_CHANNELS)[number];
@@ -8,6 +9,7 @@ export const inviteUserSchema = z
     email: z.string().trim().toLowerCase().email("Email tidak valid."),
     namaLengkap: z.string().min(1, "Nama lengkap wajib diisi."),
     roleId: z.number().int().positive("Role wajib dipilih."),
+    accountKind: z.enum(ACCOUNT_KINDS).optional(),
     divisiId: z.number().int().positive().optional(),
     jabatan: z.string().optional(),
     noHp: z.string().trim().max(30, "Nomor WhatsApp maksimal 30 karakter.").optional(),

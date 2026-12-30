@@ -3,6 +3,9 @@
 import { and, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { revalidatePath, updateTag } from "next/cache";
 import { db } from "@/server/db";
+import { z } from "zod";
+import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
+import { CLASSIFIED_ACCOUNT_KINDS, type AccountKind } from "@/lib/account-kind";
 import { writeAuditLog } from "@/server/lib/audit";
 import {
   users,
@@ -51,6 +54,7 @@ import {
 import {
   getCurrentUserAccess,
   requireCapability,
+  requireExplicitCapability,
   requirePermission,
 } from "./auth";
 
@@ -82,6 +86,7 @@ export type InvitationRow = {
 
 export type UserRow = {
   id: string;
+  accountKind: AccountKind;
   namaLengkap: string;
   email: string;
   noHp: string | null;
@@ -229,6 +234,7 @@ export async function listUsersForManagement(options?: {
       roleId: users.roleId,
       roleName: roles.nama,
       isSuperAdmin: users.isSuperAdmin,
+      accountKind: users.accountKind,
       divisiId: users.divisiId,
       divisiNama: divisi.nama,
       jabatan: users.jabatan,
@@ -515,6 +521,7 @@ export async function inviteUser(data: InviteUserInput) {
     const userId = crypto.randomUUID();
     await tx.insert(users).values({
       id: userId,
+      accountKind: parsed.accountKind ?? "unclassified",
       namaLengkap: parsed.namaLengkap,
       email: parsed.email,
       noHp: normalizedNoHp,
@@ -1274,4 +1281,34 @@ export async function deleteUser(data: DeleteUserInput) {
   revalidatePath("/pengaturan");
   revalidatePath("/pegawai");
   return { ok: true as const };
+}
+
+/** Classify existing accounts without changing roles, login status or history. */
+export async function updateAccountKind(input: unknown) {
+  const actor = await requireExplicitCapability("users:manage");
+  const parsed = z.object({
+    userId: z.string().min(1),
+    accountKind: z.enum(CLASSIFIED_ACCOUNT_KINDS),
+  }).parse(input);
+  const result = await db.transaction(async (tx) => {
+    const [target] = await tx.select({ accountKind: users.accountKind, isSuperAdmin: users.isSuperAdmin, role: users.role })
+      .from(users).where(eq(users.id, parsed.userId)).for("update");
+    if (!target) return { ok: false as const, error: "Akun tidak ditemukan." };
+    if ((target.isSuperAdmin || target.role === "admin") && actor.user.isSuperAdmin !== true) {
+      return { ok: false as const, error: "Hanya super admin dapat mengklasifikasi akun admin." };
+    }
+    if (target.accountKind === parsed.accountKind) return { ok: true as const };
+    await tx.update(users).set({ accountKind: parsed.accountKind, updatedAt: new Date() }).where(eq(users.id, parsed.userId));
+    await writeAuditLog({
+      userId: actor.user.id, aksi: "ACCOUNT_KIND_UPDATED", entitasType: "users", entitasId: parsed.userId,
+      detail: { previous: target.accountKind, next: parsed.accountKind },
+    }, tx);
+    return { ok: true as const };
+  });
+  if (result.ok) {
+    updateTag(DASHBOARD_TAGS.kepegawaian);
+    updateTag(DASHBOARD_TAGS.persuratan);
+    for (const path of ["/pengaturan", "/pegawai", "/divisi", "/dashboard", "/cuti", "/cuti/kelola", "/absensi", "/penilaian-kinerja"]) revalidatePath(path);
+  }
+  return result;
 }

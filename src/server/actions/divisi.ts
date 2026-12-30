@@ -1,7 +1,8 @@
 ﻿"use server";
 
-import { asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { employeeIdentity } from "@/server/lib/employee-identity";
 import { db } from "@/server/db";
 import { writeAuditLog } from "@/server/lib/audit";
 import { divisi, users, auditLog } from "@/server/db/schema";
@@ -36,7 +37,7 @@ export async function listDivisi(): Promise<DivisiRow[]> {
       jumlahPegawai: sql<number>`count(${users.id})::int`.as("jumlah_pegawai"),
     })
     .from(divisi)
-    .leftJoin(users, eq(users.divisiId, divisi.id))
+    .leftJoin(users, and(eq(users.divisiId, divisi.id), employeeIdentity()))
     .groupBy(divisi.id)
     .orderBy(asc(divisi.nama));
   return rows;
@@ -121,7 +122,7 @@ export async function deleteDivisi(data: { id: number }) {
   if (count > 0) {
     return {
       ok: false as const,
-      error: `Tidak bisa dihapus: masih ada ${count} pegawai terdaftar di divisi ini.`,
+      error: `Tidak bisa dihapus: masih ada ${count} akun terdaftar di divisi ini.`,
     };
   }
 

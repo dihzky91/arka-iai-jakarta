@@ -223,6 +223,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
     getGroupShiftStartTimesForDateInTxMock.mockResolvedValue([]);
     requireSessionMock.mockResolvedValue({ user: { id: "u-1" } });
     getAttendanceAccessMock.mockResolvedValue({
+      isEmployee: true,
       userId: "u-1",
       isActive: true,
       canManageLegacyAbsensiConfig: false,
@@ -233,6 +234,17 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each(["system", "test", "non_employee", "unclassified"])("EM-03 denies clock-in for active %s accounts", async (accountKind) => {
+    const insert = vi.fn();
+    const row = { id: "u-1", isActive: true, accountKind };
+    dbMock.transaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) => cb({
+      select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }),
+      insert,
+    }));
+    expect(await clockIn({ modeKerja: "wfo", ...GPS })).toMatchObject({ ok: false, error: expect.stringContaining("pegawai aktif") });
+    expect(insert).not.toHaveBeenCalled();
   });
 
   it("F2-REV-01: clockIn, clockOut, and assignAttendanceGroupMembership strictly use server time and ignore any extra caller-supplied options.now", async () => {
@@ -287,7 +299,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
             return {
             where: (condition: SQL) => ({
               limit: () => {
-                if (table === users) return Promise.resolve([{ id: "u-1", isActive: true }]);
+                if (table === users) return Promise.resolve([{ id: "u-1", isActive: true, accountKind: "employee" }]);
                 if (table === absensiKaryawan) return Promise.resolve(storedRows.filter((row) => params(condition).includes(row.tanggal)));
                 return Promise.resolve([]);
               },
@@ -371,7 +383,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
                 if (table === users) {
                   const lock = () => {
                     userLockCalls += 1;
-                    return Promise.resolve([{ id: "u-1", isActive: true }]);
+                    return Promise.resolve([{ id: "u-1", isActive: true, accountKind: "employee" }]);
                   };
                   return { for: lock, orderBy: () => ({ for: lock }) };
                 }
@@ -536,7 +548,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
               where: () => {
                 if (table === users) {
                   {
-                  const lock = () => Promise.resolve([{ id: "u-1", isActive: true }]);
+                  const lock = () => Promise.resolve([{ id: "u-1", isActive: true, accountKind: "employee" }]);
                   return { for: lock, orderBy: () => ({ for: lock }) };
                 }
                 }
@@ -720,7 +732,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
           return {
             where: (condition: SQL) => ({
               limit: () => {
-                if (table === users) return Promise.resolve([{ id: "u-1", isActive: true }]);
+                if (table === users) return Promise.resolve([{ id: "u-1", isActive: true, accountKind: "employee" }]);
                 if (table === absensiKaryawan) {
                   const found = dbRows.find(
                     (r) => r.sumber === "arka" && params(condition).includes(r.tanggal),
@@ -902,6 +914,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
 
   it("F2-REV-06: listEffectiveAttendance pre-filters candidate users and early-exits chunk resolution when includeStats=false, while getEffectiveAttendanceStats computes aggregates separately", async () => {
     getAttendanceAccessMock.mockResolvedValue({
+      isEmployee: true,
       userId: "sa-1",
       isActive: true,
       isSuperAdmin: true,
@@ -1068,7 +1081,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
           return {
             where: (condition: SQL) => ({
               limit: () => {
-                if (table === users) return Promise.resolve([{ id: "u-1", isActive: true }]);
+                if (table === users) return Promise.resolve([{ id: "u-1", isActive: true, accountKind: "employee" }]);
                 if (table === absensiKaryawan) {
                   const found = rows.find((r) => params(condition).includes(r.tanggal));
                   return Promise.resolve(found ? [found] : []);
@@ -1175,7 +1188,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
             where: () => {
               if (table === users) {
                 {
-                  const lock = () => Promise.resolve([{ id: "u-1", isActive: true }]);
+                  const lock = () => Promise.resolve([{ id: "u-1", isActive: true, accountKind: "employee" }]);
                   return { for: lock, orderBy: () => ({ for: lock }) };
                 }
               }
@@ -1277,6 +1290,7 @@ describe("Fase 2 Review Fixes — F2-REV-01 s.d. F2-REV-06", () => {
 
   it("F2-REV-09: enforces identical global ordering (workDate DESC, nama ASC, id ASC) across >20 users & 2 dates with and without includeStats, without scanning older dates on page 1", async () => {
     getAttendanceAccessMock.mockResolvedValue({
+      isEmployee: true,
       userId: "sa-1",
       isActive: true,
       isSuperAdmin: true,

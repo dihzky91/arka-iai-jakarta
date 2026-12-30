@@ -27,6 +27,7 @@ vi.mock("@/server/actions/auth", () => ({
     return holder.session;
   },
   getAttendanceAccess: async () => ({
+    isEmployee: true,
     userId: holder.session.user.id,
     isSuperAdmin: false,
     isActive: true,

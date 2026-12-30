@@ -21,6 +21,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import type { FormField } from "@/components/ppl-evaluasi/form-builder/types";
+import { ACCOUNT_KINDS } from "@/lib/account-kind";
 
 export interface MateriItem {
   judul: string;
@@ -80,6 +81,8 @@ export const statusPernikahanEnum = pgEnum("status_pernikahan", [
 ]);
 
 export const genderEnum = pgEnum("gender", ["Laki-laki", "Perempuan"]);
+
+export const accountKindEnum = pgEnum("account_kind", ACCOUNT_KINDS);
 
 export const jenisPegawaiEnum = pgEnum("jenis_pegawai", [
   "Tetap",
@@ -274,7 +277,8 @@ export const users = pgTable("users", {
   divisiId: integer("divisi_id").references(() => divisi.id),
   jabatan: varchar("jabatan", { length: 150 }),
   levelJabatan: varchar("level_jabatan", { length: 50 }),
-  jenisPegawai: jenisPegawaiEnum("jenis_pegawai").default("Tetap"),
+  accountKind: accountKindEnum("account_kind").notNull().default("unclassified"),
+  jenisPegawai: jenisPegawaiEnum("jenis_pegawai"),
   tanggalMasuk: date("tanggal_masuk"),
   avatarUrl: text("avatar_url"),
   qrContactUrl: text("qr_contact_url"),

@@ -1,5 +1,6 @@
 import "server-only";
 import { eq } from "drizzle-orm";
+import { activeEmployeeIdentity } from "@/server/lib/employee-identity";
 import { db } from "@/server/db";
 import { roleCapabilities, userCapabilityOverrides, userRoles, users } from "@/server/db/schema";
 import { canCreateLeave } from "@/lib/rbac/leave-eligibility";
@@ -7,8 +8,8 @@ import { canCreateLeave } from "@/lib/rbac/leave-eligibility";
 /** Internal only: callers must enforce saldo_cuti permissions before use. Four batch reads, no per-user queries. */
 export async function listEligibleLeaveUsers() {
   const [active, roles, extra, overrides] = await Promise.all([
-    db.select({ id: users.id, role: users.role, roleId: users.roleId, isSuperAdmin: users.isSuperAdmin })
-      .from(users).where(eq(users.isActive, true)),
+    db.select({ id: users.id, accountKind: users.accountKind, role: users.role, roleId: users.roleId, isSuperAdmin: users.isSuperAdmin })
+      .from(users).where(activeEmployeeIdentity()),
     db.select({ roleId: roleCapabilities.roleId }).from(roleCapabilities)
       .where(eq(roleCapabilities.capability, "cuti:create")),
     db.select({ userId: userRoles.userId, roleId: userRoles.roleId }).from(userRoles),
@@ -25,6 +26,7 @@ export async function listEligibleLeaveUsers() {
   const overrideByUser = new Map(overrides.map((item) => [item.userId, item.effect]));
   return active.filter((u) => canCreateLeave({
     isActive: true,
+    accountKind: u.accountKind,
     isSuperAdmin: u.isSuperAdmin === true,
     role: u.role,
     roleId: u.roleId,

@@ -3,6 +3,7 @@
 import { and, desc, eq, gte, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
+import { employeeExists } from "@/server/lib/employee-identity";
 import { db } from "@/server/db";
 import { absenceReports, absensiKaryawan, attendanceCorrectionEffective, pengajuanCuti, users } from "@/server/db/schema";
 import { requireSession } from "@/server/actions/auth";
@@ -61,6 +62,7 @@ export async function createAbsenceReport(input: unknown) {
   const id = crypto.randomUUID();
   await db.transaction(async tx => {
     await lockAttendanceUserRows(tx,[userId]);
+    if (!await employeeExists(userId, true, tx)) throw new Error("Hanya pegawai aktif dapat membuat laporan.");
     await lockAttendanceDayPairs(tx,enumerateDates(data.startDate,data.endDate).map(workDate=>({userId,workDate})));
     const [overlap] = await tx.select({ id: absenceReports.id }).from(absenceReports).where(and(
       eq(absenceReports.userId, userId), ne(absenceReports.status, "rejected"),

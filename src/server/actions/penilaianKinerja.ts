@@ -2,6 +2,7 @@
 
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { employeeExists, activeEmployeeIdentity } from "@/server/lib/employee-identity";
 import { db } from "@/server/db";
 import {
   penilaianTemplate,
@@ -474,6 +475,7 @@ export async function listPenilaian(opts?: {
 export async function createPenilaian(data: unknown) {
   const session = await requirePermission("penilaianKinerja", "create");
   const parsed = penilaianCreateSchema.parse(data);
+  if (!await employeeExists(parsed.userId, true)) return { ok: false, error: "Target bukan pegawai aktif." };
 
   // Verify periode is open
   const [periode] = await db
@@ -880,7 +882,7 @@ export async function listKaryawanForPenilaian(): Promise<KaryawanOption[]> {
     })
     .from(users)
     .leftJoin(divisi, eq(users.divisiId, divisi.id))
-    .where(eq(users.isActive, true))
+    .where(activeEmployeeIdentity())
     .orderBy(asc(users.namaLengkap));
 
   return rows;

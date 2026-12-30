@@ -54,6 +54,7 @@ import {
   kelengkapanSchema,
 } from "@/lib/validators/pegawai.schema";
 import { requireCapability, requirePermission, requireSession, getCurrentUserAccess } from "./auth";
+import { employeeExists, employeeIdentity } from "@/server/lib/employee-identity";
 import { inviteUser } from "./invitations";
 
 /**
@@ -66,6 +67,7 @@ async function requirePegawaiSubEntityAccess(
 ): Promise<AuthSession> {
   const session = await requireSession();
   const access = await getCurrentUserAccess();
+  if (!await employeeExists(targetUserId)) throw new Error("Pegawai tidak ditemukan.");
 
   if (access?.isSuperAdmin) return session;
   if (access?.capabilities.includes("pegawai:manage")) return session;
@@ -99,7 +101,7 @@ export async function listPegawai(options?: {
   cursor?: string;
   limit?: number;
 }): Promise<{ rows: PegawaiListRow[]; nextCursor: string | null; total: number }> {
-  await requireSession();
+  await requirePermission("pegawai", "view");
 
   const limit = options?.limit ?? 200;
   const cursorDate = options?.cursor ? new Date(options.cursor) : undefined;
@@ -107,7 +109,7 @@ export async function listPegawai(options?: {
   // Total count
   const totalRows = await db
     .select({ count: sql<number>`count(*)::int` })
-    .from(users);
+    .from(users).where(employeeIdentity());
   const total = Number(totalRows[0]?.count ?? 0);
 
   const rows = await db
@@ -133,7 +135,7 @@ export async function listPegawai(options?: {
     .from(users)
     .leftJoin(divisi, eq(users.divisiId, divisi.id))
     .leftJoin(pegawaiBiodata, eq(pegawaiBiodata.userId, users.id))
-    .where(cursorDate ? lt(users.createdAt, cursorDate) : undefined)
+    .where(and(employeeIdentity(), cursorDate ? lt(users.createdAt, cursorDate) : undefined))
     .orderBy(desc(users.createdAt))
     .limit(limit + 1);
 
@@ -165,7 +167,7 @@ export async function listPegawaiWithBiodata(options?: {
 
   const totalRows = await db
     .select({ count: sql<number>`count(*)::int` })
-    .from(users);
+    .from(users).where(employeeIdentity());
   const total = Number(totalRows[0]?.count ?? 0);
 
   const rows = await db
@@ -204,7 +206,7 @@ export async function listPegawaiWithBiodata(options?: {
     .from(users)
     .leftJoin(divisi, eq(users.divisiId, divisi.id))
     .leftJoin(pegawaiBiodata, eq(pegawaiBiodata.userId, users.id))
-    .where(cursorDate ? lt(users.createdAt, cursorDate) : undefined)
+    .where(and(employeeIdentity(), cursorDate ? lt(users.createdAt, cursorDate) : undefined))
     .orderBy(desc(users.createdAt))
     .limit(limit + 1);
 
@@ -326,6 +328,7 @@ export async function createPegawai(data: unknown) {
       jabatan: parsed.jabatan,
       noHp: parsed.noHp ?? undefined,
       deliveryChannel: parsed.noHp ? "whatsapp" : "email",
+      accountKind: "employee",
     });
 
     if (!inviteResult.ok) {
@@ -375,7 +378,7 @@ export async function createPegawai(data: unknown) {
     const userId = crypto.randomUUID();
     const [userRow] = await tx
       .insert(users)
-      .values({ id: userId, ...parsed })
+      .values({ id: userId, ...parsed, accountKind: "employee" })
       .returning();
 
     await tx.insert(account).values({
@@ -433,7 +436,7 @@ export async function updatePegawai(data: unknown) {
       isActive: users.isActive,
     })
     .from(users)
-    .where(eq(users.id, parsed.id))
+    .where(and(eq(users.id, parsed.id), employeeIdentity()))
     .limit(1);
 
   if (!existing) {
@@ -488,7 +491,7 @@ export async function updatePegawai(data: unknown) {
           isActive: parsed.isActive,
           updatedAt: new Date(),
         })
-        .where(eq(users.id, parsed.id))
+        .where(and(eq(users.id, parsed.id), employeeIdentity()))
         .returning();
 
       if (updated?.isActive === false) {
@@ -558,7 +561,7 @@ export async function deletePegawai(data: unknown) {
   const [target] = await db
     .select({ id: users.id, namaLengkap: users.namaLengkap, email: users.email })
     .from(users)
-    .where(eq(users.id, parsed.id));
+    .where(and(eq(users.id, parsed.id), employeeIdentity()));
 
   if (!target) {
     return { ok: false as const, error: "Pegawai tidak ditemukan." };
@@ -1100,7 +1103,7 @@ export async function upsertIntegritas(data: unknown) {
 export type KelengkapanRow = typeof pegawaiKelengkapan.$inferSelect;
 
 export async function getKelengkapan(userId: string): Promise<KelengkapanRow | null> {
-  await requireSession();
+  await requirePegawaiSubEntityAccess(userId);
   const [row] = await db
     .select()
     .from(pegawaiKelengkapan)

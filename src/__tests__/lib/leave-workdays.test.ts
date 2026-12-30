@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isCoveredByLeaveSnapshot, leaveRangeDates, summarizeLeaveWorkdays, type LeaveWorkdayFact } from "@/lib/leave-workdays";
 import { isAbsenceReportDateAllowed, isSickEvidenceRequired, sickEvidenceDeadline, getSickEvidenceState } from "@/lib/absence-policy";
 
-const dates = ["2026-12-18", "2026-12-19", "2026-12-20"];
+const dates = ["2026-12-18", "2026-12-19", "2026-12-20"] as const;
 const fact = (workDate: string, state: string, obligation: LeaveWorkdayFact["obligation"]): LeaveWorkdayFact =>
   ({ workDate, state, obligation, leave: "none", sessionState: "none" });
 

@@ -1,7 +1,9 @@
+import { isActiveEmployeeAccount, type AccountKind } from "@/lib/account-kind";
 import { DEFAULT_ROLE_CAPABILITIES } from "./capabilities";
 
 export type LeaveEligibilityInput = {
   isActive: boolean;
+  accountKind: AccountKind;
   isSuperAdmin: boolean;
   role: string | null;
   roleId: number | null;
@@ -12,8 +14,8 @@ export type LeaveEligibilityInput = {
 
 /** Match the effective cuti:create check, including the legacy staff fallback. */
 export function canCreateLeave(input: LeaveEligibilityInput): boolean {
-  if (!input.isActive) return false;
-  if (input.isSuperAdmin || input.role === "admin") return true;
+  if (!isActiveEmployeeAccount(input)) return false;
+  if (input.isSuperAdmin) return true;
   if (input.createOverride === "grant") return true;
   if (input.createOverride === "revoke") return false;
   const roleIds = [

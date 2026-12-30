@@ -67,6 +67,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@/components/ui/tabs";
+import { ACCOUNT_KIND_LABELS, CLASSIFIED_ACCOUNT_KINDS, type AccountKind } from "@/lib/account-kind";
 import { formatTanggal } from "@/lib/utils";
 import {
   inviteUserSchema,
@@ -78,6 +79,7 @@ import {
   resendInvite,
   resendUserInvitation,
   updateUserEmail,
+  updateAccountKind,
   cancelInvite,
   toggleUserStatus,
   adminResetPassword,
@@ -173,6 +175,8 @@ export function ManajemenUserCard({
   const router = useRouter();
   const [activeTab, setActiveTab] = useState("users");
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [kindTarget, setKindTarget] = useState<UserRow | null>(null);
+  const [kindValue, setKindValue] = useState<AccountKind>("unclassified");
   const [accessTarget, setAccessTarget] = useState<UserRow | null>(null);
   const [emailTarget, setEmailTarget] = useState<UserRow | null>(null);
   const [resendTarget, setResendTarget] = useState<ResendTarget | null>(null);
@@ -192,6 +196,7 @@ export function ManajemenUserCard({
         u.divisiNama ?? "",
         u.roleName ?? u.role ?? "",
         u.jabatan ?? "",
+        ACCOUNT_KIND_LABELS[u.accountKind],
       ]
         .join(" ")
         .toLowerCase()
@@ -380,6 +385,7 @@ export function ManajemenUserCard({
                             {user.namaLengkap}
                           </p>
                           <UserStatusBadge isActive={user.isActive} />
+                          <Badge variant={user.accountKind === "unclassified" ? "secondary" : "outline"}>{ACCOUNT_KIND_LABELS[user.accountKind]}</Badge>
                           {user.isPendingActivation && (
                             <Badge
                               variant="outline"
@@ -432,6 +438,9 @@ export function ManajemenUserCard({
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
+                            <DropdownMenuItem onClick={() => { setKindTarget(user); setKindValue(user.accountKind); }}>
+                              <Edit3 className="mr-2 h-4 w-4" /> Klasifikasi Akun
+                            </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => setAccessTarget(user)}>
                               <Edit3 className="mr-2 h-4 w-4" />
                               Ubah Akses
@@ -610,6 +619,33 @@ export function ManajemenUserCard({
         </CardContent>
       </Card>
 
+      <Dialog open={Boolean(kindTarget)} onOpenChange={(open) => { if (!open) setKindTarget(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Klasifikasi Akun</DialogTitle>
+            <DialogDescription>{kindTarget?.namaLengkap} — mengubah status kepegawaian, bukan role atau akses login. Histori tetap disimpan.</DialogDescription>
+          </DialogHeader>
+          <Label htmlFor="account-kind">Jenis akun</Label>
+          <Select value={kindValue} onValueChange={(value) => setKindValue(value as AccountKind)}>
+            <SelectTrigger id="account-kind"><SelectValue placeholder="Pilih klasifikasi" /></SelectTrigger>
+            <SelectContent>{CLASSIFIED_ACCOUNT_KINDS.map((kind) => <SelectItem key={kind} value={kind}>{ACCOUNT_KIND_LABELS[kind]}</SelectItem>)}</SelectContent>
+          </Select>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setKindTarget(null)}>Batal</Button>
+            <Button disabled={isPending || kindValue === "unclassified" || !kindTarget || kindValue === kindTarget.accountKind} onClick={() => {
+              if (!kindTarget) return;
+              startTransition(async () => {
+                try {
+                  const result = await updateAccountKind({ userId: kindTarget.id, accountKind: kindValue });
+                  if (!result.ok) { toast.error(result.error); return; }
+                  toast.success("Klasifikasi akun diperbarui.");
+                  setKindTarget(null); router.refresh();
+                } catch { toast.error("Klasifikasi gagal diperbarui."); }
+              });
+            }}>Simpan</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {/* Invite dialog */}
       <InviteDialog
         open={inviteOpen}
@@ -715,6 +751,7 @@ function InviteDialog({
       email: "",
       noHp: "",
       deliveryChannel: "whatsapp",
+      accountKind: "unclassified",
       roleId: roleOptions[0]?.id ?? 0,
       divisiId: undefined,
       jabatan: "",
@@ -856,6 +893,16 @@ function InviteDialog({
               )}
             />
 
+            <FormField control={form.control} name="accountKind" render={({ field }) => (
+              <FormItem>
+                <FormLabel>Jenis akun</FormLabel>
+                <Select value={field.value ?? "unclassified"} onValueChange={field.onChange}>
+                  <FormControl><SelectTrigger><SelectValue /></SelectTrigger></FormControl>
+                  <SelectContent>{(["unclassified", ...CLASSIFIED_ACCOUNT_KINDS] as const).map((kind) => <SelectItem key={kind} value={kind}>{ACCOUNT_KIND_LABELS[kind]}</SelectItem>)}</SelectContent>
+                </Select>
+                <FormMessage />
+              </FormItem>
+            )} />
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField
                 control={form.control}
