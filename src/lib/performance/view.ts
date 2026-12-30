@@ -3,9 +3,9 @@ export const formatWaktu = (value: Date | string | null) =>
     ? `${new Intl.DateTimeFormat("id-ID", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Jakarta" }).format(new Date(value))} WIB`
     : null;
 
-/** Nilai pada pengajuan penilai yang terakhir, untuk menandai koreksi sesudahnya. */
+/** Nilai pada pengajuan pertama penilai (events urut lama ke baru), agar nilai asli tetap terlihat setelah diajukan ulang. */
 export function initialScores(events: readonly { aksi: string; detail: unknown }[]): Record<number, number | null> {
-  const submitted = [...events].reverse().find((event) => event.aksi === "submitted");
+  const submitted = events.find((event) => event.aksi === "submitted");
   const items = (submitted?.detail as { items?: { id: number; nilai: number | null }[] } | null | undefined)?.items ?? [];
   return Object.fromEntries(items.map((item) => [item.id, item.nilai]));
 }

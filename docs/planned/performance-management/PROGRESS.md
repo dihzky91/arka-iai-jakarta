@@ -113,10 +113,11 @@ Pra-UAT dijalankan Claude pada `39c4793` dengan Postgres lokal sementara dan dat
 | Browser (build production lokal), "Buat periode" 12 kali | macet 12 sebelum, 0 sesudah |
 | Browser, alur PM-05 langkah 1–7 dengan data sintetis | lulus |
 
+Keputusan PO (30 Desember 2026): "Nilai awal" menampilkan pengajuan pertama penilai, bukan yang terakhir, sehingga nilai asli tetap terlihat setelah dikembalikan dan diajukan ulang. Sudah diterapkan di `initialScores`.
+
 Gap tersisa:
 
 - Setelah simpan, layar kadang telat sekitar 4 detik lalu pulih sendiri (1 dari 25; sebelumnya 3 dari 25). Pada editor template, ketikan selama jeda itu dapat hilang.
-- "Nilai awal" memakai pengajuan terakhir, sehingga nilai asli penilai tidak tampil lagi setelah dikembalikan dan diajukan ulang. Menunggu keputusan PO.
 - Format bobot XLSX `0.##%`, pemisah desimal, dan total di layar ponsel belum dirapikan.
 - Data pertama yang direncanakan PO: Triwulan III 2026, setelah rilis production disetujui.
 
