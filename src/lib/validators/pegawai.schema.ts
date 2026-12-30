@@ -26,6 +26,9 @@ export const pegawaiCreateSchema = z.object({
 
 export const pegawaiUpdateSchema = pegawaiCreateSchema.extend({
   id: userId,
+  // null mengosongkan isian; undefined membiarkan nilai lama.
+  emailPribadi: pegawaiCreateSchema.shape.emailPribadi.nullable(),
+  tanggalMasuk: pegawaiCreateSchema.shape.tanggalMasuk.nullable(),
   isActive: z.boolean().optional(),
 });
 

@@ -98,6 +98,28 @@ Disetujui PO untuk commit dan push feature branch (tanpa merge `main`).
 
 PDF diperiksa secara visual dengan data sintetis. Belum dilakukan: klik alur di browser, pemeriksaan XLSX di Excel, tampilan mobile, uji konkurensi, review independen.
 
+## PM-04a — Perbaikan dari pra-UAT (30 Desember 2026)
+
+Pra-UAT dijalankan Claude pada `39c4793` dengan Postgres lokal sementara dan data sintetis; bukan UAT PO dan bukan review independen. Disetujui PO untuk commit dan push feature branch (tanpa merge `main`).
+
+- Halaman macet setelah "Buat periode" atau "Mulai penilaian": `router.refresh()` tepat setelah `router.push()` membatalkan navigasi. `use-performance-action.ts` kini melakukan salah satu saja, dan aksi server berjalan di luar transition.
+- Form Pegawai menolak Email Pribadi atau Tanggal Masuk kosong. Keduanya kini boleh kosong; mengosongkan isian lama saat ubah data benar-benar menghapusnya.
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm test -- --maxWorkers=2` | exit 0; 1035 passed, 65 skipped, 0 failed (6 test baru) |
+| `npm run typecheck` | exit 0 |
+| ESLint pada file yang diubah | exit 0 |
+| Browser (build production lokal), "Buat periode" 12 kali | macet 12 sebelum, 0 sesudah |
+| Browser, alur PM-05 langkah 1–7 dengan data sintetis | lulus |
+
+Gap tersisa:
+
+- Setelah simpan, layar kadang telat sekitar 4 detik lalu pulih sendiri (1 dari 25; sebelumnya 3 dari 25). Pada editor template, ketikan selama jeda itu dapat hilang.
+- "Nilai awal" memakai pengajuan terakhir, sehingga nilai asli penilai tidak tampil lagi setelah dikembalikan dan diajukan ulang. Menunggu keputusan PO.
+- Format bobot XLSX `0.##%`, pemisah desimal, dan total di layar ponsel belum dirapikan.
+- Data pertama yang direncanakan PO: Triwulan III 2026, setelah rilis production disetujui.
+
 ## Berikutnya
 
 PM-05: UAT lokal oleh PO.

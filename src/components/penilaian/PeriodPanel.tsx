@@ -76,7 +76,7 @@ export function PeriodPanel({
           onClick={() => run(
             () => createPerformancePeriod({ tahun: Number(tahun), triwulan: Number(triwulan) }),
             "Periode dibuat.",
-            ({ id }) => router.push(`/penilaian?periode=${id}`),
+            ({ id }) => `/penilaian?periode=${id}`,
           )}>
           Buat periode
         </Button>
@@ -99,7 +99,7 @@ export function PeriodPanel({
             onClick={() => run(
               () => createPerformanceAssessment({ periodId: selected.id, subjectUserId: subjectId }),
               "Penilaian dibuat.",
-              ({ id }) => router.push(`/penilaian/${id}`),
+              ({ id }) => `/penilaian/${id}`,
             )}>
             Mulai penilaian
           </Button>
