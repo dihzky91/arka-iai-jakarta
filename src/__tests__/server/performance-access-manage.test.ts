@@ -23,7 +23,7 @@ import * as actions from "@/server/actions/performance";
 import { GET } from "@/app/api/penilaian/[id]/[format]/route";
 import { hasPerformanceAccess } from "@/server/lib/performance/access";
 
-const viewer = [{ peran: "pemantau", isSuperAdmin: true }];
+const viewer = [{ userId: "sintetis", peran: "pemantau", isSuperAdmin: true }];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -39,7 +39,7 @@ describe("pengaturan akses", () => {
   });
 
   it("mewajibkan alasan", async () => {
-    mocks.results = [[{ id: "sintetis" }]];
+    mocks.results = [[{ userId: "sintetis", isSuperAdmin: true, peran: null }]];
     await expect(assignPerformanceAccess({ peran: "penilai", userId: "x", alasan: " " })).resolves.toMatchObject({ ok: false });
     expect(mocks.write).not.toHaveBeenCalled();
   });
@@ -69,10 +69,10 @@ describe("Pemantau", () => {
     ["savePerformanceTemplateDraft", { subjectUserId: "a", items }],
     ["activatePerformanceTemplate", { templateId: 1 }],
     ["createPerformanceAssessment", { periodId: 1, subjectUserId: "a" }],
-    ["submitPerformanceAssessment", step],
+    ["submitPerformanceAssessments", { steps: [step] }],
     ["returnPerformanceAssessment", { ...step, alasan: "Pengujian" }],
     ["approvePerformanceAssessment", step],
-    ["acknowledgePerformanceAssessment", step],
+    ["acknowledgePerformanceAssessments", { steps: [step] }],
     ["reopenPerformanceAssessment", { ...step, alasan: "Pengujian" }],
     ["applyLatestPerformanceTemplate", step],
   ] as const)("%s ditolak", async (name, input) => {

@@ -1,20 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { sectionTotal } from "@/lib/performance/calc";
-import { BAGIAN_LABEL, persen, type PERAN_LABEL } from "@/lib/performance/labels";
+import { angka, BAGIAN_LABEL, persen, type PERAN_LABEL } from "@/lib/performance/labels";
 import {
-  acknowledgePerformanceAssessment,
+  acknowledgePerformanceAssessments,
   applyLatestPerformanceTemplate,
   approvePerformanceAssessment,
   reopenPerformanceAssessment,
   returnPerformanceAssessment,
   savePerformanceScores,
-  submitPerformanceAssessment,
+  submitPerformanceAssessments,
 } from "@/server/actions/performance";
 import { usePerformanceAction } from "./use-performance-action";
 
@@ -37,15 +37,20 @@ export type AssessmentFormProps = {
   items: Item[];
   /** Nilai saat penilai mengajukan, per id kriteria. */
   nilaiAwal: Record<number, number | null>;
+  /** Memberi tahu rekap bahwa ada perubahan yang belum disimpan. */
+  onDirtyChange?: (dirty: boolean) => void;
 };
+
+const COLUMNS = "gap-2 p-3 lg:grid-cols-[2rem_1fr_6rem_4.5rem_5rem_14rem] lg:gap-3";
 
 const EDITOR = { draft: "penilai", submitted: "reviewer", reviewed: "mengetahui", acknowledged: null } as const;
 
 const toState = (items: Item[]) =>
   Object.fromEntries(items.map((item) => [item.id, { nilai: item.nilai === null ? "" : String(item.nilai), catatan: item.catatan ?? "" }]));
 
-export function AssessmentForm({ id, revision, status, peran, catatan, items, nilaiAwal }: AssessmentFormProps) {
+export function AssessmentForm({ id, revision, status, peran, catatan, items, nilaiAwal, onDirtyChange }: AssessmentFormProps) {
   const { pending, run } = usePerformanceAction();
+  const fieldId = useId();
   const [scores, setScores] = useState(() => toState(items));
   const [note, setNote] = useState(catatan ?? "");
   const [alasan, setAlasan] = useState("");
@@ -60,6 +65,10 @@ export function AssessmentForm({ id, revision, status, peran, catatan, items, ni
     () => note !== (catatan ?? "") || JSON.stringify(scores) !== JSON.stringify(toState(items)),
     [note, catatan, scores, items],
   );
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
   const complete = current.every((item) => item.nilai !== null);
   const step = { assessmentId: id, revision };
   const hasAwal = Object.keys(nilaiAwal).length > 0;
@@ -71,58 +80,53 @@ export function AssessmentForm({ id, revision, status, peran, catatan, items, ni
     <div className="space-y-6">
       {(["tugas", "perilaku"] as const).map((bagian) => (
         <section key={bagian} className="space-y-2">
-          <h2 className="text-base font-semibold">{BAGIAN_LABEL[bagian]}</h2>
-          <div className="overflow-x-auto rounded-xl border">
-            <table className="w-full min-w-[720px] text-sm">
-              <thead className="bg-muted/50 text-left">
-                <tr>
-                  <th className="p-2 w-10">No</th>
-                  <th className="p-2">Keterangan</th>
-                  <th className="p-2 w-28">Nilai</th>
-                  <th className="p-2 w-20">Bobot</th>
-                  <th className="p-2 w-24">Terbobot</th>
-                  <th className="p-2 w-56">Catatan</th>
-                </tr>
-              </thead>
-              <tbody>
-                {current.filter((item) => item.bagian === bagian).map((item) => (
-                  <tr key={item.id} className="border-t align-top">
-                    <td className="p-2">{item.urutan}</td>
-                    <td className="p-2 whitespace-pre-line">{item.uraian}</td>
-                    <td className="p-2">
-                      <Input type="number" min={0} max={100} step={1} disabled={!editable || pending}
-                        aria-label={`Nilai ${bagian} ${item.urutan}`}
-                        value={scores[item.id]?.nilai ?? ""}
-                        onChange={(event) => update(item.id, "nilai", event.target.value)} />
-                      {hasAwal && nilaiAwal[item.id] !== undefined && nilaiAwal[item.id] !== item.nilai && (
-                        <p className="mt-1 text-xs text-muted-foreground">Nilai awal: {nilaiAwal[item.id] ?? "-"}</p>
-                      )}
-                    </td>
-                    <td className="p-2">{persen(item.bobotBp)}</td>
-                    <td className="p-2">{item.nilai === null ? "-" : (item.nilai * item.bobotBp) / 10000}</td>
-                    <td className="p-2">
-                      <Input disabled={!editable || pending} aria-label={`Catatan ${bagian} ${item.urutan}`}
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-base font-semibold">{BAGIAN_LABEL[bagian]}</h2>
+            <p className="shrink-0 text-sm font-semibold">
+              Jumlah: <span data-testid={`total-${bagian}`}>{angka(invalid ? null : sectionTotal(current, bagian))}</span>
+            </p>
+          </div>
+          {/* Satu DOM untuk semua layar: kartu di ponsel, baris berkolom mulai lg. */}
+          <div className="rounded-xl border text-sm">
+            <div aria-hidden className={`hidden bg-muted/50 font-medium lg:grid ${COLUMNS}`}>
+              <span>No</span><span>Keterangan</span><span>Nilai</span><span>Bobot</span><span>Terbobot</span><span>Catatan</span>
+            </div>
+            <ul className="divide-y lg:border-t">
+              {current.filter((item) => item.bagian === bagian).map((item) => (
+                <li key={item.id} className={`grid ${COLUMNS} grid-cols-[1.5rem_1fr_1fr] items-start`}>
+                  <span>{item.urutan}</span>
+                  <p className="col-span-2 whitespace-pre-line break-words lg:col-span-1">{item.uraian}</p>
+                  <div className="col-start-2 lg:col-start-auto">
+                    <Input type="number" inputMode="numeric" min={0} max={100} step={1} disabled={!editable || pending}
+                      placeholder="Nilai" aria-label={`Nilai ${bagian} ${item.urutan}`}
+                      value={scores[item.id]?.nilai ?? ""}
+                      onChange={(event) => update(item.id, "nilai", event.target.value)} />
+                    {hasAwal && nilaiAwal[item.id] !== undefined && nilaiAwal[item.id] !== item.nilai && (
+                      <p className="mt-1 text-xs text-muted-foreground">Nilai awal: {nilaiAwal[item.id] ?? "-"}</p>
+                    )}
+                  </div>
+                  <span className="text-muted-foreground max-lg:hidden">{persen(item.bobotBp)}</span>
+                  <span className="max-lg:hidden">{angka(item.nilai === null ? null : (item.nilai * item.bobotBp) / 10000)}</span>
+                  <p className="self-center text-muted-foreground lg:hidden">
+                    × {persen(item.bobotBp)} = {angka(item.nilai === null ? null : (item.nilai * item.bobotBp) / 10000)}
+                  </p>
+                  {(editable || item.catatan) && (
+                    <div className="col-span-2 col-start-2 lg:col-span-1 lg:col-start-auto">
+                      <Input disabled={!editable || pending} placeholder="Catatan (opsional)" aria-label={`Catatan ${bagian} ${item.urutan}`}
                         value={scores[item.id]?.catatan ?? ""}
                         onChange={(event) => update(item.id, "catatan", event.target.value)} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr className="border-t bg-muted/50 font-semibold">
-                  <td className="p-2" colSpan={4}>Jumlah</td>
-                  <td className="p-2" data-testid={`total-${bagian}`}>{invalid ? "-" : sectionTotal(current, bagian) ?? "-"}</td>
-                  <td />
-                </tr>
-              </tfoot>
-            </table>
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ul>
           </div>
         </section>
       ))}
 
       <div className="space-y-1">
-        <Label htmlFor="catatan">Catatan umum</Label>
-        <Textarea id="catatan" disabled={!editable || pending} value={note} onChange={(event) => setNote(event.target.value)} />
+        <Label htmlFor={`${fieldId}-catatan`}>Catatan umum</Label>
+        <Textarea id={`${fieldId}-catatan`} disabled={!editable || pending} value={note} onChange={(event) => setNote(event.target.value)} />
       </div>
 
       {invalid && <p className="text-sm text-destructive">Nilai harus bilangan bulat 0 sampai 100.</p>}
@@ -141,7 +145,7 @@ export function AssessmentForm({ id, revision, status, peran, catatan, items, ni
           {status === "draft" && (
             <>
               <Button disabled={pending || dirty || !complete}
-                onClick={() => run(() => submitPerformanceAssessment(step), "Diajukan ke reviewer.")}>
+                onClick={() => run(() => submitPerformanceAssessments({ steps: [step] }), "Diajukan ke reviewer.")}>
                 Ajukan ke reviewer
               </Button>
               <Button variant="ghost" disabled={pending || dirty}
@@ -159,7 +163,7 @@ export function AssessmentForm({ id, revision, status, peran, catatan, items, ni
           {status === "reviewed" && (
             <Button disabled={pending || dirty}
               onClick={() => window.confirm("Tandai sudah mengetahui? Penilaian akan terkunci.") &&
-                run(() => acknowledgePerformanceAssessment(step), "Penilaian selesai.")}>
+                run(() => acknowledgePerformanceAssessments({ steps: [step] }), "Penilaian selesai.")}>
               Mengetahui
             </Button>
           )}
@@ -168,10 +172,10 @@ export function AssessmentForm({ id, revision, status, peran, catatan, items, ni
 
       {peran === "reviewer" && (status === "submitted" || status === "acknowledged") && (
         <div className="space-y-2 rounded-xl border p-4">
-          <Label htmlFor="alasan">{status === "submitted" ? "Alasan mengembalikan ke penilai" : "Alasan membuka kembali"}</Label>
-          <Textarea id="alasan" value={alasan} onChange={(event) => setAlasan(event.target.value)} />
+          <Label htmlFor={`${fieldId}-alasan`}>{status === "submitted" ? "Alasan mengembalikan ke penilai" : "Alasan membuka kembali"}</Label>
+          <Textarea id={`${fieldId}-alasan`} value={alasan} onChange={(event) => setAlasan(event.target.value)} />
           <Button variant="outline" disabled={pending || alasan.trim().length < 5 || (editable && dirty)}
-            onClick={() => run(
+            onClick={() => run<unknown>(
               () => (status === "submitted" ? returnPerformanceAssessment : reopenPerformanceAssessment)({ ...step, alasan }),
               status === "submitted" ? "Dikembalikan ke penilai." : "Dibuka kembali.",
               () => setAlasan(""),

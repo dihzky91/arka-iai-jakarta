@@ -77,23 +77,23 @@ describe.skipIf(!enabled)("workflow Performance 2.0 (Neon development)", () => {
       });
       const step = async () => ({ assessmentId: id, revision: (await read()).revision });
 
-      await expect(service.submitAssessment(tx, penilai, await step())).rejects.toThrow("belum dinilai");
+      await expect(service.submitAssessments(tx, penilai, [await step()])).rejects.toThrow("belum dinilai");
       await expect(service.saveScores(tx, reviewer, await scores(70))).rejects.toThrow("Forbidden");
       const stale = await scores(80);
       await service.saveScores(tx, penilai, stale);
       await expect(service.saveScores(tx, penilai, stale)).rejects.toThrow("sudah diubah");
-      await service.submitAssessment(tx, penilai, await step());
+      await service.submitAssessments(tx, penilai, [await step()]);
 
       await expect(service.saveScores(tx, penilai, await scores(100))).rejects.toThrow("Forbidden");
       await service.returnAssessment(tx, reviewer, { ...(await step()), alasan: "Perlu diperiksa" });
-      await service.submitAssessment(tx, penilai, await step());
+      await service.submitAssessments(tx, penilai, [await step()]);
       await service.saveScores(tx, reviewer, await scores(85));
-      await expect(service.acknowledgeAssessment(tx, mengetahui, await step())).rejects.toThrow("tidak berlaku");
+      await expect(service.acknowledgeAssessments(tx, mengetahui, [await step()])).rejects.toThrow("tidak berlaku");
       await expect(service.approveAssessment(tx, mengetahui, await step())).rejects.toThrow("Forbidden");
       await service.approveAssessment(tx, reviewer, await step());
       await expect(service.saveScores(tx, mengetahui, await scores(null))).rejects.toThrow("tidak boleh dikosongkan");
       await service.saveScores(tx, mengetahui, await scores(90));
-      await service.acknowledgeAssessment(tx, mengetahui, await step());
+      await service.acknowledgeAssessments(tx, mengetahui, [await step()]);
 
       let current = await read();
       expect(current).toMatchObject({

@@ -46,6 +46,7 @@ export const assessmentScoresSchema = z.object({
 });
 
 export const assessmentStepSchema = z.object({ assessmentId: id, revision });
+export const assessmentStepsSchema = z.object({ steps: z.array(assessmentStepSchema).min(1).max(100) });
 export const assessmentReasonSchema = z.object({ assessmentId: id, revision, alasan: reason });
 
 export const accessAssignSchema = z.object({

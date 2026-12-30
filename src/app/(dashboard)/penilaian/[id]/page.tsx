@@ -4,24 +4,27 @@ import { AssessmentForm } from "@/components/penilaian/AssessmentForm";
 import { Button } from "@/components/ui/button";
 import { AKSI_LABEL, periodLabel, STATUS_LABEL } from "@/lib/performance/labels";
 import { formatWaktu, initialScores, signatures } from "@/lib/performance/view";
-import { getPerformanceAssessment, getPerformanceRole } from "@/server/actions/performance";
-import { hasPerformanceAccess } from "@/server/lib/performance/access";
+import { db } from "@/server/db";
+import { getPerformanceActor } from "@/server/lib/performance/access";
+import { getAssessment, PerformanceError } from "@/server/lib/performance/service";
 
 export const dynamic = "force-dynamic";
 
 export default async function PenilaianDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  if (!(await hasPerformanceAccess())) notFound();
+  const actor = await getPerformanceActor();
+  if (!actor) notFound();
   const { id } = await params;
-  const [role, result] = await Promise.all([getPerformanceRole(), getPerformanceAssessment(id)]);
-  if (!role.ok || !result.ok) notFound();
-  const data = result.data;
+  const data = await getAssessment(db, id).catch((error) => {
+    if (error instanceof PerformanceError) notFound();
+    throw error;
+  });
 
   return (
     <PageWrapper
       title={data.subjectNama}
       description={[data.subjectJabatan ?? "Jabatan belum diisi", data.subjectDivisi, periodLabel(data.period), STATUS_LABEL[data.status]].filter(Boolean).join(" · ")}
       backHref={`/penilaian?periode=${data.periodId}`}
-      action={role.data !== "pemantau" && (["pdf", "xlsx"] as const).map((format) => (
+      action={actor.peran !== "pemantau" && (["pdf", "xlsx"] as const).map((format) => (
         <Button key={format} asChild variant="outline">
           <a href={`/api/penilaian/${data.id}/${format}`}>Unduh {format.toUpperCase()}</a>
         </Button>
@@ -35,7 +38,7 @@ export default async function PenilaianDetailPage({ params }: { params: Promise<
         id={data.id}
         revision={data.revision}
         status={data.status}
-        peran={role.data}
+        peran={actor.peran}
         catatan={data.catatan}
         items={data.items}
         nilaiAwal={initialScores(data.events)}

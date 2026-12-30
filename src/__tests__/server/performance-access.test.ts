@@ -35,6 +35,7 @@ vi.mock("@/server/lib/performance/account-protection", () => ({
 }));
 
 import * as actions from "@/server/actions/performance";
+import { requirePerformanceAccess } from "@/server/lib/performance/access";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,8 +51,8 @@ describe("akses Performance 2.0", () => {
   });
 
   it("memakai peran dari tabel akses", async () => {
-    mocks.rows = [{ peran: "reviewer" }];
-    await expect(actions.getPerformanceRole()).resolves.toEqual({ ok: true, data: "reviewer" });
+    mocks.rows = [{ userId: "synthetic-superadmin", peran: "reviewer" }];
+    await expect(requirePerformanceAccess()).resolves.toEqual({ userId: "synthetic-superadmin", peran: "reviewer" });
   });
 });
 

@@ -1,25 +1,15 @@
 import "server-only";
-import { and, asc, eq } from "drizzle-orm";
-import { requireSession } from "@/server/actions/auth";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/server/db";
-import { performanceAssessment, users } from "@/server/db/schema";
-import { hasPerformanceAccess } from "./access";
+import { performanceAssessment } from "@/server/db/schema";
+import { getPerformanceIdentity, hasPerformanceAccess } from "./access";
 import { listPeriods } from "./service";
 
-/**
- * Pemantauan status untuk super admin: periode, nama pegawai, dan tahap saja.
- * Bukan akses penilaian; jangan menambah nilai, total, catatan, alasan, riwayat, atau ID penilaian di sini.
- */
 /** Super admin aktif menurut database; juga guard pengaturan akses. */
 export async function requirePerformanceMonitor(): Promise<{ userId: string }> {
-  const session = await requireSession();
-  const [row] = await db
-    .select({ id: users.id })
-    .from(users)
-    .where(and(eq(users.id, session.user.id), eq(users.isSuperAdmin, true), eq(users.isActive, true)))
-    .limit(1);
-  if (!row) throw new Error("Forbidden");
-  return { userId: row.id };
+  const row = await getPerformanceIdentity();
+  if (row?.isSuperAdmin !== true) throw new Error("Forbidden");
+  return { userId: row.userId };
 }
 
 export async function canMonitorPerformance(): Promise<boolean> {
@@ -39,6 +29,10 @@ export async function canOpenPerformance(): Promise<boolean> {
   return (await hasPerformanceAccess()) || (await canMonitorPerformance());
 }
 
+/**
+ * Pemantauan status untuk super admin: periode, nama pegawai, dan tahap saja.
+ * Bukan akses penilaian; jangan menambah nilai, total, catatan, alasan, riwayat, atau ID penilaian di sini.
+ */
 export async function getPerformanceMonitor(periode?: string) {
   await requirePerformanceMonitor();
   const periods = (await listPeriods(db)).map(({ id, tahun, triwulan, status }) => ({ id, tahun, triwulan, status }));

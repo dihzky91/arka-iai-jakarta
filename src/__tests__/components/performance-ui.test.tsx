@@ -51,7 +51,7 @@ describe("form penilaian", () => {
     render(<AssessmentForm {...props} />);
     expect(total()).toBe("-");
     type("80");
-    expect(total()).toBe("80.00");
+    expect(total()).toBe("80");
     expect(button("Simpan")!.disabled).toBe(false);
     expect(button("Ajukan ke reviewer")!.disabled).toBe(true);
   });

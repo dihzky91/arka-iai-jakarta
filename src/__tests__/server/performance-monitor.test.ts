@@ -11,7 +11,7 @@ vi.mock("@/server/db", () => ({
       mocks.columns.push(Object.keys(fields ?? {}));
       const rows = mocks.results.shift() ?? [];
       const query: Record<string, unknown> = { then: (resolve: (value: unknown[]) => unknown) => resolve(rows) };
-      for (const method of ["from", "innerJoin", "where", "orderBy", "limit"]) query[method] = () => query;
+      for (const method of ["from", "innerJoin", "leftJoin", "where", "orderBy", "limit"]) query[method] = () => query;
       return query;
     },
   },
@@ -33,7 +33,7 @@ it("menolak bila database tidak lagi mencatat akun sebagai super admin aktif", a
 it("hanya mengambil nama dan status", async () => {
   const period = { id: 3, tahun: 2026, triwulan: 3, status: "open" };
   const rows = [{ subjectNama: "Pegawai Sintetis", status: "submitted" }];
-  mocks.results = [[{ id: "sintetis" }], [{ ...period, createdBy: "x" }], rows];
+  mocks.results = [[{ userId: "sintetis", isSuperAdmin: true, peran: null }], [{ ...period, createdBy: "x" }], rows];
   await expect(getPerformanceMonitor("3")).resolves.toEqual({ periods: [period], selected: period, rows });
   expect(mocks.columns.at(-1)).toEqual(["subjectNama", "status"]);
 });

@@ -23,4 +23,10 @@ export const AKSI_LABEL: Record<string, string> = {
 export const periodLabel = (period: { tahun: number; triwulan: number }) =>
   `Triwulan ${["I", "II", "III", "IV"][period.triwulan - 1]} ${period.tahun}`;
 
+/** Nilai di bawah ini ditandai di rekap; bukan patokan resmi HRD. */
+export const NILAI_RENDAH = 70;
+
+export const angka = (value: string | number | null) =>
+  value === null ? "-" : Number(value).toLocaleString("id-ID", { maximumFractionDigits: 2 });
+
 export const persen = (bobotBp: number) => `${(bobotBp / 100).toLocaleString("id-ID")}%`;

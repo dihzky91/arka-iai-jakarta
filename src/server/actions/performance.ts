@@ -6,6 +6,7 @@ import {
   assessmentReasonSchema,
   assessmentScoresSchema,
   assessmentStepSchema,
+  assessmentStepsSchema,
   periodCloseSchema,
   periodCreateSchema,
   templateActivateSchema,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/validators/performance.schema";
 import { db } from "@/server/db";
 import { requirePerformanceAccess, type PerformanceActor } from "@/server/lib/performance/access";
+import { notifyPerformance } from "@/server/lib/performance/notify";
 import * as service from "@/server/lib/performance/service";
 
 // Setiap action memanggil guard sebelum membaca input atau data apa pun.
@@ -30,16 +32,8 @@ async function requirePerformanceActor<T>(run: (actor: PerformanceActor) => Prom
   }
 }
 
-export async function getPerformanceRole() {
-  return requirePerformanceActor(async (actor) => actor.peran);
-}
-
 export async function listPerformanceSubjects() {
   return requirePerformanceActor(() => service.listSubjects(db));
-}
-
-export async function listPerformancePeriods() {
-  return requirePerformanceActor(() => service.listPeriods(db));
 }
 
 export async function createPerformancePeriod(input: unknown) {
@@ -66,14 +60,6 @@ export async function activatePerformanceTemplate(input: unknown) {
   return requirePerformanceActor((actor) => service.activateTemplate(db, actor, templateActivateSchema.parse(input).templateId));
 }
 
-export async function listPerformanceAssessments(periodId?: unknown) {
-  return requirePerformanceActor(() => service.listAssessments(db, z.number().int().positive().optional().parse(periodId)));
-}
-
-export async function getPerformanceAssessment(assessmentId: unknown) {
-  return requirePerformanceActor(() => service.getAssessment(db, z.string().min(1).max(100).parse(assessmentId)));
-}
-
 export async function createPerformanceAssessment(input: unknown) {
   return requirePerformanceActor((actor) => service.createAssessment(db, actor, assessmentCreateSchema.parse(input)));
 }
@@ -82,20 +68,35 @@ export async function savePerformanceScores(input: unknown) {
   return requirePerformanceActor((actor) => service.saveScores(db, actor, assessmentScoresSchema.parse(input)));
 }
 
-export async function submitPerformanceAssessment(input: unknown) {
-  return requirePerformanceActor((actor) => service.submitAssessment(db, actor, assessmentStepSchema.parse(input)));
+export async function submitPerformanceAssessments(input: unknown) {
+  return requirePerformanceActor(async (actor) => {
+    const result = await service.submitAssessments(db, actor, assessmentStepsSchema.parse(input).steps);
+    if (result.firstInQueue) await notifyPerformance("reviewer", result.periodId, result.key);
+    return { count: result.count };
+  });
 }
 
 export async function returnPerformanceAssessment(input: unknown) {
-  return requirePerformanceActor((actor) => service.returnAssessment(db, actor, assessmentReasonSchema.parse(input)));
+  return requirePerformanceActor(async (actor) => {
+    const result = await service.returnAssessment(db, actor, assessmentReasonSchema.parse(input));
+    await notifyPerformance("penilai", result.periodId, `${result.id}:${result.revision}`);
+    return { count: 1 };
+  });
 }
 
 export async function approvePerformanceAssessment(input: unknown) {
-  return requirePerformanceActor((actor) => service.approveAssessment(db, actor, assessmentStepSchema.parse(input)));
+  return requirePerformanceActor(async (actor) => {
+    const result = await service.approveAssessment(db, actor, assessmentStepSchema.parse(input));
+    if (result.firstInQueue) await notifyPerformance("mengetahui", result.periodId, result.key);
+    return { count: result.count };
+  });
 }
 
-export async function acknowledgePerformanceAssessment(input: unknown) {
-  return requirePerformanceActor((actor) => service.acknowledgeAssessment(db, actor, assessmentStepSchema.parse(input)));
+export async function acknowledgePerformanceAssessments(input: unknown) {
+  return requirePerformanceActor(async (actor) => {
+    const { count } = await service.acknowledgeAssessments(db, actor, assessmentStepsSchema.parse(input).steps);
+    return { count };
+  });
 }
 
 export async function reopenPerformanceAssessment(input: unknown) {

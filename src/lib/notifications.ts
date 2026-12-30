@@ -326,6 +326,8 @@ export function getNotificationTargetUrl(
       return `/absensi?date=${encodeURIComponent(entitasId)}`;
     case "internal_chat":
       return `/chat?peer=${encodeURIComponent(entitasId)}`;
+    case "performance":
+      return `/penilaian?periode=${encodeURIComponent(entitasId)}`;
     case "tukar_jadwal":
       return "/jadwal-ujian/tukar-jadwal";
     default:

@@ -149,6 +149,31 @@ Batas: super admin dapat mencabut akses seseorang lalu mengubah akunnya. Tindaka
 
 Rilis production kini membutuhkan `0100`–`0104`.
 
+## PM-04d — Rekap satu halaman, langkah massal, notifikasi, ponsel, dan efisiensi query (31 Desember 2026)
+
+Keputusan PO: semua pegawai satu periode tampil di satu halaman, rincian dibuka di tempat. Data, riwayat, dan ekspor tetap per pegawai. **Tidak ada migrasi baru.**
+
+- `/penilaian`: antrean peran di atas, tanda nilai di bawah 70 (`NILAI_RENDAH`, bukan patokan resmi HRD), nilai yang diubah, dan catatan. Isian yang belum disimpan menahan persetujuan.
+- Penilai "Ajukan semua yang lengkap" dan mengetahui "Sahkan semua": semua berhasil atau semua batal. Reviewer sengaja tetap menyetujui per pegawai.
+- Notifikasi lonceng tanpa nama dan nilai. Reviewer dan mengetahui hanya diberi tahu saat antreannya sebelumnya kosong; penilai setiap ada pengembalian.
+- Formulir menjadi kartu di layar kecil, dengan jumlah selalu terlihat.
+
+| Query per permintaan (9 pegawai, 180 kriteria, Postgres lokal, tanpa BEGIN/COMMIT) | Sebelum | Sesudah |
+| --- | --- | --- |
+| Buka daftar | 20 | 14, sudah termasuk semua rincian |
+| Buka detail | 16 | 12 |
+| Simpan 20 nilai, termasuk muat ulang halaman | 44 | 21 |
+
+Ajukan atau sahkan massal memakai jumlah query tetap, berapa pun jumlah pegawainya. Rincian dibuka tanpa permintaan baru ke server, dan tautan baris tidak di-prefetch.
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm test -- --maxWorkers=2` | 1056 passed, 67 skipped, 0 failed |
+| Test performance dengan Postgres lokal sementara | 45 passed |
+| Browser (build production lokal), 19 pemeriksaan desktop dan layar 390 px | lulus |
+
+Belum diuji: ponsel fisik, pengiriman push ke perangkat, dan latensi di Vercel/Neon.
+
 ## Berikutnya
 
 PM-05: UAT lokal oleh PO.

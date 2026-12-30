@@ -23,13 +23,13 @@ export const requireAccessManager = requirePerformanceMonitor;
 const eligible = or(inArray(users.accountKind, ["employee", "test"]), eq(users.isSuperAdmin, true));
 
 export async function listAccess(executor: Executor, canManage: boolean) {
-  const holders = await executor
+  const holdersQuery = executor
     .select({ userId: performanceAccess.userId, peran: performanceAccess.peran, nama: users.namaLengkap })
     .from(performanceAccess)
     .innerJoin(users, eq(users.id, performanceAccess.userId))
     .where(eq(performanceAccess.isActive, true))
     .orderBy(asc(users.namaLengkap));
-  const history = await executor
+  const historyQuery = executor
     .select({
       id: performanceEvent.id,
       aksi: performanceEvent.aksi,
@@ -42,13 +42,14 @@ export async function listAccess(executor: Executor, canManage: boolean) {
     .where(inArray(performanceEvent.aksi, ["access_granted", "access_revoked"]))
     .orderBy(desc(performanceEvent.id))
     .limit(100);
-  const candidates = canManage
-    ? await executor
+  const candidatesQuery = canManage
+    ? executor
         .select({ id: users.id, nama: users.namaLengkap, accountKind: users.accountKind, isSuperAdmin: users.isSuperAdmin })
         .from(users)
         .where(and(eq(users.isActive, true), eligible))
         .orderBy(asc(users.namaLengkap))
     : [];
+  const [holders, history, candidates] = await Promise.all([holdersQuery, historyQuery, candidatesQuery]);
   return { holders, history, candidates };
 }
 
