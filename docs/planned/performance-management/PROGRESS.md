@@ -50,7 +50,7 @@ Belum dijamin di database (ditegakkan service pada PM-03): urutan transisi statu
 
 ## PM-03 — Workflow, akses, dan kunci akun (30 Desember 2026)
 
-Belum di-commit. Belum ada UI.
+Commit `aeb3f42`.
 
 - Service dan server action: `src/server/lib/performance/`, `src/server/actions/performance.ts`; perhitungan di `src/lib/performance/calc.ts`.
 - Guard `requirePerformanceAccess` hanya membaca `performance_access`; tanpa bypass role atau super admin.
@@ -79,6 +79,43 @@ Catatan rilis: kode ini membutuhkan `0100`–`0103`. Tanpa tabel `performance_ac
 
 Belum dicabut: capability `penilaian_kinerja:*` di pengaturan role (tanpa efek; masih dipakai kode modul lama).
 
+## PM-04 — UI, template, dan ekspor (30 Desember 2026)
+
+Disetujui PO untuk commit dan push feature branch (tanpa merge `main`).
+
+- Halaman `/penilaian`, `/penilaian/[id]`, `/penilaian/template`, `/penilaian/template/[subjectId]`. Menu hanya untuk identitas di `performance_access`.
+- Ekspor `/api/penilaian/[id]/pdf` dan `/xlsx`: `private, no-store`, dicatat di riwayat, berstatus DRAF sebelum "mengetahui". Tanda tangan digital berupa nama dan waktu dari ARKA, bukan tanda tangan elektronik tersertifikasi.
+- `scripts/performance/seed-templates-development.mjs` mengisi 9 template dari workbook ke `arka-development` tanpa membaca nilai; 8 aktif, 1 draf (bobot tugas 90%). Workbook dan peta nama tidak disimpan di Git.
+
+| Perintah | Hasil |
+| --- | --- |
+| `npm test -- --maxWorkers=2` | exit 0; 1029 passed, 65 skipped, 0 failed (sebelum perbaikan tata letak PDF) |
+| `PERF_DEV_DB=1 npx vitest run` (file `performance*`) | exit 0; 36 passed |
+| `npx vitest run src/__tests__/server/performance-export.test.ts` | exit 0, setelah perbaikan PDF |
+| `npm run typecheck` | exit 0 |
+| ESLint pada direktori yang diubah | exit 1; hanya error lama di `attendance-workbook.ts` |
+| Smoke HTTP `localhost:6700`, tiga akun uji | halaman daftar, template, editor 200; ekspor anonim 401; record tidak ada 404; modul lama 404 |
+
+PDF diperiksa secara visual dengan data sintetis. Belum dilakukan: klik alur di browser, pemeriksaan XLSX di Excel, tampilan mobile, uji konkurensi, review independen.
+
 ## Berikutnya
 
-PM-04: UI, editor template, seed template dari workbook HRD, ekspor PDF dan XLSX.
+PM-05: UAT lokal oleh PO.
+
+1. Isi jabatan pegawai yang dinilai lewat menu Pegawai **sebelum** membuat penilaian (disalin saat penilaian dibuat).
+2. Masuk sebagai penilai: buat Triwulan IV 2026, mulai penilaian, isi nilai sintetis, simpan, ajukan.
+3. Masuk sebagai reviewer: ubah satu nilai, kembalikan sekali, lalu setujui.
+4. Masuk sebagai mengetahui: ubah satu nilai, tandai mengetahui.
+5. Reviewer: buka kembali dengan alasan, ulangi persetujuan.
+6. Unduh PDF dan XLSX; periksa isi dan tanda tangan.
+7. Koreksi bobot template yang masih draf, aktifkan.
+8. Negatif: admin biasa tidak melihat menu, `/penilaian` 404; admin tidak bisa mengubah email akun penilai.
+
+Data nilai asli tidak boleh dimasukkan sebelum rilis production disetujui.
+
+## Melanjutkan di device lain
+
+1. `git fetch`, `git switch refactor/employee-master-data`, `git pull`, `npm install`.
+2. Salin `.env.local` secara aman (tidak lewat Git atau chat); `DATABASE_URL` harus branch `arka-development`.
+3. Untuk UAT, salin `.env.performance-uat.local` dengan cara yang sama.
+4. `npm run dev`. Migrasi, template, dan akun uji sudah ada di `arka-development`; jangan diterapkan ulang.

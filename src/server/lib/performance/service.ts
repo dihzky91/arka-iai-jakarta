@@ -220,10 +220,28 @@ export async function getAssessment(executor: Executor, assessmentId: string) {
     .where(eq(performanceAssessment.id, assessmentId)).limit(1);
   if (!assessment) throw new PerformanceError(NOT_FOUND);
   const items = await itemsOf(executor, assessmentId);
-  const events = await executor.select().from(performanceEvent)
-    .where(eq(performanceEvent.assessmentId, assessmentId)).orderBy(asc(performanceEvent.id));
-  return { ...assessment, items, events };
+  const events = await executor
+    .select({
+      id: performanceEvent.id,
+      aksi: performanceEvent.aksi,
+      actorNama: users.namaLengkap,
+      detail: performanceEvent.detail,
+      createdAt: performanceEvent.createdAt,
+    })
+    .from(performanceEvent)
+    .innerJoin(users, eq(users.id, performanceEvent.actorId))
+    .where(eq(performanceEvent.assessmentId, assessmentId))
+    .orderBy(asc(performanceEvent.id));
+  const [period] = await executor.select().from(performancePeriod)
+    .where(eq(performancePeriod.id, assessment.periodId)).limit(1);
+  return { ...assessment, period: period!, items, events };
 }
+
+export async function recordExport(executor: Executor, actor: PerformanceActor, assessmentId: string, format: "pdf" | "xlsx") {
+  await executor.transaction((tx) => record(tx, actor, { aksi: "exported", assessmentId, detail: { format } }));
+}
+
+export type AssessmentDetail = Awaited<ReturnType<typeof getAssessment>>;
 
 export async function createAssessment(
   executor: Executor,

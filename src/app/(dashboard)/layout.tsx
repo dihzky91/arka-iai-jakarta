@@ -8,6 +8,7 @@ import { countUnreadChatMessages } from "@/server/actions/internal-chat";
 import { getSystemSettings } from "@/server/actions/systemSettings";
 import { getUserColorTheme } from "@/server/actions/color-theme";
 import { getMyAvatarUrl } from "@/server/actions/profile";
+import { hasPerformanceAccess } from "@/server/lib/performance/access";
 import { DashboardShell } from "@/components/layout/DashboardShell";
 import { AnnouncementToastNotifier } from "@/components/announcements/AnnouncementToastNotifier";
 import { DashboardProvider } from "@/components/dashboard/DashboardContext";
@@ -54,6 +55,7 @@ export default async function DashboardLayout({
     colorTheme,
     userAvatarUrl,
     logbookViewAllowed,
+    performanceAccess,
   ] = await Promise.all([
     countUnreadDisposisi(),
     countUnreadAnnouncements(),
@@ -62,6 +64,7 @@ export default async function DashboardLayout({
     getUserColorTheme(),
     getMyAvatarUrl(),
     canViewCourseLogbook(),
+    hasPerformanceAccess(),
   ]);
 
   // Ambil pathname dari header agar SSR match dengan client hydration
@@ -79,6 +82,7 @@ export default async function DashboardLayout({
       userCapabilities={access?.capabilities ?? []}
       isSuperAdmin={access?.isSuperAdmin ?? false}
       logbookViewAllowed={logbookViewAllowed}
+      performanceAccess={performanceAccess}
       userName={session.user.name}
       userId={session.user.id}
       userAvatarUrl={userAvatarUrl}

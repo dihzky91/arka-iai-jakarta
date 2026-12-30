@@ -27,3 +27,16 @@ export async function requirePerformanceAccess(): Promise<PerformanceActor> {
   if (!row) throw new Error("Forbidden");
   return { userId: session.user.id, peran: row.peran };
 }
+
+/** Untuk menu dan guard halaman. Gagal tertutup, termasuk bila tabel belum dimigrasi. */
+export async function hasPerformanceAccess(): Promise<boolean> {
+  try {
+    await requirePerformanceAccess();
+    return true;
+  } catch (error) {
+    if (!(error instanceof Error && (error.message === "Forbidden" || error.message === "Unauthorized"))) {
+      console.error("[performance] pemeriksaan akses gagal");
+    }
+    return false;
+  }
+}

@@ -112,6 +112,7 @@ interface SidebarProps {
   userCapabilities?: Capability[];
   isSuperAdmin?: boolean;
   logbookViewAllowed?: boolean;
+  performanceAccess?: boolean;
   mobileOpen?: boolean;
   onMobileOpenChange?: (open: boolean) => void;
   onOpenSearch?: () => void;
@@ -131,6 +132,7 @@ export function Sidebar({
   userCapabilities,
   isSuperAdmin = false,
   logbookViewAllowed,
+  performanceAccess,
   mobileOpen = false,
   onMobileOpenChange,
   onOpenSearch,
@@ -159,8 +161,9 @@ export function Sidebar({
       userCapabilities: userCapabilityList,
       isSuperAdmin,
       logbookViewAllowed,
+      performanceAccess,
     }),
-    [userCapabilityList, isSuperAdmin, userRole, logbookViewAllowed],
+    [userCapabilityList, isSuperAdmin, userRole, logbookViewAllowed, performanceAccess],
   );
 
   // Kelompokkan section ke cluster visual agar navigasi terstruktur

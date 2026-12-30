@@ -55,6 +55,8 @@ export interface NavigationItem {
   allowedRoles?: NavRole[];
   requiredCapability?: Capability;
   fallbackCapabilities?: Capability[];
+  /** Hanya identitas di performance_access; super admin tidak otomatis melihat. */
+  performanceOnly?: boolean;
   /** Sub-group label — ditampilkan sebagai separator di atas item pertama dalam group */
   group?: string;
 }
@@ -71,6 +73,7 @@ export interface NavigationAccess {
   userCapabilities: readonly Capability[];
   isSuperAdmin: boolean;
   logbookViewAllowed?: boolean;
+  performanceAccess?: boolean;
 }
 
 export function getVisibleNavigationSections({
@@ -78,6 +81,7 @@ export function getVisibleNavigationSections({
   userCapabilities,
   isSuperAdmin,
   logbookViewAllowed,
+  performanceAccess,
 }: NavigationAccess): NavigationSection[] {
   const capabilities = new Set(userCapabilities);
 
@@ -86,7 +90,9 @@ export function getVisibleNavigationSections({
       ...section,
       items: section.items.filter(
         (item) =>
-          (item.requiredCapability === "course_logbook:view" && logbookViewAllowed !== undefined)
+          item.performanceOnly
+            ? performanceAccess === true
+            : (item.requiredCapability === "course_logbook:view" && logbookViewAllowed !== undefined)
             ? logbookViewAllowed
             : isSuperAdmin ||
           (item.requiredCapability
@@ -252,6 +258,13 @@ export const navigationSections: NavigationSection[] = [
         active: true,
         allowedRoles: ["admin"],
         requiredCapability: "saldo_cuti:manage",
+      },
+      {
+        href: "/penilaian",
+        label: "Penilaian Kinerja",
+        icon: ClipboardList,
+        active: true,
+        performanceOnly: true,
       },
       {
         href: "/people",
