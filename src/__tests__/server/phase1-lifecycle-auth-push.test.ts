@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/server/lib/performance/account-protection", () => ({
+  isPerformanceAccount: async () => false,
+  PROTECTED_ACCOUNT_MESSAGE: "terkunci",
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/lib/audit", () => ({ writeAuditLog: vi.fn() }));
 

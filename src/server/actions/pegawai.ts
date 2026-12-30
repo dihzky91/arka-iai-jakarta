@@ -56,6 +56,10 @@ import {
 import { requireCapability, requirePermission, requireSession, getCurrentUserAccess } from "./auth";
 import { employeeExists, employeeIdentity } from "@/server/lib/employee-identity";
 import { inviteUser } from "./invitations";
+import {
+  isPerformanceAccount,
+  PROTECTED_ACCOUNT_MESSAGE,
+} from "@/server/lib/performance/account-protection";
 
 /**
  * Otorisasi untuk aksi sub-entitas pegawai.
@@ -472,6 +476,11 @@ export async function updatePegawai(data: unknown) {
     return { ok: false as const, error: "Email sudah digunakan." };
   }
 
+  if ((normalizedEmail !== existing.email.trim().toLowerCase() || parsed.isActive !== existing.isActive) &&
+    await isPerformanceAccount(existing.id)) {
+    return { ok: false as const, error: PROTECTED_ACCOUNT_MESSAGE };
+  }
+
   try {
     const oldEmailLower = existing.email.trim().toLowerCase();
     const row = await db.transaction(async (tx) => {
@@ -565,6 +574,10 @@ export async function deletePegawai(data: unknown) {
 
   if (!target) {
     return { ok: false as const, error: "Pegawai tidak ditemukan." };
+  }
+
+  if (await isPerformanceAccount(target.id)) {
+    return { ok: false as const, error: PROTECTED_ACCOUNT_MESSAGE };
   }
 
   // ── Validasi referensi sebelum hard delete ──

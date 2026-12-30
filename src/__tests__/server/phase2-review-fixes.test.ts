@@ -4,6 +4,10 @@ import { gpsEvents } from "@/server/lib/attendance-gps";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/server/lib/performance/account-protection", () => ({
+  isPerformanceAccount: async () => false,
+  PROTECTED_ACCOUNT_MESSAGE: "terkunci",
+}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/server/lib/dashboard-revalidate", () => ({ revalidateDashboardTag: vi.fn() }));
 vi.mock("@/server/actions/statistics", () => ({ revalidateDashboardTag: vi.fn() }));

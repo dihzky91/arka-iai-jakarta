@@ -57,6 +57,10 @@ import {
   requireExplicitCapability,
   requirePermission,
 } from "./auth";
+import {
+  isPerformanceAccount,
+  PROTECTED_ACCOUNT_MESSAGE,
+} from "@/server/lib/performance/account-protection";
 
 // â”€â”€â”€ Constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -626,6 +630,10 @@ export async function resendInvite(data: ResendInviteInput) {
     };
   }
 
+  if (await isPerformanceAccount(targetUser.id)) {
+    return { ok: false as const, error: PROTECTED_ACCOUNT_MESSAGE };
+  }
+
   const deliveryChannel: InviteDeliveryChannel =
     parsed.deliveryChannel ??
     (invitation.deliveryChannel === "email" || invitation.deliveryChannel === "both"
@@ -771,6 +779,10 @@ export async function resendUserInvitation(data: ResendUserInvitationInput) {
 
   if (!target) {
     return { ok: false as const, error: "User tidak ditemukan." };
+  }
+
+  if (await isPerformanceAccount(target.id)) {
+    return { ok: false as const, error: PROTECTED_ACCOUNT_MESSAGE };
   }
 
   const noHp = parsed.noHp?.trim() || target.noHp?.trim() || null;
@@ -927,6 +939,10 @@ export async function updateUserEmail(data: UpdateUserEmailInput) {
     return { ok: false as const, error: "User tidak ditemukan." };
   }
 
+  if (await isPerformanceAccount(target.id)) {
+    return { ok: false as const, error: PROTECTED_ACCOUNT_MESSAGE };
+  }
+
   if (target.isSuperAdmin && session.user.id !== target.id) {
     const access = await getCurrentUserAccess();
     if (!access?.isSuperAdmin) {
@@ -1065,6 +1081,10 @@ export async function toggleUserStatus(data: ToggleUserStatusInput) {
     return { ok: false as const, error: "User tidak ditemukan." };
   }
 
+  if (await isPerformanceAccount(target.id)) {
+    return { ok: false as const, error: PROTECTED_ACCOUNT_MESSAGE };
+  }
+
   // Cegah non-admin mengubah status admin
   if ((target.isSuperAdmin || target.role === "admin") && session.user.isSuperAdmin !== true) {
     return { ok: false as const, error: "Tidak bisa mengubah status admin." };
@@ -1133,6 +1153,10 @@ export async function adminResetPassword(userId: string) {
     return { ok: false as const, error: "User tidak ditemukan." };
   }
 
+  if (await isPerformanceAccount(target.id)) {
+    return { ok: false as const, error: PROTECTED_ACCOUNT_MESSAGE };
+  }
+
   let emailSent = true;
   try {
     await auth.api.requestPasswordReset({
@@ -1181,6 +1205,10 @@ export async function deleteUser(data: DeleteUserInput) {
 
   if (!target) {
     return { ok: false as const, error: "User tidak ditemukan." };
+  }
+
+  if (await isPerformanceAccount(target.id)) {
+    return { ok: false as const, error: PROTECTED_ACCOUNT_MESSAGE };
   }
 
   if (target.isSuperAdmin) {
