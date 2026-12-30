@@ -11,7 +11,7 @@ import { hasPerformanceAccess } from "@/server/lib/performance/access";
 export const dynamic = "force-dynamic";
 
 export default async function TemplateEditPage({ params }: { params: Promise<{ subjectId: string }> }) {
-  if (!(await hasPerformanceAccess())) notFound();
+  if (!(await hasPerformanceAccess("edit"))) notFound();
   const { subjectId } = await params;
   const [subjects, templates] = await Promise.all([listPerformanceSubjects(), listPerformanceTemplates()]);
   if (!subjects.ok || !templates.ok) notFound();

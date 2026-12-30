@@ -24,7 +24,7 @@ import {
 } from "@/server/db/schema";
 import { writeAuditLog } from "@/server/lib/audit";
 import { activeEmployeeIdentity } from "@/server/lib/employee-identity";
-import type { PerformanceActor } from "./access";
+import { requireNotViewer, type PerformanceActor } from "./access";
 
 // Semua fungsi mengasumsikan `actor` sudah lolos requirePerformanceAccess().
 
@@ -45,13 +45,14 @@ function requirePeran(actor: PerformanceActor, peran: PerformancePeran) {
   if (actor.peran !== peran) throw new Error("Forbidden");
 }
 
-async function record(
+export async function record(
   tx: DBTransaction,
-  actor: PerformanceActor,
+  actor: { userId: string },
   entry: {
     aksi: string;
     assessmentId?: string;
     templateId?: number;
+    entitasId?: string;
     from?: PerformanceStatus;
     to?: PerformanceStatus;
     detail?: unknown;
@@ -72,7 +73,7 @@ async function record(
       userId: actor.userId,
       aksi: `performance_${entry.aksi}`,
       entitasType: "performance",
-      entitasId: entry.assessmentId ?? String(entry.templateId ?? "-"),
+      entitasId: entry.assessmentId ?? entry.entitasId ?? String(entry.templateId ?? "-"),
     },
     tx,
   );
@@ -109,6 +110,7 @@ export function listPeriods(executor: Executor) {
 }
 
 export async function createPeriod(executor: Executor, actor: PerformanceActor, input: PeriodCreateInput) {
+  requireNotViewer(actor);
   return executor.transaction(async (tx) => {
     const [row] = await tx.insert(performancePeriod)
       .values({ ...input, ...quarterRange(input.tahun, input.triwulan), createdBy: actor.userId })
@@ -121,6 +123,7 @@ export async function createPeriod(executor: Executor, actor: PerformanceActor, 
 }
 
 export async function closePeriod(executor: Executor, actor: PerformanceActor, periodId: number) {
+  requireNotViewer(actor);
   return executor.transaction(async (tx) => {
     const [row] = await tx.update(performancePeriod).set({ status: "closed" })
       .where(and(eq(performancePeriod.id, periodId), eq(performancePeriod.status, "open")))
@@ -150,6 +153,7 @@ export async function getTemplate(executor: Executor, templateId: number) {
 
 /** Menyimpan isi draf template pegawai; versi aktif tidak pernah diubah. */
 export async function saveTemplateDraft(executor: Executor, actor: PerformanceActor, input: TemplateSaveInput) {
+  requireNotViewer(actor);
   return executor.transaction(async (tx) => {
     await requireSubject(tx, input.subjectUserId);
     let [draft] = await tx.select({ id: performanceTemplate.id }).from(performanceTemplate)
@@ -174,6 +178,7 @@ export async function saveTemplateDraft(executor: Executor, actor: PerformanceAc
 }
 
 export async function activateTemplate(executor: Executor, actor: PerformanceActor, templateId: number) {
+  requireNotViewer(actor);
   return executor.transaction(async (tx) => {
     const template = await getTemplate(tx, templateId);
     if (template.status !== "draft") throw new PerformanceError("Hanya draf yang dapat diaktifkan.");

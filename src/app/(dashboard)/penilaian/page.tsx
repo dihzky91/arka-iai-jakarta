@@ -42,7 +42,12 @@ export default async function PenilaianPage({ searchParams }: { searchParams: Pr
     <PageWrapper
       title="Penilaian Kinerja"
       description={`Rahasia. Anda masuk sebagai ${PERAN_LABEL[role.data]}.`}
-      action={<Button asChild variant="outline"><Link href="/penilaian/template">Template dan bobot</Link></Button>}
+      action={
+        <>
+          <Button asChild variant="outline"><Link href="/penilaian/akses">Akses Penilaian</Link></Button>
+          {role.data !== "pemantau" && <Button asChild variant="outline"><Link href="/penilaian/template">Template dan bobot</Link></Button>}
+        </>
+      }
     >
       <PeriodPanel
         key={selected?.id ?? "kosong"}
@@ -50,6 +55,7 @@ export default async function PenilaianPage({ searchParams }: { searchParams: Pr
         selected={selected}
         subjects={subjects.data.filter((subject) => withTemplate.has(subject.id) && !assessed.has(subject.id))}
         canCreateAssessment={role.data === "penilai"}
+        canManagePeriod={role.data !== "pemantau"}
       />
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full min-w-[640px] text-sm">

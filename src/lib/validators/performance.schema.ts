@@ -48,6 +48,15 @@ export const assessmentScoresSchema = z.object({
 export const assessmentStepSchema = z.object({ assessmentId: id, revision });
 export const assessmentReasonSchema = z.object({ assessmentId: id, revision, alasan: reason });
 
+export const accessAssignSchema = z.object({
+  peran: z.enum(["penilai", "reviewer", "mengetahui", "pemantau"]),
+  userId: id,
+  alasan: reason,
+});
+export const accessRevokeSchema = z.object({ userId: id, alasan: reason });
+
+export type AccessAssignInput = z.infer<typeof accessAssignSchema>;
+export type AccessRevokeInput = z.infer<typeof accessRevokeSchema>;
 export type PeriodCreateInput = z.infer<typeof periodCreateSchema>;
 export type TemplateSaveInput = z.infer<typeof templateSaveSchema>;
 export type AssessmentScoresInput = z.infer<typeof assessmentScoresSchema>;

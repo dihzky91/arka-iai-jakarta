@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { sectionTotal } from "@/lib/performance/calc";
-import { BAGIAN_LABEL, persen } from "@/lib/performance/labels";
+import { BAGIAN_LABEL, persen, type PERAN_LABEL } from "@/lib/performance/labels";
 import {
   acknowledgePerformanceAssessment,
   applyLatestPerformanceTemplate,
@@ -32,7 +32,7 @@ export type AssessmentFormProps = {
   id: string;
   revision: number;
   status: "draft" | "submitted" | "reviewed" | "acknowledged";
-  peran: "penilai" | "reviewer" | "mengetahui";
+  peran: keyof typeof PERAN_LABEL;
   catatan: string | null;
   items: Item[];
   /** Nilai saat penilai mengajukan, per id kriteria. */

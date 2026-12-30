@@ -5247,7 +5247,7 @@ export const partialAbsenceReports = pgTable("partial_absence_reports", {
 // ─── PERFORMANCE 2.0 (rahasia) ───────────────────────────────────────────────
 // Trigger penguncian ada di drizzle/migrations/0102_performance_management.sql.
 
-export type PerformancePeran = "penilai" | "reviewer" | "mengetahui";
+export type PerformancePeran = "penilai" | "reviewer" | "mengetahui" | "pemantau";
 export type PerformanceBagian = "tugas" | "perilaku";
 export type PerformanceTemplateStatus = "draft" | "active" | "retired";
 export type PerformanceStatus = "draft" | "submitted" | "reviewed" | "acknowledged";
@@ -5258,8 +5258,8 @@ export const performanceAccess = pgTable("performance_access", {
   isActive: boolean("is_active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [
-  uniqueIndex("performance_access_active_peran").on(t.peran).where(sql`${t.isActive}`),
-  check("performance_access_peran_check", sql`${t.peran} IN ('penilai','reviewer','mengetahui')`),
+  uniqueIndex("performance_access_active_peran").on(t.peran).where(sql`${t.isActive} AND ${t.peran} <> 'pemantau'`),
+  check("performance_access_peran_check", sql`${t.peran} IN ('penilai','reviewer','mengetahui','pemantau')`),
 ]);
 
 export const performancePeriod = pgTable("performance_period", {

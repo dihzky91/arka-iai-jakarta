@@ -21,7 +21,7 @@ export default async function PenilaianDetailPage({ params }: { params: Promise<
       title={data.subjectNama}
       description={[data.subjectJabatan ?? "Jabatan belum diisi", data.subjectDivisi, periodLabel(data.period), STATUS_LABEL[data.status]].filter(Boolean).join(" · ")}
       backHref={`/penilaian?periode=${data.periodId}`}
-      action={(["pdf", "xlsx"] as const).map((format) => (
+      action={role.data !== "pemantau" && (["pdf", "xlsx"] as const).map((format) => (
         <Button key={format} asChild variant="outline">
           <a href={`/api/penilaian/${data.id}/${format}`}>Unduh {format.toUpperCase()}</a>
         </Button>

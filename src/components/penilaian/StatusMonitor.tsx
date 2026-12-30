@@ -7,7 +7,8 @@ import type { getPerformanceMonitor } from "@/server/lib/performance/monitor";
 
 export function StatusMonitor({ periods, selected, rows }: Awaited<ReturnType<typeof getPerformanceMonitor>>) {
   return (
-    <PageWrapper title="Penilaian Kinerja" description="Pemantauan status. Nilai dan catatan hanya dapat dilihat penilai, reviewer, dan mengetahui.">
+    <PageWrapper title="Penilaian Kinerja" description="Pemantauan status. Nilai dan catatan hanya dapat dilihat pemegang akses penilaian."
+      action={<Button asChild variant="outline"><Link href="/penilaian/akses">Akses Penilaian</Link></Button>}>
       {periods.length > 0 && (
         <nav aria-label="Periode" className="flex flex-wrap gap-2">
           {periods.map((period) => (

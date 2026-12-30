@@ -58,13 +58,15 @@ import {
 } from "@/server/actions/auth";
 
 describe("RBAC Capabilities Registry", () => {
-  it("includes every capability in CAPABILITY_GROUPS without duplicates", () => {
+  it("includes every active capability in CAPABILITY_GROUPS without duplicates", () => {
     const grouped = CAPABILITY_GROUPS.flatMap((g) => g.capabilities);
+    // Modul penilaian lama ditutup; izinnya sengaja tidak ditawarkan (SYSTEM.md 6.1.1).
+    const offered = CAPABILITIES.filter((cap) => !cap.startsWith("penilaian_kinerja:"));
     expect(new Set(grouped).size).toBe(grouped.length);
-    for (const cap of CAPABILITIES) {
+    for (const cap of offered) {
       expect(grouped).toContain(cap);
     }
-    expect(grouped.length).toBe(CAPABILITIES.length);
+    expect(grouped.length).toBe(offered.length);
   });
 
   it("provides a non-empty label for every capability", () => {

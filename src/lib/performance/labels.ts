@@ -5,7 +5,7 @@ export const STATUS_LABEL = {
   acknowledged: "Selesai",
 } as const;
 
-export const PERAN_LABEL = { penilai: "Penilai", reviewer: "Reviewer", mengetahui: "Mengetahui" } as const;
+export const PERAN_LABEL = { penilai: "Penilai", reviewer: "Reviewer", mengetahui: "Mengetahui", pemantau: "Pemantau (baca saja)" } as const;
 export const BAGIAN_LABEL = { tugas: "Penilaian Pelaksanaan Tugas", perilaku: "Penilaian Perilaku" } as const;
 
 export const AKSI_LABEL: Record<string, string> = {

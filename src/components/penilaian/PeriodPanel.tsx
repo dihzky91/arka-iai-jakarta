@@ -21,11 +21,13 @@ export function PeriodPanel({
   selected,
   subjects,
   canCreateAssessment,
+  canManagePeriod,
 }: {
   periods: Period[];
   selected: Period | null;
   subjects: { id: string; nama: string }[];
   canCreateAssessment: boolean;
+  canManagePeriod: boolean;
 }) {
   const router = useRouter();
   const { pending, run } = usePerformanceAction();
@@ -49,7 +51,7 @@ export function PeriodPanel({
             </SelectContent>
           </Select>
         </div>
-        {selected?.status === "open" && (
+        {canManagePeriod && selected?.status === "open" && (
           <Button variant="outline" disabled={pending}
             onClick={() => window.confirm("Tutup periode? Penilaian baru tidak bisa dibuat lagi.") &&
               run(() => closePerformancePeriod({ periodId: selected.id }), "Periode ditutup.")}>
@@ -58,7 +60,7 @@ export function PeriodPanel({
         )}
       </div>
 
-      <div className="flex flex-wrap items-end gap-3">
+      {canManagePeriod && <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1">
           <Label htmlFor="tahun">Tahun</Label>
           <Input id="tahun" type="number" className="w-28" value={tahun} onChange={(event) => setTahun(event.target.value)} />
@@ -80,7 +82,7 @@ export function PeriodPanel({
           )}>
           Buat periode
         </Button>
-      </div>
+      </div>}
 
       {canCreateAssessment && selected?.status === "open" && (
         <div className="flex flex-wrap items-end gap-3">

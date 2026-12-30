@@ -130,6 +130,25 @@ Keputusan PO: super admin boleh melihat status penilaian, bukan nilainya. Ini me
 - Admin biasa dan pegawai lain tetap tidak melihat menu dan mendapat 404.
 - Langkah negatif PM-05: menu kini tampil untuk super admin, tetapi hanya berisi status.
 
+## PM-04c — Pengaturan akses oleh super admin (30 Desember 2026)
+
+Keputusan PO: super admin mengatur siapa pemegang akses, dan dapat membaca nilai setelah menunjuk dirinya sebagai Pemantau. Ini mengubah ketentuan awal bahwa nilai hanya dilihat tiga orang; persetujuan reviewer dan mengetahui diperlukan sebelum rilis production.
+
+- `/penilaian/akses`: menunjuk, mengganti, dan mencabut akses dengan alasan wajib. Hanya super admin yang mengubah; semua pemegang akses melihat daftar dan riwayatnya.
+- Peran Pemantau: khusus super admin, baca di layar saja; tidak bisa mengubah nilai, periode, template, maupun mengekspor. Gugur bila akunnya bukan lagi super admin.
+- Izin `penilaian_kinerja:*` modul lama tidak lagi tampil di pengaturan Role. Aturan lengkap di `SYSTEM.md` 6.1.1.
+- Migrasi `0104_performance_viewer.sql` **belum diterapkan** di `arka-development` maupun production. Tanpa `0104`, hanya penunjukan Pemantau yang gagal.
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm test -- --maxWorkers=2` | exit 0; 1056 passed, 66 skipped, 0 failed |
+| Test performance dengan Postgres lokal sementara, termasuk `0104` | 48 passed |
+| Browser (build production lokal), 15 pemeriksaan akses | lulus |
+
+Batas: super admin dapat mencabut akses seseorang lalu mengubah akunnya. Tindakan mencabut dan menunjuk kembali selalu terlihat di riwayat akses.
+
+Rilis production kini membutuhkan `0100`–`0104`.
+
 ## Berikutnya
 
 PM-05: UAT lokal oleh PO.

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/server/db";
-import { requirePerformanceAccess } from "@/server/lib/performance/access";
+import { requireNotViewer, requirePerformanceAccess } from "@/server/lib/performance/access";
 import { buildAssessmentPdf, buildAssessmentXlsx } from "@/server/lib/performance/export";
 import { getAssessment, PerformanceError, recordExport } from "@/server/lib/performance/service";
 
@@ -19,6 +19,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   try {
     // Guard lebih dulu: pihak tanpa akses tidak bisa membedakan record ada atau tidak.
     const actor = await requirePerformanceAccess();
+    requireNotViewer(actor);
     const { id, format } = await params;
     if (format !== "pdf" && format !== "xlsx") return fail(404, "Data tidak ditemukan.");
     const data = await getAssessment(db, id);

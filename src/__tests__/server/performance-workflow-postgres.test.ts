@@ -140,7 +140,7 @@ describe.skipIf(!enabled)("workflow Performance 2.0 (Neon development)", () => {
     });
   });
 
-  it("hanya akun yang ditugaskan lolos guard, super admin tidak", async () => {
+  it("hanya akun yang ditugaskan lolos guard, super admin tanpa penugasan tidak", async () => {
     const { users, performanceAccess } = schema;
     const assigned = await db.select().from(performanceAccess).where(eq(performanceAccess.isActive, true));
     for (const row of assigned) {
@@ -149,7 +149,7 @@ describe.skipIf(!enabled)("workflow Performance 2.0 (Neon development)", () => {
     }
     const admins = await db.select({ id: users.id }).from(users).where(eq(users.isSuperAdmin, true));
     expect(admins.length).toBeGreaterThan(0);
-    for (const admin of admins) {
+    for (const admin of admins.filter(({ id }) => !assigned.some((row) => row.userId === id))) {
       session.userId = admin.id;
       await expect(access.requirePerformanceAccess()).rejects.toThrow("Forbidden");
     }
