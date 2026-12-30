@@ -116,6 +116,7 @@ async function listAuditLogInternal(filter: AuditLogFilter = {}): Promise<AuditL
             'keterlambatanMenit', ${auditLog.detail}->'keterlambatanMenit',
             'checkInSource', ${auditLog.detail}->'checkInSource'
           ))
+          when ${auditLog.entitasType} = 'penilaian_kinerja' then null
           else ${auditLog.detail}
         end`,
         ipAddress: auditLog.ipAddress,

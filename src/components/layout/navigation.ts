@@ -254,14 +254,6 @@ export const navigationSections: NavigationSection[] = [
         requiredCapability: "saldo_cuti:manage",
       },
       {
-        href: "/penilaian-kinerja",
-        label: "Penilaian Kinerja",
-        icon: ClipboardList,
-        active: true,
-        requiredCapability: "penilaian_kinerja:view_all",
-        fallbackCapabilities: ["penilaian_kinerja:create"],
-      },
-      {
         href: "/people",
         label: "Direktori Pengajar",
         icon: UserCheck,
