@@ -17,6 +17,8 @@ import {
   index,
   primaryKey,
   check,
+  smallint,
+  bigserial,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -5241,3 +5243,125 @@ export const partialAbsenceReports = pgTable("partial_absence_reports", {
   check("partial_absence_kind_check", sql`${t.kind} IN ('temporary','early_departure')`),
   check("partial_absence_status_check", sql`${t.status} IN ('pending','approved','rejected')`),
   check("partial_absence_times_check", sql`${t.returnedAt} IS NULL OR (${t.kind} = 'temporary' AND ${t.returnedAt} > ${t.startedAt})`)]);
+
+// ─── PERFORMANCE 2.0 (rahasia) ───────────────────────────────────────────────
+// Trigger penguncian ada di drizzle/migrations/0102_performance_management.sql.
+
+export type PerformancePeran = "penilai" | "reviewer" | "mengetahui";
+export type PerformanceBagian = "tugas" | "perilaku";
+export type PerformanceTemplateStatus = "draft" | "active" | "retired";
+export type PerformanceStatus = "draft" | "submitted" | "reviewed" | "acknowledged";
+
+export const performanceAccess = pgTable("performance_access", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "restrict" }),
+  peran: varchar("peran", { length: 20 }).$type<PerformancePeran>().notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("performance_access_active_peran").on(t.peran).where(sql`${t.isActive}`),
+  check("performance_access_peran_check", sql`${t.peran} IN ('penilai','reviewer','mengetahui')`),
+]);
+
+export const performancePeriod = pgTable("performance_period", {
+  id: serial("id").primaryKey(),
+  tahun: integer("tahun").notNull(),
+  triwulan: integer("triwulan").notNull(),
+  tanggalMulai: date("tanggal_mulai").notNull(),
+  tanggalSelesai: date("tanggal_selesai").notNull(),
+  status: varchar("status", { length: 10 }).$type<"open" | "closed">().notNull().default("open"),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("performance_period_unique").on(t.tahun, t.triwulan),
+  check("performance_period_triwulan_check", sql`${t.triwulan} BETWEEN 1 AND 4`),
+  check("performance_period_status_check", sql`${t.status} IN ('open','closed')`),
+  check("performance_period_range_check", sql`${t.tanggalSelesai} > ${t.tanggalMulai}`),
+]);
+
+export const performanceTemplate = pgTable("performance_template", {
+  id: serial("id").primaryKey(),
+  subjectUserId: text("subject_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  versi: integer("versi").notNull(),
+  status: varchar("status", { length: 10 }).$type<PerformanceTemplateStatus>().notNull().default("draft"),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  activatedAt: timestamp("activated_at", { withTimezone: true }),
+}, t => [
+  uniqueIndex("performance_template_version").on(t.subjectUserId, t.versi),
+  uniqueIndex("performance_template_one_active").on(t.subjectUserId).where(sql`${t.status} = 'active'`),
+  uniqueIndex("performance_template_one_draft").on(t.subjectUserId).where(sql`${t.status} = 'draft'`),
+  check("performance_template_status_check", sql`${t.status} IN ('draft','active','retired')`),
+]);
+
+export const performanceTemplateItem = pgTable("performance_template_item", {
+  id: serial("id").primaryKey(),
+  templateId: integer("template_id").notNull().references(() => performanceTemplate.id, { onDelete: "cascade" }),
+  bagian: varchar("bagian", { length: 10 }).$type<PerformanceBagian>().notNull(),
+  urutan: integer("urutan").notNull(),
+  uraian: text("uraian").notNull(),
+  bobotBp: integer("bobot_bp").notNull(),
+}, t => [
+  uniqueIndex("performance_template_item_order").on(t.templateId, t.bagian, t.urutan),
+  check("performance_template_item_bagian_check", sql`${t.bagian} IN ('tugas','perilaku')`),
+  check("performance_template_item_bobot_check", sql`${t.bobotBp} BETWEEN 1 AND 10000`),
+]);
+
+export const performanceAssessment = pgTable("performance_assessment", {
+  id: text("id").primaryKey(),
+  periodId: integer("period_id").notNull().references(() => performancePeriod.id, { onDelete: "restrict" }),
+  subjectUserId: text("subject_user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  templateId: integer("template_id").notNull().references(() => performanceTemplate.id, { onDelete: "restrict" }),
+  subjectNama: varchar("subject_nama", { length: 200 }).notNull(),
+  subjectJabatan: varchar("subject_jabatan", { length: 150 }),
+  subjectDivisi: varchar("subject_divisi", { length: 200 }),
+  status: varchar("status", { length: 15 }).$type<PerformanceStatus>().notNull().default("draft"),
+  revision: integer("revision").notNull().default(0),
+  totalTugas: numeric("total_tugas", { precision: 5, scale: 2 }),
+  totalPerilaku: numeric("total_perilaku", { precision: 5, scale: 2 }),
+  catatan: text("catatan"),
+  alasanKembali: text("alasan_kembali"),
+  evaluatorId: text("evaluator_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  evaluatorNama: varchar("evaluator_nama", { length: 200 }),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  reviewerId: text("reviewer_id").references(() => users.id, { onDelete: "restrict" }),
+  reviewerNama: varchar("reviewer_nama", { length: 200 }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  acknowledgerId: text("acknowledger_id").references(() => users.id, { onDelete: "restrict" }),
+  acknowledgerNama: varchar("acknowledger_nama", { length: 200 }),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [
+  uniqueIndex("performance_assessment_subject_period").on(t.periodId, t.subjectUserId),
+  check("performance_assessment_status_check", sql`${t.status} IN ('draft','submitted','reviewed','acknowledged')`),
+  check("performance_assessment_not_self_check", sql`${t.subjectUserId} <> ${t.evaluatorId} AND (${t.reviewerId} IS NULL OR ${t.subjectUserId} <> ${t.reviewerId}) AND (${t.acknowledgerId} IS NULL OR ${t.subjectUserId} <> ${t.acknowledgerId})`),
+]);
+
+export const performanceAssessmentItem = pgTable("performance_assessment_item", {
+  id: serial("id").primaryKey(),
+  assessmentId: text("assessment_id").notNull().references(() => performanceAssessment.id, { onDelete: "cascade" }),
+  bagian: varchar("bagian", { length: 10 }).$type<PerformanceBagian>().notNull(),
+  urutan: integer("urutan").notNull(),
+  uraian: text("uraian").notNull(),
+  bobotBp: integer("bobot_bp").notNull(),
+  nilai: smallint("nilai"),
+  catatan: text("catatan"),
+}, t => [
+  uniqueIndex("performance_assessment_item_order").on(t.assessmentId, t.bagian, t.urutan),
+  check("performance_assessment_item_bagian_check", sql`${t.bagian} IN ('tugas','perilaku')`),
+  check("performance_assessment_item_bobot_check", sql`${t.bobotBp} BETWEEN 1 AND 10000`),
+  check("performance_assessment_item_nilai_check", sql`${t.nilai} IS NULL OR ${t.nilai} BETWEEN 0 AND 100`),
+]);
+
+export const performanceEvent = pgTable("performance_event", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  assessmentId: text("assessment_id").references(() => performanceAssessment.id, { onDelete: "restrict" }),
+  templateId: integer("template_id"),
+  actorId: text("actor_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  aksi: varchar("aksi", { length: 40 }).notNull(),
+  fromStatus: varchar("from_status", { length: 15 }),
+  toStatus: varchar("to_status", { length: 15 }),
+  detail: jsonb("detail"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, t => [index("performance_event_assessment").on(t.assessmentId, t.id)]);
