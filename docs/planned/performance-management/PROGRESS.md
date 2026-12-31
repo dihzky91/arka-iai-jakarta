@@ -187,6 +187,14 @@ Keputusan PO: reviewer boleh menyetujui semua sekaligus.
 | `npm test -- --maxWorkers=2` | 1058 passed, 67 skipped, 0 failed |
 | Browser (build production lokal), desktop dan layar 390 px | lulus |
 
+## PM-04f: Rekap Triwulan dan perbandingan antar-triwulan
+
+- Halaman `/penilaian/rekap`, dibuka dari tombol **Rekap Triwulan** di `/penilaian`. Hanya penilai, reviewer, dan mengetahui (`getPerformanceActor("edit")`). Pemantau, super admin, admin, dan pegawai mendapat 404; query-nya juga menolak Pemantau.
+- Isi: rata-rata tugas dan perilaku, daftar "Perlu diperhatikan" (turun beruntun, naik/turun terbesar, perilaku terendah, nilai di bawah 70), grafik dan tabel sampai empat triwulan, lalu rincian per pegawai dan per kriteria.
+- Hanya penilaian yang sudah disahkan yang dihitung. Tiap pegawai dibandingkan dengan dirinya sendiri, tanpa peringkat dan tanpa total gabungan tugas dan perilaku.
+- Ada catatan bila pegawai yang dihitung, kriteria, atau bobotnya berbeda dari triwulan sebelumnya. Grafik muncul mulai triwulan kedua.
+- Tanpa migrasi, tanpa paket baru, tanpa JavaScript tambahan. Tiga query data, berapa pun jumlah pegawai. Perhitungan ada di `src/lib/performance/quarter-recap.ts`.
+
 ## Berikutnya
 
 PM-05: UAT lokal oleh PO.

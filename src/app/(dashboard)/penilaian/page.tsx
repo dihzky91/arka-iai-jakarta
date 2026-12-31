@@ -28,6 +28,9 @@ export default async function PenilaianPage({ searchParams }: { searchParams: Pr
       description={`Rahasia. Anda masuk sebagai ${PERAN_LABEL[actor.peran]}.`}
       action={
         <>
+          {actor.peran !== "pemantau" && (
+            <Button asChild variant="outline"><Link href="/penilaian/rekap" prefetch={false}>Rekap Triwulan</Link></Button>
+          )}
           <Button asChild variant="outline"><Link href="/penilaian/akses" prefetch={false}>Akses Penilaian</Link></Button>
           {actor.peran !== "pemantau" && (
             <Button asChild variant="outline"><Link href="/penilaian/template" prefetch={false}>Template dan bobot</Link></Button>

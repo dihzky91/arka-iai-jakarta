@@ -22,6 +22,7 @@ import { assignPerformanceAccess, revokePerformanceAccess } from "@/server/actio
 import * as actions from "@/server/actions/performance";
 import { GET } from "@/app/api/penilaian/[id]/[format]/route";
 import { hasPerformanceAccess } from "@/server/lib/performance/access";
+import { getQuarterRecap } from "@/server/lib/performance/service";
 
 const viewer = [{ userId: "sintetis", peran: "pemantau", isSuperAdmin: true }];
 
@@ -79,6 +80,10 @@ describe("Pemantau", () => {
     mocks.results = [viewer];
     await expect((actions[name] as (arg: unknown) => Promise<unknown>)(input)).rejects.toThrow("Forbidden");
     expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("tidak bisa membuka rekap antar-triwulan", async () => {
+    await expect(getQuarterRecap({} as never, { userId: "sintetis", peran: "pemantau" })).rejects.toThrow("Forbidden");
   });
 
   it("tidak bisa mengekspor", async () => {

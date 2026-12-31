@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, exists, inArray, max, notExists, notInArray, sql } from "drizzle-orm";
 import { FULL_WEIGHT_BP, quarterRange, sectionTotal, sectionWeight } from "@/lib/performance/calc";
+import { buildQuarterRecap } from "@/lib/performance/quarter-recap";
 import { initialScores } from "@/lib/performance/view";
 import type {
   AssessmentReasonInput,
@@ -260,6 +261,58 @@ export async function getOverview(executor: Executor, actor: PerformanceActor, p
 }
 
 export type Overview = Awaited<ReturnType<typeof getOverview>>;
+
+const RECAP_QUARTERS = 4;
+
+/** Rekap rahasia: triwulan terpilih dan tiga sebelumnya, hanya penilaian yang sudah disahkan. Tiga query. */
+export async function getQuarterRecap(executor: Executor, actor: PerformanceActor, periode?: string) {
+  requireNotViewer(actor);
+  const periods = await executor
+    .select({
+      id: performancePeriod.id,
+      tahun: performancePeriod.tahun,
+      triwulan: performancePeriod.triwulan,
+      total: sql<number>`count(${performanceAssessment.id})::int`,
+      done: sql<number>`(count(*) FILTER (WHERE ${performanceAssessment.status} = 'acknowledged'))::int`,
+    })
+    .from(performancePeriod)
+    .leftJoin(performanceAssessment, eq(performanceAssessment.periodId, performancePeriod.id))
+    .groupBy(performancePeriod.id)
+    .orderBy(desc(performancePeriod.tahun), desc(performancePeriod.triwulan));
+  const options = periods.filter((row) => row.done > 0);
+  const index = Math.max(0, options.findIndex((row) => String(row.id) === periode));
+  const selected = options[index] ?? null;
+  if (!selected) return { options, selected, recap: null };
+  const quarters = options.slice(index, index + RECAP_QUARTERS).reverse();
+  const included = and(
+    inArray(performanceAssessment.periodId, quarters.map((row) => row.id)),
+    eq(performanceAssessment.status, "acknowledged"),
+  );
+  const [assessments, items] = await Promise.all([
+    executor.select({
+      id: performanceAssessment.id,
+      periodId: performanceAssessment.periodId,
+      subjectUserId: performanceAssessment.subjectUserId,
+      nama: performanceAssessment.subjectNama,
+      jabatan: performanceAssessment.subjectJabatan,
+      totalTugas: performanceAssessment.totalTugas,
+      totalPerilaku: performanceAssessment.totalPerilaku,
+    }).from(performanceAssessment).where(included),
+    executor.select({
+      assessmentId: performanceAssessmentItem.assessmentId,
+      bagian: performanceAssessmentItem.bagian,
+      urutan: performanceAssessmentItem.urutan,
+      uraian: performanceAssessmentItem.uraian,
+      bobotBp: performanceAssessmentItem.bobotBp,
+      nilai: performanceAssessmentItem.nilai,
+    }).from(performanceAssessmentItem)
+      .innerJoin(performanceAssessment, eq(performanceAssessment.id, performanceAssessmentItem.assessmentId))
+      .where(included),
+  ]);
+  return { options, selected, recap: buildQuarterRecap(quarters, assessments, items) };
+}
+
+export type QuarterRecapView = Awaited<ReturnType<typeof getQuarterRecap>>;
 
 function itemsOf(executor: Executor, assessmentId: string) {
   return executor.select().from(performanceAssessmentItem)
