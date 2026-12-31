@@ -91,10 +91,11 @@ export function GlobalSearch({
     if (!normalizedQuery) return [];
 
     const words = normalizedQuery.split(" ");
+    const seenHrefs = new Set<string>();
     return sections
       .flatMap((section) =>
         section.items.flatMap((item) => {
-          if (!item.active) return [];
+          if (!item.active || seenHrefs.has(item.href)) return [];
 
           const label = normalizeSearchText(item.label);
           const path =
@@ -104,6 +105,7 @@ export function GlobalSearch({
           );
           if (!words.every((word) => keywords.includes(word))) return [];
 
+          seenHrefs.add(item.href);
           const rank =
             label === normalizedQuery
               ? 0
