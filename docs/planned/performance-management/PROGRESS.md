@@ -200,6 +200,12 @@ Keputusan PO: reviewer boleh menyetujui semua sekaligus.
 - `src/app/(dashboard)/penilaian/layout.tsx` membuat semua tombol di halaman penilaian minimal 44px di layar ponsel. Tampilan laptop tidak berubah.
 - Diukur di browser pada lebar 390 dan 360 untuk daftar, rekap, detail, akses, template, editor template, dan layar super admin: tidak ada tombol di bawah 44px dan tidak ada halaman yang melebar. Belum diuji di ponsel fisik.
 
+## Persiapan rilis (31 Desember 2026)
+
+- PO menyatakan UAT lokal PM-05 lulus. Review independen dan persetujuan reviewer serta mengetahui masih terbuka; production tetap HOLD.
+- Urutan rilis, pemeriksaan, dan cara mundur: [CHECKLIST_RILIS.md](CHECKLIST_RILIS.md). Database disiapkan dulu, merge paling akhir.
+- `scripts/release/classify-accounts.mjs` menandai jenis akun sebelum kode baru naik, karena menu klasifikasi hanya ada di kode baru. Diuji dengan akun sintetis di Postgres sementara, belum dijalankan ke Neon.
+
 ## Berikutnya
 
 PM-05: UAT lokal oleh PO.
