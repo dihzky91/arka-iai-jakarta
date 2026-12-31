@@ -92,6 +92,14 @@ export async function approvePerformanceAssessment(input: unknown) {
   });
 }
 
+export async function approvePerformanceAssessments(input: unknown) {
+  return requirePerformanceActor(async (actor) => {
+    const result = await service.approveAssessments(db, actor, assessmentStepsSchema.parse(input).steps);
+    if (result.firstInQueue) await notifyPerformance("mengetahui", result.periodId, result.key);
+    return { count: result.count };
+  });
+}
+
 export async function acknowledgePerformanceAssessments(input: unknown) {
   return requirePerformanceActor(async (actor) => {
     const { count } = await service.acknowledgeAssessments(db, actor, assessmentStepsSchema.parse(input).steps);

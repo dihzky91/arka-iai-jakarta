@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { PERAN_LABEL } from "@/lib/performance/labels";
 import { assignPerformanceAccess, revokePerformanceAccess } from "@/server/actions/performance-access";
+import { ConfirmDialog, type ConfirmState } from "./ConfirmDialog";
 import { usePerformanceAction } from "./use-performance-action";
 
 type Peran = keyof typeof PERAN_LABEL;
@@ -25,6 +26,7 @@ export function AccessManager({
   const [peran, setPeran] = useState<Peran>("penilai");
   const [userId, setUserId] = useState("");
   const [alasan, setAlasan] = useState("");
+  const [confirmState, setConfirmState] = useState<ConfirmState>(null);
   const held = new Set(holders.map((holder) => holder.userId));
   const options = candidates.filter((user) =>
     !held.has(user.id) && (peran === "pemantau" ? user.isSuperAdmin : ["employee", "test"].includes(user.accountKind)));
@@ -37,13 +39,22 @@ export function AccessManager({
   const assign = () => {
     const nama = candidates.find((user) => user.id === userId)?.nama;
     const current = peran === "pemantau" ? undefined : holders.find((holder) => holder.peran === peran);
-    const message = `Tunjuk ${nama} sebagai ${PERAN_LABEL[peran]}?${current ? ` Akses ${current.nama} akan dicabut.` : ""}`;
-    if (window.confirm(message)) run(() => assignPerformanceAccess({ peran, userId, alasan }), "Akses diperbarui.", reset);
+    const description = `Tunjuk ${nama} sebagai ${PERAN_LABEL[peran]}?${current ? ` Akses ${current.nama} akan dicabut.` : ""}`;
+    setConfirmState({
+      title: "Ubah akses",
+      description,
+      confirmLabel: "Tunjuk",
+      onConfirm: () => run(() => assignPerformanceAccess({ peran, userId, alasan }), "Akses diperbarui.", reset),
+    });
   };
   const revoke = (holder: (typeof holders)[number]) => {
-    if (window.confirm(`Cabut akses ${holder.nama} sebagai ${PERAN_LABEL[holder.peran]}?`)) {
-      run(() => revokePerformanceAccess({ userId: holder.userId, alasan }), "Akses dicabut.", reset);
-    }
+    setConfirmState({
+      title: "Cabut akses",
+      description: `Cabut akses ${holder.nama} sebagai ${PERAN_LABEL[holder.peran]}?`,
+      confirmLabel: "Cabut",
+      destructive: true,
+      onConfirm: () => run(() => revokePerformanceAccess({ userId: holder.userId, alasan }), "Akses dicabut.", reset),
+    });
   };
 
   return (
@@ -104,6 +115,7 @@ export function AccessManager({
           </div>
         </div>
       )}
+      <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />
     </>
   );
 }

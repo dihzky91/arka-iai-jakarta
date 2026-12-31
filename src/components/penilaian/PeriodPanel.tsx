@@ -12,6 +12,7 @@ import {
   createPerformanceAssessment,
   createPerformancePeriod,
 } from "@/server/actions/performance";
+import { ConfirmDialog, type ConfirmState } from "./ConfirmDialog";
 import { usePerformanceAction } from "./use-performance-action";
 
 type Period = { id: number; tahun: number; triwulan: number; status: "open" | "closed" };
@@ -34,6 +35,7 @@ export function PeriodPanel({
   const [tahun, setTahun] = useState("2026");
   const [triwulan, setTriwulan] = useState("4");
   const [subjectId, setSubjectId] = useState("");
+  const [confirmState, setConfirmState] = useState<ConfirmState>(null);
 
   return (
     <div className="space-y-4 rounded-xl border p-4">
@@ -53,8 +55,13 @@ export function PeriodPanel({
         </div>
         {canManagePeriod && selected?.status === "open" && (
           <Button variant="outline" disabled={pending}
-            onClick={() => window.confirm("Tutup periode? Penilaian baru tidak bisa dibuat lagi.") &&
-              run(() => closePerformancePeriod({ periodId: selected.id }), "Periode ditutup.")}>
+            onClick={() => setConfirmState({
+              title: "Tutup periode",
+              description: "Tutup periode? Penilaian baru tidak bisa dibuat lagi.",
+              confirmLabel: "Tutup periode",
+              destructive: true,
+              onConfirm: () => run(() => closePerformancePeriod({ periodId: selected.id }), "Periode ditutup."),
+            })}>
             Tutup periode
           </Button>
         )}
@@ -107,6 +114,7 @@ export function PeriodPanel({
           </Button>
         </div>
       )}
+      <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />
     </div>
   );
 }

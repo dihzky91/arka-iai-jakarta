@@ -16,6 +16,7 @@ import {
   savePerformanceScores,
   submitPerformanceAssessments,
 } from "@/server/actions/performance";
+import { ConfirmDialog, type ConfirmState } from "./ConfirmDialog";
 import { usePerformanceAction } from "./use-performance-action";
 
 type Item = {
@@ -54,6 +55,7 @@ export function AssessmentForm({ id, revision, status, peran, catatan, items, ni
   const [scores, setScores] = useState(() => toState(items));
   const [note, setNote] = useState(catatan ?? "");
   const [alasan, setAlasan] = useState("");
+  const [confirmState, setConfirmState] = useState<ConfirmState>(null);
   const editable = EDITOR[status] === peran;
 
   const current = items.map((item) => {
@@ -162,8 +164,12 @@ export function AssessmentForm({ id, revision, status, peran, catatan, items, ni
           )}
           {status === "reviewed" && (
             <Button disabled={pending || dirty}
-              onClick={() => window.confirm("Tandai sudah mengetahui? Penilaian akan terkunci.") &&
-                run(() => acknowledgePerformanceAssessments({ steps: [step] }), "Penilaian selesai.")}>
+              onClick={() => setConfirmState({
+                title: "Sahkan penilaian",
+                description: "Tandai sudah mengetahui? Penilaian akan terkunci.",
+                confirmLabel: "Mengetahui",
+                onConfirm: () => run(() => acknowledgePerformanceAssessments({ steps: [step] }), "Penilaian selesai."),
+              })}>
               Mengetahui
             </Button>
           )}
@@ -184,6 +190,7 @@ export function AssessmentForm({ id, revision, status, peran, catatan, items, ni
           </Button>
         </div>
       )}
+      <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />
     </div>
   );
 }

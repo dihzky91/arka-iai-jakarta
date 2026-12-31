@@ -495,8 +495,12 @@ export async function returnAssessment(executor: Executor, actor: PerformanceAct
 }
 
 export async function approveAssessment(executor: Executor, actor: PerformanceActor, step: AssessmentStepInput) {
+  return approveAssessments(executor, actor, [step]);
+}
+
+export async function approveAssessments(executor: Executor, actor: PerformanceActor, steps: AssessmentStepInput[]) {
   requirePeran(actor, "reviewer");
-  return signAssessments(executor, actor, [step], "submitted", "reviewed", (nama, now) => ({
+  return signAssessments(executor, actor, steps, "submitted", "reviewed", (nama, now) => ({
     reviewerId: actor.userId, reviewerNama: nama, reviewedAt: now,
   }));
 }

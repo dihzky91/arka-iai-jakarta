@@ -9,10 +9,12 @@ import { angka, NILAI_RENDAH, STATUS_LABEL, type PERAN_LABEL } from "@/lib/perfo
 import {
   acknowledgePerformanceAssessments,
   approvePerformanceAssessment,
+  approvePerformanceAssessments,
   submitPerformanceAssessments,
 } from "@/server/actions/performance";
 import type { Overview } from "@/server/lib/performance/service";
 import { AssessmentForm } from "./AssessmentForm";
+import { ConfirmDialog, type ConfirmState } from "./ConfirmDialog";
 import { usePerformanceAction } from "./use-performance-action";
 
 type Row = Overview["rows"][number];
@@ -44,6 +46,7 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
   // Rincian yang pernah dibuka tetap terpasang agar isian yang belum disimpan tidak hilang saat ditutup.
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [dirty, setDirty] = useState<Record<string, boolean>>({});
+  const [confirmState, setConfirmState] = useState<ConfirmState>(null);
   const markDirty = useCallback((id: string, value: boolean) =>
     setDirty((state) => (Boolean(state[id]) === value ? state : { ...state, [id]: value })), []);
 
@@ -79,8 +82,12 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
               <div className="flex gap-2 max-md:pl-6">
                 {peran === "reviewer" && row.status === "submitted" && (
                   <Button size="sm" className="max-md:min-h-11 max-md:flex-1" disabled={pending || dirty[row.id]} aria-label={`Setujui ${row.nama}`}
-                    onClick={() => window.confirm(`Setujui penilaian ${row.nama}?`) &&
-                      run(() => approvePerformanceAssessment({ assessmentId: row.id, revision: row.revision }), "Disetujui.")}>
+                    onClick={() => setConfirmState({
+                      title: "Setujui penilaian",
+                      description: `Setujui penilaian ${row.nama}?`,
+                      confirmLabel: "Setujui",
+                      onConfirm: () => run(() => approvePerformanceAssessment({ assessmentId: row.id, revision: row.revision }), "Disetujui."),
+                    })}>
                     Setujui
                   </Button>
                 )}
@@ -115,18 +122,37 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
         <section className="space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold">{TURN_TITLE[peran]} ({mine.length})</h2>
-            {peran !== "reviewer" && ready.length > 0 && (
+            {ready.length > 0 && (
               <Button className="max-md:min-h-11 max-md:w-full" disabled={pending || unsaved}
                 onClick={() => {
                   if (peran === "penilai") {
-                    if (window.confirm(`Ajukan ${ready.length} penilaian yang sudah lengkap ke reviewer?\n\n${names}`)) {
-                      run(() => submitPerformanceAssessments({ steps }), `${ready.length} penilaian diajukan.`);
-                    }
-                  } else if (window.confirm(`Sahkan ${ready.length} penilaian? Semuanya akan terkunci.\n\n${names}`)) {
-                    run(() => acknowledgePerformanceAssessments({ steps }), `${ready.length} penilaian disahkan.`);
+                    setConfirmState({
+                      title: "Ajukan penilaian ke reviewer",
+                      description: `Ajukan ${ready.length} penilaian yang sudah lengkap ke reviewer?\n\n${names}`,
+                      confirmLabel: `Ajukan (${ready.length})`,
+                      onConfirm: () => run(() => submitPerformanceAssessments({ steps }), `${ready.length} penilaian diajukan.`),
+                    });
+                  } else if (peran === "reviewer") {
+                    setConfirmState({
+                      title: "Setujui semua penilaian",
+                      description: `Setujui ${ready.length} penilaian? Semuanya akan diteruskan ke pihak mengetahui.\n\n${names}`,
+                      confirmLabel: `Setujui (${ready.length})`,
+                      onConfirm: () => run(() => approvePerformanceAssessments({ steps }), `${ready.length} penilaian disetujui.`),
+                    });
+                  } else {
+                    setConfirmState({
+                      title: "Sahkan penilaian",
+                      description: `Sahkan ${ready.length} penilaian? Semuanya akan terkunci.\n\n${names}`,
+                      confirmLabel: `Sahkan (${ready.length})`,
+                      onConfirm: () => run(() => acknowledgePerformanceAssessments({ steps }), `${ready.length} penilaian disahkan.`),
+                    });
                   }
                 }}>
-                {peran === "penilai" ? `Ajukan semua yang lengkap (${ready.length})` : `Sahkan semua (${ready.length})`}
+                {peran === "penilai"
+                  ? `Ajukan semua yang lengkap (${ready.length})`
+                  : peran === "reviewer"
+                    ? `Setujui semua (${ready.length})`
+                    : `Sahkan semua (${ready.length})`}
               </Button>
             )}
           </div>
@@ -140,6 +166,7 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
           {list(others)}
         </section>
       )}
+      <ConfirmDialog state={confirmState} onClose={() => setConfirmState(null)} />
     </>
   );
 }
