@@ -195,6 +195,11 @@ Keputusan PO: reviewer boleh menyetujui semua sekaligus.
 - Ada catatan bila pegawai yang dihitung, kriteria, atau bobotnya berbeda dari triwulan sebelumnya. Grafik muncul mulai triwulan kedua.
 - Tanpa migrasi, tanpa paket baru, tanpa JavaScript tambahan. Tiga query data, berapa pun jumlah pegawai. Perhitungan ada di `src/lib/performance/quarter-recap.ts`.
 
+## PM-04g: Tombol di ponsel
+
+- `src/app/(dashboard)/penilaian/layout.tsx` membuat semua tombol di halaman penilaian minimal 44px di layar ponsel. Tampilan laptop tidak berubah.
+- Diukur di browser pada lebar 390 dan 360 untuk daftar, rekap, detail, akses, template, editor template, dan layar super admin: tidak ada tombol di bawah 44px dan tidak ada halaman yang melebar. Belum diuji di ponsel fisik.
+
 ## Berikutnya
 
 PM-05: UAT lokal oleh PO.

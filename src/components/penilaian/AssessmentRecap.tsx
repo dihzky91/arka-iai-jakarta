@@ -74,7 +74,7 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
           <li key={row.id}>
             <div className="flex flex-col gap-2 p-3 md:flex-row md:items-center">
               <button type="button" aria-expanded={open} aria-controls={`rincian-${row.id}`}
-                className="flex min-h-11 min-w-0 flex-1 items-start gap-2 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                className="flex min-h-[44px] min-w-0 flex-1 items-start gap-2 rounded-md text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
                 onClick={() => setOpened((state) => ({ ...state, [row.id]: !open }))}>
                 <ChevronRight aria-hidden className={`mt-0.5 size-4 shrink-0 transition-transform motion-reduce:transition-none ${open ? "rotate-90" : ""}`} />
                 <span className="min-w-0 flex-1 space-y-1">
@@ -89,7 +89,7 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
               </button>
               <div className="flex gap-2 max-md:pl-6">
                 {peran === "reviewer" && row.status === "submitted" && (
-                  <Button size="sm" className="max-md:min-h-11 max-md:flex-1" disabled={pending || dirty[row.id]} aria-label={`Setujui ${row.nama}`}
+                  <Button size="sm" className="max-md:flex-1" disabled={pending || dirty[row.id]} aria-label={`Setujui ${row.nama}`}
                     onClick={() => setConfirmState({
                       title: "Setujui penilaian",
                       description: `Setujui penilaian ${row.nama}?`,
@@ -99,7 +99,7 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
                     Setujui
                   </Button>
                 )}
-                <Button asChild size="sm" variant="outline" className="max-md:min-h-11 max-md:flex-1">
+                <Button asChild size="sm" variant="outline" className="max-md:flex-1">
                   <Link href={`/penilaian/${row.id}`} prefetch={false} aria-label={`Riwayat ${row.nama}`}>
                     {peran === "pemantau" ? "Riwayat" : "Riwayat dan unduh"}
                   </Link>
@@ -131,7 +131,7 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold">{TURN_TITLE[peran]} ({mine.length})</h2>
             {ready.length > 0 && (
-              <Button className="max-md:min-h-11 max-md:w-full" disabled={pending || unsaved}
+              <Button className="max-md:w-full" disabled={pending || unsaved}
                 onClick={() => {
                   if (peran === "penilai") {
                     setConfirmState({

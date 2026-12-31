@@ -87,7 +87,7 @@ export function QuarterRecap({ options, selected, recap }: QuarterRecapView) {
     <>
       <nav aria-label="Triwulan" className="flex flex-wrap items-center gap-2">
         {options.map((period) => (
-          <Button key={period.id} asChild size="sm" className="max-md:min-h-11" variant={period.id === selected.id ? "default" : "outline"}>
+          <Button key={period.id} asChild size="sm" variant={period.id === selected.id ? "default" : "outline"}>
             <Link href={`/penilaian/rekap?periode=${period.id}`} prefetch={false} aria-current={period.id === selected.id ? "page" : undefined}>
               {periodLabel(period)}
             </Link>
@@ -144,7 +144,7 @@ export function QuarterRecap({ options, selected, recap }: QuarterRecapView) {
           {recap.employees.map((row) => (
             <li key={row.id}>
               <details className="group">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md p-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 rounded-md p-3 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden">
                   <ChevronRight aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium">{row.nama}</span>
