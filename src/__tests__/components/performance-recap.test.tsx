@@ -40,11 +40,21 @@ it("penilai hanya mengajukan yang lengkap", () => {
   expect(button("Ajukan semua yang lengkap (1)")).toBeDefined();
 });
 
-it("reviewer tidak punya tombol massal, pemantau tidak punya aksi", () => {
-  render([row("A", "submitted", 80)], "reviewer");
-  expect(button("semua")).toBeUndefined();
-  act(() => root.unmount());
-  container.remove();
+it("Setujui semua memperingatkan penilaian bertanda yang belum dibuka, lalu diam setelah dibuka", () => {
+  render([row("A", "submitted", 60), { ...row("B", "submitted", 75), nilaiAwal: { 1: 75 } }], "reviewer");
+  const dialog = () => document.querySelector('[role="alertdialog"]')?.textContent ?? "";
+  act(() => button("Setujui semua (2)")!.click());
+  expect(dialog()).toContain("1 penilaian bertanda belum dibuka");
+  expect(dialog()).toContain("Pegawai A (1 nilai di bawah 70, 1 nilai diubah)");
+  expect(dialog()).not.toContain("Pegawai B (");
+  act(() => [...document.querySelectorAll<HTMLButtonElement>('[role="alertdialog"] button')].find((element) => element.textContent === "Batal")!.click());
+  act(() => container.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+  act(() => button("Setujui semua (2)")!.click());
+  expect(dialog()).toContain("Pegawai A, Pegawai B");
+  expect(dialog()).not.toContain("Perhatian");
+});
+
+it("pemantau tidak punya aksi", () => {
   render([row("A", "reviewed", 80)], "pemantau");
   expect(button("Sahkan")).toBeUndefined();
   expect(button("Setujui")).toBeUndefined();

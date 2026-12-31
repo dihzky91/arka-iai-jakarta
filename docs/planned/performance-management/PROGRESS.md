@@ -154,7 +154,7 @@ Rilis production kini membutuhkan `0100`–`0104`.
 Keputusan PO: semua pegawai satu periode tampil di satu halaman, rincian dibuka di tempat. Data, riwayat, dan ekspor tetap per pegawai. **Tidak ada migrasi baru.**
 
 - `/penilaian`: antrean peran di atas, tanda nilai di bawah 70 (`NILAI_RENDAH`, bukan patokan resmi HRD), nilai yang diubah, dan catatan. Isian yang belum disimpan menahan persetujuan.
-- Penilai "Ajukan semua yang lengkap" dan mengetahui "Sahkan semua": semua berhasil atau semua batal. Reviewer sengaja tetap menyetujui per pegawai.
+- Penilai "Ajukan semua yang lengkap" dan mengetahui "Sahkan semua": semua berhasil atau semua batal. Reviewer semula hanya menyetujui per pegawai; diubah di PM-04e.
 - Notifikasi lonceng tanpa nama dan nilai. Reviewer dan mengetahui hanya diberi tahu saat antreannya sebelumnya kosong; penilai setiap ada pengembalian.
 - Formulir menjadi kartu di layar kecil, dengan jumlah selalu terlihat.
 
@@ -173,6 +173,19 @@ Ajukan atau sahkan massal memakai jumlah query tetap, berapa pun jumlah pegawain
 | Browser (build production lokal), 19 pemeriksaan desktop dan layar 390 px | lulus |
 
 Belum diuji: ponsel fisik, pengiriman push ke perangkat, dan latensi di Vercel/Neon.
+
+## PM-04e — Dialog konfirmasi dan Setujui semua (31 Desember 2026)
+
+Keputusan PO: reviewer boleh menyetujui semua sekaligus.
+
+- `7b4f4b4`: konfirmasi bawaan browser diganti dialog ARKA; reviewer mendapat "Setujui semua".
+- Dialog Setujui semua menyebut penilaian bertanda (nilai rendah, nilai diubah, catatan) yang belum dibuka di halaman itu. Ini peringatan, bukan penghalang.
+- Tes rekap disesuaikan dengan aturan baru.
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm test -- --maxWorkers=2` | 1058 passed, 67 skipped, 0 failed |
+| Browser (build production lokal), desktop dan layar 390 px | lulus |
 
 ## Berikutnya
 

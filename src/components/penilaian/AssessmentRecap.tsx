@@ -56,6 +56,14 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
   const unsaved = ready.some((row) => dirty[row.id]);
   const steps = ready.map((row) => ({ assessmentId: row.id, revision: row.revision }));
   const names = ready.map((row) => row.nama).join(", ");
+  // Hanya peringatan: reviewer tetap boleh melanjutkan.
+  const unseen = ready.flatMap((row) => {
+    const flags = recapFlags(row);
+    return opened[row.id] === undefined && flags.length > 0 ? [`${row.nama} (${flags.join(", ")})`] : [];
+  });
+  const unseenWarning = unseen.length > 0
+    ? `\n\nPerhatian: ${unseen.length} penilaian bertanda belum dibuka di halaman ini:\n${unseen.join("\n")}`
+    : "";
 
   const list = (group: Row[]) => (
     <ul className="divide-y rounded-xl border">
@@ -135,7 +143,7 @@ export function AssessmentRecap({ rows, peran }: { rows: Row[]; peran: Peran }) 
                   } else if (peran === "reviewer") {
                     setConfirmState({
                       title: "Setujui semua penilaian",
-                      description: `Setujui ${ready.length} penilaian? Semuanya akan diteruskan ke pihak mengetahui.\n\n${names}`,
+                      description: `Setujui ${ready.length} penilaian? Semuanya akan diteruskan ke pihak mengetahui.\n\n${names}${unseenWarning}`,
                       confirmLabel: `Setujui (${ready.length})`,
                       onConfirm: () => run(() => approvePerformanceAssessments({ steps }), `${ready.length} penilaian disetujui.`),
                     });

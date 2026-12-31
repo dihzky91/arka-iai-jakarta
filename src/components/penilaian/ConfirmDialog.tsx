@@ -31,7 +31,7 @@ export function ConfirmDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{state?.title}</AlertDialogTitle>
-          <AlertDialogDescription className="whitespace-pre-line">
+          <AlertDialogDescription className="max-h-[50dvh] overflow-y-auto whitespace-pre-line">
             {state?.description}
           </AlertDialogDescription>
         </AlertDialogHeader>
