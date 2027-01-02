@@ -22,7 +22,7 @@ async function main() {
       if (rows.length) throw new Error("Admin sudah tersedia. Gunakan Manajemen User untuk perubahan akses.");
       const userId = randomUUID();
       await client.query(
-        "INSERT INTO public.users (id, nama_lengkap, email, email_verified, role, is_super_admin, is_active, activated_at) VALUES ($1, 'Administrator', $2, true, 'admin', true, true, now())",
+        "INSERT INTO public.users (id, nama_lengkap, email, email_verified, role, is_super_admin, is_active, activated_at, account_kind) VALUES ($1, 'Administrator', $2, true, 'admin', true, true, now(), 'system')",
         [userId, email],
       );
       await client.query(

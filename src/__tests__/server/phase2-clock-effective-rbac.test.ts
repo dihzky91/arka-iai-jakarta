@@ -385,6 +385,7 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
 
     // 5. R-04: Endpoint/action raw existing `listAbsensiKaryawan` tetap mengembalikan DingTalk linked & unlinked
     getAttendanceAccessMock.mockResolvedValue({
+      isEmployee: true,
       userId: "reporter-1",
       isActive: true,
       canViewAllAttendanceReport: true,
@@ -497,7 +498,7 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
                 where: (condition: SQL) => ({
                   limit: () => {
                     if (table === users) {
-                      return Promise.resolve([{ id: "user-night-1", isActive: true }]);
+                      return Promise.resolve([{ id: "user-night-1", isActive: true, accountKind: "employee" }]);
                     }
                     if (table === absensiKaryawan) {
                       const found = draftRows.find((r) => params(condition).includes(r.tanggal));
@@ -581,6 +582,7 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
   it("A-07: enforces D-05 RBAC strictly (mine rejects foreign userId, all requires Super Admin or explicit absensi:report_all, rejects admin without grant / legacy sync-only / inactive)", async () => {
     // 1. Inactive user ditolak pada mine & all
     getAttendanceAccessMock.mockResolvedValueOnce({
+      isEmployee: true,
       userId: "user-inactive",
       isActive: false,
       isSuperAdmin: false,
@@ -599,6 +601,7 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
 
     // 2. Scope `mine` menolak `userId` milik orang lain
     getAttendanceAccessMock.mockResolvedValueOnce({
+      isEmployee: true,
       userId: "user-staff-1",
       isActive: true,
       isSuperAdmin: false,
@@ -618,6 +621,7 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
 
     // 3. Admin biasa / legacy sync-only TANPA grant eksplisit `absensi:report_all` ditolak pada `scope: "all"`
     getAttendanceAccessMock.mockResolvedValueOnce({
+      isEmployee: true,
       userId: "admin-legacy-sync",
       isActive: true,
       isSuperAdmin: false,
@@ -636,6 +640,7 @@ describe("Fase 2 — A-04 (Geofence/Mode), A-05 (Clock Atomik & Overnight), A-06
 
     // 4. Super Admin / user dengan grant eksplisit `absensi:report_all` diizinkan pada `scope: "all"`
     getAttendanceAccessMock.mockResolvedValueOnce({
+      isEmployee: true,
       userId: "super-admin-1",
       isActive: true,
       isSuperAdmin: true,

@@ -737,6 +737,26 @@ Nomor manual:
 
 > Modul **Sertifikat & Kegiatan** menambahkan kapabilitas berikut: admin & staff dapat CRUD events/peserta/penandatangan dan generate QR; semua role internal (termasuk viewer) dapat membuka halaman publik `/verifikasi/[noSertifikat]` yang juga aksesibel oleh user anonim.
 
+### 6.1.1 Pengecualian resmi: Penilaian Kinerja (Performance 2.0)
+
+RBAC mengatur akses modul. Penilaian kinerja memakai lapisan kedua, yaitu penugasan per orang di tabel `performance_access`, karena super admin dan role `admin` melewati pengecekan capability.
+
+| Hal | Super admin | Penilai / Reviewer / Mengetahui | Pemantau | Admin biasa dan lainnya |
+|---|---|---|---|---|
+| Menunjuk dan mencabut akses | Ya | Tidak | Tidak* | Tidak |
+| Melihat daftar pemegang akses dan riwayatnya | Ya | Ya | Ya | Tidak |
+| Melihat status penilaian | Ya | Ya | Ya | Tidak |
+| Membaca nilai | Tidak | Ya | Ya, di layar saja | Tidak |
+| Mengubah nilai, template, periode, ekspor | Tidak | Sesuai peran | Tidak | Tidak |
+
+\* Pemantau hanya dapat dipegang super admin, yang tetap dapat mengatur akses karena status super adminnya.
+
+- Pengaturan ada di `/penilaian/akses`. Setiap perubahan wajib beralasan dan tersimpan di `performance_event` (append-only).
+- Satu orang satu peran. Penilai, reviewer, dan mengetahui masing-masing satu orang; Pemantau boleh lebih dari satu.
+- Email, status, dan password akun pemegang akses terkunci. Cabut aksesnya dulu sebelum mengubah akun.
+- Guard: `src/server/lib/performance/access.ts`, `monitor.ts`, dan `access-admin.ts`. Capability `penilaian_kinerja:*` milik modul lama tidak memberi akses apa pun dan tidak tampil di pengaturan Role.
+- Batas: pemilik akses database atau deployment tetap dapat membaca data secara teknis.
+
 ### 6.2 Pattern Server Action dengan Auth Check
 
 ```typescript

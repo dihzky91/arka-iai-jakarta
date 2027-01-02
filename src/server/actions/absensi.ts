@@ -19,6 +19,7 @@ import { z } from "zod";
 import { userHasExplicitCapability } from "@/server/lib/user-capabilities";
 import { buildTable, legend, type ReportTable } from "@/lib/attendance-report";
 import { writeAuditLog } from "@/server/lib/audit";
+import { activeEmployeeIdentity } from "@/server/lib/employee-identity";
 import { db } from "@/server/db";
 import {
   attendanceCorrectionRequests as correction,
@@ -370,7 +371,7 @@ async function loadEffectiveTargetUsers(params: {
     const [selfRow] = await db
       .select({ id: users.id, namaLengkap: users.namaLengkap })
       .from(users)
-      .where(eq(users.id, selfUserId))
+      .where(and(eq(users.id, selfUserId), activeEmployeeIdentity()))
       .limit(1);
     return selfRow ? [selfRow] : [];
   }
@@ -379,7 +380,7 @@ async function loadEffectiveTargetUsers(params: {
     const [oneRow] = await db
       .select({ id: users.id, namaLengkap: users.namaLengkap })
       .from(users)
-      .where(and(eq(users.id, filterUserId), eq(users.isActive, true)))
+      .where(and(eq(users.id, filterUserId), activeEmployeeIdentity()))
       .limit(1);
     return oneRow ? [oneRow] : [];
   }
@@ -450,7 +451,7 @@ async function loadEffectiveTargetUsers(params: {
   return db
     .select({ id: users.id, namaLengkap: users.namaLengkap })
     .from(users)
-    .where(and(eq(users.isActive, true), inArray(users.id, candidateIds)))
+    .where(and(activeEmployeeIdentity(), inArray(users.id, candidateIds)))
     .orderBy(asc(users.namaLengkap), asc(users.id));
 }
 

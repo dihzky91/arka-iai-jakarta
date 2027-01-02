@@ -2,6 +2,7 @@
 
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { employeeExists, activeEmployeeIdentity } from "@/server/lib/employee-identity";
 import { db } from "@/server/db";
 import {
   penilaianTemplate,
@@ -29,6 +30,7 @@ import {
 } from "@/lib/validators/penilaianKinerja.schema";
 import { requireSession } from "./auth";
 import { writeAuditLog } from "@/server/lib/audit";
+import { assertLegacyPerformanceOpen } from "@/server/lib/legacy-performance-gate";
 
 // ─── TEMPLATE CRUD ────────────────────────────────────────────────────────────
 
@@ -49,6 +51,7 @@ export type TemplateRow = {
 export async function listTemplates(opts?: {
   tipe?: "tugas" | "perilaku";
 }): Promise<TemplateRow[]> {
+  assertLegacyPerformanceOpen();
   // Allow users with 'create' capability to list templates (needed for input form)
   await requirePermission("penilaianKinerja", "create");
 
@@ -85,6 +88,7 @@ export async function listTemplates(opts?: {
 }
 
 export async function getTemplate(id: number) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
 
   const [template] = await db
@@ -117,6 +121,7 @@ export async function getTemplate(id: number) {
 }
 
 export async function createTemplate(data: unknown) {
+  assertLegacyPerformanceOpen();
   const session = await requirePermission("penilaianKinerja", "manage");
   const parsed = templateCreateSchema.parse(data);
 
@@ -137,6 +142,7 @@ export async function createTemplate(data: unknown) {
 }
 
 export async function updateTemplate(data: unknown) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
   const parsed = templateUpdateSchema.parse(data);
 
@@ -157,6 +163,7 @@ export async function updateTemplate(data: unknown) {
 }
 
 export async function deleteTemplate(data: unknown) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
   const parsed = templateDeleteSchema.parse(data);
 
@@ -169,6 +176,7 @@ export async function deleteTemplate(data: unknown) {
 }
 
 export async function duplicateTemplate(id: number) {
+  assertLegacyPerformanceOpen();
   const session = await requirePermission("penilaianKinerja", "manage");
 
   const original = await getTemplate(id);
@@ -206,6 +214,7 @@ export async function duplicateTemplate(id: number) {
 // ─── TEMPLATE ITEM CRUD ───────────────────────────────────────────────────────
 
 export async function addTemplateItem(data: unknown) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
   const parsed = templateItemCreateSchema.parse(data);
 
@@ -230,6 +239,7 @@ export async function addTemplateItem(data: unknown) {
 }
 
 export async function updateTemplateItem(data: unknown) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
   const parsed = templateItemUpdateSchema.parse(data);
 
@@ -248,6 +258,7 @@ export async function updateTemplateItem(data: unknown) {
 }
 
 export async function deleteTemplateItem(data: unknown) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
   const parsed = templateItemDeleteSchema.parse(data);
 
@@ -260,6 +271,7 @@ export async function deleteTemplateItem(data: unknown) {
 }
 
 export async function bulkCreateTemplateItems(data: unknown) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
   const parsed = templateItemBulkCreateSchema.parse(data);
 
@@ -306,6 +318,7 @@ export type PeriodeRow = {
 };
 
 export async function listPeriode(): Promise<PeriodeRow[]> {
+  assertLegacyPerformanceOpen();
   await requireSession();
 
   const rows = await db
@@ -317,6 +330,7 @@ export async function listPeriode(): Promise<PeriodeRow[]> {
 }
 
 export async function createPeriode(data: unknown) {
+  assertLegacyPerformanceOpen();
   const session = await requirePermission("penilaianKinerja", "manage");
   const parsed = periodeCreateSchema.parse(data);
 
@@ -338,6 +352,7 @@ export async function createPeriode(data: unknown) {
 }
 
 export async function updatePeriode(data: unknown) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
   const parsed = periodeUpdateSchema.parse(data);
 
@@ -359,6 +374,7 @@ export async function updatePeriode(data: unknown) {
 }
 
 export async function closePeriode(id: number) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
 
   await db
@@ -373,6 +389,7 @@ export async function closePeriode(id: number) {
 // ─── HELPER: Get total bobot for a template ───────────────────────────────────
 
 export async function getTemplateTotalBobot(templateId: number): Promise<number> {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "manage");
   const [result] = await db
     .select({
@@ -411,6 +428,7 @@ export async function listPenilaian(opts?: {
   page?: number;
   pageSize?: number;
 }): Promise<{ rows: PenilaianListRow[]; total: number }> {
+  assertLegacyPerformanceOpen();
   await requireAnyCapability([
     "penilaian_kinerja:view_all",
     "penilaian_kinerja:create",
@@ -472,8 +490,10 @@ export async function listPenilaian(opts?: {
 }
 
 export async function createPenilaian(data: unknown) {
+  assertLegacyPerformanceOpen();
   const session = await requirePermission("penilaianKinerja", "create");
   const parsed = penilaianCreateSchema.parse(data);
+  if (!await employeeExists(parsed.userId, true)) return { ok: false, error: "Target bukan pegawai aktif." };
 
   // Verify periode is open
   const [periode] = await db
@@ -554,6 +574,7 @@ export type PenilaianDetailFull = {
 };
 
 export async function getPenilaianDetail(id: string): Promise<PenilaianDetailFull | null> {
+  assertLegacyPerformanceOpen();
   // Only users with create/manage capability can view penilaian details
   await requirePermission("penilaianKinerja", "create");
 
@@ -615,6 +636,7 @@ export async function getPenilaianDetail(id: string): Promise<PenilaianDetailFul
 }
 
 export async function submitPenilaian(data: unknown) {
+  assertLegacyPerformanceOpen();
   const session = await requirePermission("penilaianKinerja", "create");
   const parsed = penilaianSubmitSchema.parse(data);
 
@@ -690,7 +712,6 @@ export async function submitPenilaian(data: unknown) {
     aksi: "submit_penilaian",
     entitasType: "penilaian_kinerja",
     entitasId: parsed.id,
-    detail: { nilaiAkhir: nilaiAkhir.toFixed(2) },
   });
 
   revalidatePath("/penilaian-kinerja");
@@ -698,6 +719,7 @@ export async function submitPenilaian(data: unknown) {
 }
 
 export async function savePenilaianDraft(data: unknown) {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "create");
   const parsed = penilaianSubmitSchema.parse(data);
 
@@ -770,6 +792,7 @@ export async function savePenilaianDraft(data: unknown) {
 }
 
 export async function approvePenilaian(data: unknown) {
+  assertLegacyPerformanceOpen();
   const session = await requirePermission("penilaianKinerja", "approve");
   const parsed = penilaianApproveSchema.parse(data);
 
@@ -830,6 +853,7 @@ export async function approvePenilaian(data: unknown) {
 }
 
 export async function deletePenilaian(id: string) {
+  assertLegacyPerformanceOpen();
   const session = await requirePermission("penilaianKinerja", "manage");
 
   const [existing] = await db
@@ -869,6 +893,7 @@ export type KaryawanOption = {
 };
 
 export async function listKaryawanForPenilaian(): Promise<KaryawanOption[]> {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "create");
 
   const rows = await db
@@ -880,7 +905,7 @@ export async function listKaryawanForPenilaian(): Promise<KaryawanOption[]> {
     })
     .from(users)
     .leftJoin(divisi, eq(users.divisiId, divisi.id))
-    .where(eq(users.isActive, true))
+    .where(activeEmployeeIdentity())
     .orderBy(asc(users.namaLengkap));
 
   return rows;
@@ -889,6 +914,7 @@ export async function listKaryawanForPenilaian(): Promise<KaryawanOption[]> {
 // ─── HELPER: Get template items for penilaian form ────────────────────────────
 
 export async function getTemplateItemsForForm(templateId: number) {
+  assertLegacyPerformanceOpen();
   await requireSession();
 
   const items = await db
@@ -913,6 +939,7 @@ export type RekapPerDivisi = {
 };
 
 export async function getRekapPerDivisi(periodeId: number): Promise<RekapPerDivisi[]> {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "export");
 
   const rows = await db
@@ -949,6 +976,7 @@ export type RekapPerKaryawan = {
 };
 
 export async function getRekapPerKaryawan(periodeId: number): Promise<RekapPerKaryawan[]> {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "export");
 
   const rows = await db
@@ -984,6 +1012,7 @@ export type TrendPenilaian = {
 };
 
 export async function getTrendPenilaian(userId: string): Promise<TrendPenilaian[]> {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "export");
 
   const rows = await db
@@ -1016,6 +1045,7 @@ export type RekapStatistik = {
 };
 
 export async function getRekapStatistik(periodeId: number): Promise<RekapStatistik> {
+  assertLegacyPerformanceOpen();
   await requirePermission("penilaianKinerja", "export");
 
   const [row] = await db

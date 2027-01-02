@@ -45,17 +45,18 @@ interface PegawaiFormProps {
   divisiOptions: Array<{ id: number; nama: string }>;
 }
 
-const pegawaiFormSchema = z.object({
+// Input kosong bernilai "", bukan undefined, sehingga isian opsional harus menerimanya.
+export const pegawaiFormSchema = z.object({
   namaLengkap: pegawaiCreateSchema.shape.namaLengkap,
   email: pegawaiCreateSchema.shape.email,
-  emailPribadi: pegawaiCreateSchema.shape.emailPribadi,
+  emailPribadi: pegawaiCreateSchema.shape.emailPribadi.or(z.literal("")),
   noHp: pegawaiCreateSchema.shape.noHp,
   role: pegawaiCreateSchema.shape.role,
   divisiId: z.string(),
   jabatan: pegawaiCreateSchema.shape.jabatan,
   levelJabatan: pegawaiCreateSchema.shape.levelJabatan,
   jenisPegawai: pegawaiCreateSchema.shape.jenisPegawai,
-  tanggalMasuk: pegawaiCreateSchema.shape.tanggalMasuk,
+  tanggalMasuk: pegawaiCreateSchema.shape.tanggalMasuk.or(z.literal("")),
   isActive: z.enum(["true", "false"]),
 });
 
@@ -143,6 +144,8 @@ export function PegawaiForm({
       if (mode === "edit" && initialData) {
         const result = await updatePegawai({
           ...payload,
+          emailPribadi: values.emailPribadi || null,
+          tanggalMasuk: values.tanggalMasuk || null,
           id: initialData.id,
           isActive: values.isActive === "true",
         });

@@ -51,6 +51,7 @@ export function GlobalSearch({
   userCapabilities,
   isSuperAdmin,
   logbookViewAllowed,
+  performanceAccess,
 }: GlobalSearchProps) {
   const router = useRouter();
   const [query, setQuery] = useState("");
@@ -80,8 +81,9 @@ export function GlobalSearch({
         userCapabilities,
         isSuperAdmin,
         logbookViewAllowed,
+        performanceAccess,
       }),
-    [userRole, userCapabilities, isSuperAdmin, logbookViewAllowed],
+    [userRole, userCapabilities, isSuperAdmin, logbookViewAllowed, performanceAccess],
   );
 
   const menuResults = useMemo(() => {
@@ -89,10 +91,11 @@ export function GlobalSearch({
     if (!normalizedQuery) return [];
 
     const words = normalizedQuery.split(" ");
+    const seenHrefs = new Set<string>();
     return sections
       .flatMap((section) =>
         section.items.flatMap((item) => {
-          if (!item.active) return [];
+          if (!item.active || seenHrefs.has(item.href)) return [];
 
           const label = normalizeSearchText(item.label);
           const path =
@@ -102,6 +105,7 @@ export function GlobalSearch({
           );
           if (!words.every((word) => keywords.includes(word))) return [];
 
+          seenHrefs.add(item.href);
           const rank =
             label === normalizedQuery
               ? 0

@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import { z } from "zod";
 import { revalidatePath, updateTag } from "next/cache";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
+import { employeeExists, employeeIdentity } from "@/server/lib/employee-identity";
 import { db } from "@/server/db";
 import {
   saldoCutiTahunan,
@@ -388,6 +389,8 @@ export async function getSaldoCuti(userId: string, tahun: number): Promise<Saldo
     await requireAnyCapability(["saldo_cuti:view_all", "saldo_cuti:manage"]);
   }
 
+  if (!await employeeExists(userId)) return { tahunan: null, kompensasi: null };
+
   const [[tahunan], [kompensasi], pendingRows] = await Promise.all([
     db
       .select({
@@ -465,7 +468,8 @@ export async function getAllSaldoCuti(tahun: number, opts?: { page?: number; pag
     db
       .select({ total: sql<number>`count(*)::int` })
       .from(saldoCutiTahunan)
-      .where(eq(saldoCutiTahunan.tahun, tahun)),
+      .innerJoin(users, eq(saldoCutiTahunan.userId, users.id))
+      .where(and(eq(saldoCutiTahunan.tahun, tahun), employeeIdentity())),
     db
       .select({
         userId: saldoCutiTahunan.userId,
@@ -490,7 +494,7 @@ export async function getAllSaldoCuti(tahun: number, opts?: { page?: number; pag
           eq(saldoCutiKompensasi.tahun, tahun),
         ),
       )
-      .where(eq(saldoCutiTahunan.tahun, tahun))
+      .where(and(eq(saldoCutiTahunan.tahun, tahun), employeeIdentity()))
       .orderBy(users.namaLengkap)
       .limit(pageSize)
       .offset(offset),
@@ -525,6 +529,7 @@ export async function koreksiSaldo(input: unknown) {
   }
 
   const { userId, tahun, jenis, field, value } = parsed.data;
+  if (!await employeeExists(userId)) return { ok: false as const, error: "Target bukan pegawai." };
 
   if (jenis === "tahunan") {
     const [existing] = await db
@@ -608,6 +613,7 @@ export async function koreksiSaldoBatch(input: unknown) {
     catatan,
   } = parsed.data;
 
+  if (!await employeeExists(userId)) return { ok: false as const, error: "Target bukan pegawai." };
   const sisaCuti = Math.max(0, kuotaAwal - cutiTerpakai - cutiBersamaTerpakai);
   const kompensasiSisa = Math.max(0, kompensasiKuota - kompensasiTerpakai);
 
@@ -616,6 +622,18 @@ export async function koreksiSaldoBatch(input: unknown) {
     .from(saldoCutiTahunan)
     .where(and(eq(saldoCutiTahunan.userId, userId), eq(saldoCutiTahunan.tahun, tahun)))
     .limit(1);
+
+  const [existingKomp] = await db
+    .select({ id: saldoCutiKompensasi.id })
+    .from(saldoCutiKompensasi)
+    .where(and(eq(saldoCutiKompensasi.userId, userId), eq(saldoCutiKompensasi.tahun, tahun)))
+    .limit(1);
+
+  // A new balance (either type) requires current entitlement.
+  // Existing historical balances remain editable for an employee.
+  if ((!existingTahunan || !existingKomp) && !(await listEligibleLeaveUsers()).some((row) => row.id === userId)) {
+    return { ok: false as const, error: "Pegawai tidak memiliki hak saldo cuti." };
+  }
 
   if (existingTahunan) {
     await db
@@ -638,12 +656,6 @@ export async function koreksiSaldoBatch(input: unknown) {
       sisaCuti,
     });
   }
-
-  const [existingKomp] = await db
-    .select({ id: saldoCutiKompensasi.id })
-    .from(saldoCutiKompensasi)
-    .where(and(eq(saldoCutiKompensasi.userId, userId), eq(saldoCutiKompensasi.tahun, tahun)))
-    .limit(1);
 
   if (existingKomp) {
     await db
@@ -758,7 +770,7 @@ export async function createCutiBersama(input: unknown) {
           sisaCuti: sql`GREATEST(0, ${saldoCutiTahunan.sisaCuti} - 1)`,
           updatedAt: new Date(),
         })
-        .where(eq(saldoCutiTahunan.tahun, tahun));
+        .where(and(eq(saldoCutiTahunan.tahun, tahun), sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${saldoCutiTahunan.userId} AND ${employeeIdentity()})`));
     }
 
     await recordHolidaySourceHistory(
@@ -835,7 +847,7 @@ export async function deleteCutiBersama(id: number) {
           sisaCuti: sql`LEAST(${saldoCutiTahunan.kuotaAwal}, ${saldoCutiTahunan.sisaCuti} + 1)`,
           updatedAt: new Date(),
         })
-        .where(eq(saldoCutiTahunan.tahun, record.tahun));
+        .where(and(eq(saldoCutiTahunan.tahun, record.tahun), sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${saldoCutiTahunan.userId} AND ${employeeIdentity()})`));
     }
 
     await tx.delete(cutiBersama).where(eq(cutiBersama.id, id));
@@ -942,7 +954,7 @@ export async function toggleMemotongSaldo(input: unknown) {
           sisaCuti: sql`GREATEST(0, ${saldoCutiTahunan.sisaCuti} - 1)`,
           updatedAt: new Date(),
         })
-        .where(eq(saldoCutiTahunan.tahun, record.tahun));
+        .where(and(eq(saldoCutiTahunan.tahun, record.tahun), sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${saldoCutiTahunan.userId} AND ${employeeIdentity()})`));
     } else {
       await tx
         .update(saldoCutiTahunan)
@@ -951,7 +963,7 @@ export async function toggleMemotongSaldo(input: unknown) {
           sisaCuti: sql`LEAST(${saldoCutiTahunan.kuotaAwal}, ${saldoCutiTahunan.sisaCuti} + 1)`,
           updatedAt: new Date(),
         })
-        .where(eq(saldoCutiTahunan.tahun, record.tahun));
+        .where(and(eq(saldoCutiTahunan.tahun, record.tahun), sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${saldoCutiTahunan.userId} AND ${employeeIdentity()})`));
     }
 
     await tx
@@ -1221,7 +1233,7 @@ export async function importKalenderLibur(input: unknown) {
           sisaCuti: sql`GREATEST(0, ${saldoCutiTahunan.sisaCuti} - ${totalPotongBaru})`,
           updatedAt: new Date(),
         })
-        .where(eq(saldoCutiTahunan.tahun, tahun));
+        .where(and(eq(saldoCutiTahunan.tahun, tahun), sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${saldoCutiTahunan.userId} AND ${employeeIdentity()})`));
     }
 
     const insertedDates = [

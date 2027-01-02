@@ -1,6 +1,7 @@
 "use server";
 
 import { unstable_cache, updateTag } from "next/cache";
+import { employeeIdentity, activeEmployeeIdentity } from "@/server/lib/employee-identity";
 import { db } from "@/server/db";
 import {
   suratKeluar,
@@ -74,7 +75,7 @@ async function getDashboardStatsInternal(): Promise<DashboardStats> {
     db.select({ count: count() }).from(suratKeluar),
     db.select({ count: count() }).from(suratMasuk),
     db.select({ count: count() }).from(disposisi),
-    db.select({ count: count() }).from(users),
+    db.select({ count: count() }).from(users).where(employeeIdentity()),
   ]);
 
   // Surat keluar by status
@@ -253,7 +254,7 @@ export async function getDivisiStats() {
     })
     .from(users)
     .leftJoin(divisi, eq(users.divisiId, divisi.id))
-    .where(eq(users.isActive, true))
+    .where(activeEmployeeIdentity())
     .groupBy(users.divisiId, divisi.nama);
 
   return result;

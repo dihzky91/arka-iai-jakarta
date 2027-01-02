@@ -4,6 +4,7 @@ import { gpsEvents, tripState } from "@/server/lib/attendance-gps";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { isActiveEmployeeAccount } from "@/lib/account-kind";
 import { db, type DB, type DBTransaction } from "@/server/db";
 import {
   absensiConfig,
@@ -998,6 +999,12 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
     guard.blockReason =
       "Clock Out sesi Penugasan yang masih terbuka sebelum Clock In absensi harian.";
   }
+  // A non-employee may finish a pre-existing session, never start one.
+  if (!access.isEmployee && !guard.canClockOut && !openPenugasanSession) return null;
+  if (!access.isEmployee) {
+    guard.canClockIn = false;
+    guard.blockReason = "Hanya pegawai aktif yang dapat melakukan Clock In.";
+  }
   const penugasanSessions =
     isManaged && !isClosingOpenLegacyCutover
       ? await buildPenugasanSessionStatuses({
@@ -1099,7 +1106,7 @@ export async function getTodayClockStatus(): Promise<TodayClockStatus | null> {
       outsideSchedule,
       penugasanOptions,
       linkedPenugasan,
-      penugasanSessions,
+      penugasanSessions: access.isEmployee ? penugasanSessions : penugasanSessions.map((session) => ({ ...session, canClockIn: false })),
     },
   };
 }
@@ -1127,15 +1134,15 @@ export async function clockIn(input: z.infer<typeof clockInSchema>) {
         // Lock protokol deterministik: user row (NO KEY UPDATE) lalu day lock.
         await lockAttendanceUserRows(tx, [session.user.id]);
         const [userRow] = await tx
-          .select({ id: users.id, isActive: users.isActive })
+          .select({ id: users.id, isActive: users.isActive, accountKind: users.accountKind })
           .from(users)
           .where(eq(users.id, session.user.id))
           .limit(1);
 
-        if (!userRow || !userRow.isActive) {
+        if (!userRow || !isActiveEmployeeAccount(userRow)) {
           return {
             ok: false as const,
-            error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock In.",
+            error: "Hanya pegawai aktif yang dapat melakukan Clock In.",
           };
         }
 
@@ -1934,12 +1941,12 @@ export async function clockInPenugasan(
       db.transaction(async (tx) => {
         await lockAttendanceUserRows(tx, [userId]);
         const [userRow] = await tx
-          .select({ isActive: users.isActive })
+          .select({ isActive: users.isActive, accountKind: users.accountKind })
           .from(users)
           .where(eq(users.id, userId))
           .limit(1);
-        if (!userRow?.isActive) {
-          return { ok: false as const, error: "Akun Anda tidak aktif dan tidak dapat melakukan Clock In." };
+        if (!userRow || !isActiveEmployeeAccount(userRow)) {
+          return { ok: false as const, error: "Hanya pegawai aktif yang dapat melakukan Clock In." };
         }
 
         const loaded = await loadClockPenugasanById(tx, penugasanId);
@@ -2190,8 +2197,8 @@ export async function recordTrip(input: unknown) {
   if (action==="depart" && note.length<3) throw new Error("Tujuan wajib diisi.");
   await db.transaction(async tx=>{
     await lockAttendanceUserRows(tx,[user.id]);
-    const [account] = await tx.select({active:users.isActive}).from(users).where(eq(users.id,user.id));
-    if (!account?.active) throw new Error("Forbidden");
+    const [account] = await tx.select({active:users.isActive, accountKind:users.accountKind}).from(users).where(eq(users.id,user.id));
+    if (!account?.active || (action === "depart" && account.accountKind !== "employee")) throw new Error("Forbidden");
     const now = new Date();
     const {workDate} = await resolveActiveClockContext(user.id,now,tx);
     await acquireAttendanceDayLock(tx,user.id,workDate);

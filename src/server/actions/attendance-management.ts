@@ -4,6 +4,8 @@ import { and, asc, desc, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-
 import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import type { z } from "zod";
+import { isActiveEmployeeAccount } from "@/lib/account-kind";
+import { activeEmployeeIdentity } from "@/server/lib/employee-identity";
 import { db } from "@/server/db";
 import {
   absensiLocations,
@@ -1396,6 +1398,7 @@ async function assignMembershipsBatch(params: {
       .select({
         id: users.id,
         isActive: users.isActive,
+        accountKind: users.accountKind,
         namaLengkap: users.namaLengkap,
       })
       .from(users)
@@ -1406,11 +1409,11 @@ async function assignMembershipsBatch(params: {
     const userById = new Map(targetUsers.map((u) => [u.id, u]));
     for (const uid of sortedUserIds) {
       const targetUser = userById.get(uid);
-      if (!targetUser || !targetUser.isActive) {
+      if (!targetUser || !isActiveEmployeeAccount(targetUser)) {
         return {
           ok: false as const,
           error: targetUser
-            ? `Pegawai ${targetUser.namaLengkap} berstatus nonaktif.`
+            ? `Pegawai ${targetUser.namaLengkap} bukan pegawai aktif.`
             : "Pegawai tidak ditemukan atau berstatus nonaktif.",
         };
       }
@@ -2734,7 +2737,7 @@ export async function listAttendanceEligibleUsers(): Promise<
       role: users.role,
     })
     .from(users)
-    .where(eq(users.isActive, true))
+    .where(activeEmployeeIdentity())
     .orderBy(asc(users.namaLengkap));
 
   return rows.map((r) => ({

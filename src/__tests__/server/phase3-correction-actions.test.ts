@@ -32,6 +32,7 @@ const {
 }));
 
 vi.mock("@/server/db", () => ({ db: dbMock }));
+vi.mock("@/server/lib/employee-identity", () => ({ employeeExists: vi.fn().mockResolvedValue(true) }));
 vi.mock("@/server/actions/auth", () => ({
   requireExplicitCapability: requireExplicitCapabilityMock,
   requireSession: requireSessionMock,

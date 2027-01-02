@@ -23,8 +23,8 @@ const userId = randomUUID();
 const accId = randomUUID();
 console.log(`-- DEV SAJA. Idempoten: memperbarui bila email sudah ada.
 begin;
-insert into users (id, nama_lengkap, email, email_verified, role, is_super_admin, is_active)
-values ('${userId}', '${esc(nama)}', '${esc(email)}', true, '${roleSql}', ${superSql}, true)
+insert into users (id, nama_lengkap, email, email_verified, role, is_super_admin, is_active, account_kind)
+values ('${userId}', '${esc(nama)}', '${esc(email)}', true, '${roleSql}', ${superSql}, true, 'system')
 on conflict (email) do update set role='${roleSql}', is_super_admin=${superSql}, is_active=true, email_verified=true;
 
 insert into account (id, account_id, provider_id, user_id, password)

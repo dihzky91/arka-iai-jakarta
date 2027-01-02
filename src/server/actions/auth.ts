@@ -5,6 +5,7 @@ import { headers } from "next/headers";
 import { eq, inArray } from "drizzle-orm";
 import { auth, type AuthSession } from "@/server/auth";
 import { db } from "@/server/db";
+import { isActiveEmployeeAccount, type AccountKind } from "@/lib/account-kind";
 import {
   roleCapabilities,
   userCapabilityOverrides,
@@ -362,6 +363,8 @@ export async function requireSession(): Promise<AuthSession> {
 }
 
 type AccessRow = {
+  accountKind: AccountKind;
+  isEmployee: boolean;
   role: Role | null;
   roleId: number | null;
   isSuperAdmin: boolean;
@@ -372,6 +375,7 @@ const getUserAccess = cache(
   async (userId: string): Promise<AccessRow | null> => {
     const [row] = await db
       .select({
+        accountKind: users.accountKind,
         role: users.role,
         roleId: users.roleId,
         isSuperAdmin: users.isSuperAdmin,
@@ -383,6 +387,8 @@ const getUserAccess = cache(
 
     return row
       ? {
+          accountKind: row.accountKind,
+          isEmployee: isActiveEmployeeAccount(row),
           role: row.role as Role | null,
           roleId: row.roleId ?? null,
           isSuperAdmin: row.isSuperAdmin === true,
@@ -501,6 +507,7 @@ export async function requireExplicitCapability(
 export async function getAttendanceAccess(): Promise<{
   userId: string;
   isActive: boolean;
+  isEmployee: boolean;
   isSuperAdmin: boolean;
   canViewAbsensi: boolean;
   canManageAttendanceGroups: boolean;
@@ -521,6 +528,7 @@ export async function getAttendanceAccess(): Promise<{
     return {
       userId: session.user.id,
       isActive: false,
+      isEmployee: false,
       isSuperAdmin: false,
       canViewAbsensi: false,
       canManageAttendanceGroups: false,
@@ -539,6 +547,7 @@ export async function getAttendanceAccess(): Promise<{
     return {
       userId: session.user.id,
       isActive: true,
+      isEmployee: access.isEmployee,
       isSuperAdmin: true,
       canViewAbsensi: true,
       canManageAttendanceGroups: true,
@@ -559,6 +568,7 @@ export async function getAttendanceAccess(): Promise<{
   return {
     userId: session.user.id,
     isActive: true,
+    isEmployee: access.isEmployee,
     isSuperAdmin: false,
     canViewAbsensi: access.role === "admin" || explicit.has("absensi:view"),
     // D-05: admin biasa wajib memiliki grant eksplisit untuk kelola grup baru & rekap efektif semua pegawai

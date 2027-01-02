@@ -12,6 +12,7 @@ import {
   attendanceGroupVersions,
   users,
 } from "@/server/db/schema";
+import { employeeExists } from "@/server/lib/employee-identity";
 import { requireExplicitCapability, requireSession } from "@/server/actions/auth";
 import { revalidateDashboardTag } from "@/server/lib/dashboard-revalidate";
 import { DASHBOARD_TAGS } from "@/lib/dashboard-cache-tags";
@@ -179,6 +180,7 @@ export async function submitAttendanceCorrection(input: unknown) {
       );
     }
 
+    if (!await employeeExists(session.user.id, true, tx)) return fail("FORBIDDEN", "Hanya pegawai aktif dapat mengajukan koreksi.");
     if (!(await isFeatureEnabledForUser("attendance_correction", session.user.id, tx))) {
       return fail("ROLLOUT_DISABLED", "Pengajuan koreksi absensi belum tersedia untuk akun Anda.");
     }

@@ -17,6 +17,7 @@ import {
 import { getTodayIsoInJakarta } from "@/lib/utils";
 import { validOperationalDate } from "@/lib/date-input-id";
 import { revalidatePath } from "next/cache";
+import { employeeExists, activeEmployeeIdentity } from "@/server/lib/employee-identity";
 import { db, type DBTransaction } from "@/server/db";
 import {
   CUTI_ATTACHMENT_MAX_BYTES,
@@ -298,7 +299,7 @@ async function removeSyncedCutiAbsensi(tx: DBTransaction, userId: string, cutiId
 export async function getCutiFormOptions(tahunInput?: number): Promise<CutiFormOptions> {
   const session = await requirePermission("cuti", "view");
   await requirePermission("cuti", "create");
-  if (!await userHasExplicitCapability(session.user.id,"cuti:create")) throw new Error("Tidak memiliki hak cuti.");
+  if (!await employeeExists(session.user.id, true) || !await userHasExplicitCapability(session.user.id,"cuti:create")) throw new Error("Tidak memiliki hak cuti.");
   const tahun = tahunInput ?? Number(getTodayIsoInJakarta(new Date()).slice(0,4));
   if (!Number.isInteger(tahun) || tahun<1900 || tahun>9999) throw new Error("Tahun tidak valid.");
 
@@ -362,6 +363,7 @@ export async function getCutiFormOptions(tahunInput?: number): Promise<CutiFormO
 
 export async function uploadLampiranCuti(formData: FormData) {
   const session = await requirePermission("cuti", "create");
+  if (!await employeeExists(session.user.id, true) || !await userHasExplicitCapability(session.user.id,"cuti:create")) return {ok:false as const,error:"Tidak memiliki hak cuti."};
 
   try {
     enforceUploadRateLimit(session.user.id);
@@ -430,14 +432,14 @@ export async function uploadLampiranCuti(formData: FormData) {
 
 export async function previewEffectiveCutiDates(start: string,end: string) {
   const session=await requireSession();
-  if (!await userHasExplicitCapability(session.user.id,"cuti:create")) return {ok:false as const,error:"Tidak memiliki hak cuti."};
+  if (!await employeeExists(session.user.id, true) || !await userHasExplicitCapability(session.user.id,"cuti:create")) return {ok:false as const,error:"Tidak memiliki hak cuti."};
   if (!validOperationalDate(start)||!validOperationalDate(end)||end<start||start.slice(0,4)!==end.slice(0,4)) return {ok:false as const,error:"Rentang tanggal tidak valid atau berbeda tahun saldo."};
   try {return {ok:true as const,dates:await getEffectiveLeaveWorkDates(session.user.id,start,end)};}
   catch (err) {const message=err instanceof Error?err.message:"";const allowed=["Jadwal kerja belum lengkap. Hubungi pengelola absensi.","Rentang bertumpang tindih dengan kehadiran atau izin yang sudah tercatat.","Rentang tanggal tidak valid atau melebihi 366 hari."];return {ok:false as const,error:allowed.includes(message)?message:"Jadwal belum dapat diverifikasi. Hubungi pengelola absensi."};}
 }
 export async function createPengajuanCuti(input: unknown) {
   const session = await requirePermission("cuti", "create");
-  if (!await userHasExplicitCapability(session.user.id,"cuti:create")) return {ok:false as const,error:"Tidak memiliki hak cuti."};
+  if (!await employeeExists(session.user.id, true) || !await userHasExplicitCapability(session.user.id,"cuti:create")) return {ok:false as const,error:"Tidak memiliki hak cuti."};
 
   const parsed = createCutiSchema.safeParse(input);
   if (!parsed.success) {
@@ -561,7 +563,7 @@ export async function createPengajuanCuti(input: unknown) {
     const [delegasiRow] = await db
       .select({ id: users.id })
       .from(users)
-      .where(and(eq(users.id, delegasiUserId), eq(users.isActive, true)))
+      .where(and(eq(users.id, delegasiUserId), activeEmployeeIdentity()))
       .limit(1);
     if (!delegasiRow) {
       return { ok: false as const, error: "PIC pengganti tidak ditemukan atau nonaktif." };
@@ -575,6 +577,7 @@ export async function createPengajuanCuti(input: unknown) {
   const cutiId = crypto.randomUUID();
   const saved = await db.transaction(async (tx) => {
     await lockCutiRequester(tx, session.user.id);
+    if (!await employeeExists(session.user.id, true, tx) || !await userHasExplicitCapability(session.user.id,"cuti:create",tx)) return {ok:false as const,error:"Tidak memiliki hak cuti."};
     await lockAttendanceDayPairs(tx,enumerateDates(data.tanggalMulai,data.tanggalSelesai).map(workDate=>({userId:session.user.id,workDate})));
     const [absence] = await tx.select({id:absenceReports.id}).from(absenceReports).where(and(
       eq(absenceReports.userId,session.user.id),
@@ -757,9 +760,7 @@ export async function getCutiSummaryCounts(): Promise<CutiSummaryCounts> {
 
   const canApprove = canApproveCuti(access);
   const canViewAll = canViewAllCuti(access);
-  const canCreate = Boolean(
-    access?.isSuperAdmin || access?.capabilities.includes("cuti:create"),
-  );
+  const canCreate = await employeeExists(session.user.id, true) && await userHasExplicitCapability(session.user.id, "cuti:create");
 
   const [myPendingRow, totalPendingRow, steppedPendingRows, legacyPendingRows] =
     await Promise.all([

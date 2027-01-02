@@ -127,6 +127,7 @@ type Actor = {
   overrides?: Array<[Capability, "grant" | "revoke"]>;
   superAdmin?: boolean;
   active?: boolean;
+  accountKind?: "employee" | "system" | "test" | "non_employee" | "unclassified";
   records?: typeof attendanceRows;
 };
 
@@ -143,6 +144,7 @@ function authenticate({
   overrides = [],
   superAdmin = false,
   active = true,
+  accountKind = "employee",
   records = attendanceRows,
 }: Actor = {}) {
   getSession.mockResolvedValue({ user: { id } });
@@ -152,7 +154,8 @@ function authenticate({
       const target = selectParam(statement, "id", params);
       if (statement.includes('"is_super_admin"')) {
         expect(target).toBe(id);
-        return { rows: [[role, capabilities ? 10 : null, superAdmin, active]] };
+        const legacy = [role, capabilities ? 10 : null, superAdmin, active];
+        return { rows: [statement.includes('"account_kind"') ? [accountKind, ...legacy] : legacy] };
       }
       if (statement.includes('"id" in (')) {
         return { rows: [...new Set(records.map((row) => row.user_id))]
@@ -160,6 +163,7 @@ function authenticate({
           .sort()
           .map((userId) => [userId]) };
       }
+      if (statement.includes('"account_kind"') && target === id && (accountKind !== "employee" || !active)) return { rows: [] };
       return { rows: [[target, "Fixture"]] };
     }
     if (statement.includes('from "user_roles"')) return { rows: [] };
@@ -222,6 +226,13 @@ beforeEach(() => {
 });
 
 describe("A2 AF-06 — read scope and private projection", () => {
+  it("EM-03 keeps a non-employee Super Admin's operational reporting access", async () => {
+    authenticate({ role: "admin", superAdmin: true, accountKind: "system" });
+    expect(await getAttendanceAccess()).toMatchObject({
+      isEmployee: false, isSuperAdmin: true, canViewAllAttendanceReport: true,
+      canManageAttendanceGroups: true,
+    });
+  });
   it("binds raw list and stats without a userId to the session and accepts an explicit self filter", async () => {
     const list = await listAbsensiKaryawan();
     expect(list.total).toBe(1);

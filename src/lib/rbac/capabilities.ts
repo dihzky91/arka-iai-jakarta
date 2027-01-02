@@ -312,13 +312,7 @@ export const CAPABILITY_GROUPS: Array<{
       "saldo_cuti:view",
       "saldo_cuti:view_all",
       "saldo_cuti:manage",
-      "penilaian_kinerja:view",
-      "penilaian_kinerja:view_all",
-      "penilaian_kinerja:create",
-      "penilaian_kinerja:edit",
-      "penilaian_kinerja:approve",
-      "penilaian_kinerja:manage",
-      "penilaian_kinerja:export",
+      // penilaian_kinerja:* milik modul lama yang ditutup; akses diatur di /penilaian/akses.
     ],
   },
   {
