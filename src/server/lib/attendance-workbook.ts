@@ -5,7 +5,8 @@ const ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 const rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const mime="application/vnd.openxmlformats-officedocument.spreadsheetml.";
 function xml(value:string) {
-  return value.slice(0,32760).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+  // XML mengizinkan tab, LF, dan CR di antara karakter kontrol C0.
+  return value.slice(0,32760).replace(/[^\t\n\r\u0020-\ufffd]/g,"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 }
 function column(n:number):string {
   return (n>26?column(Math.floor((n-1)/26)):"")+String.fromCharCode(65+(n-1)%26);
